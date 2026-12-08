@@ -3,6 +3,8 @@ import { canAccess, homeFor, moduleForPath } from "@/lib/rbac"
 
 const TOKEN_COOKIE = "oc_token"
 const ROLES_COOKIE = "oc_roles"
+/** On Firebase Hosting only `__session` reaches the server ("1:<roles>"). */
+const SESSION_COOKIE = "__session"
 
 const AUTH_PAGES = ["/signin", "/signup", "/forgot-password"]
 const PUBLIC_PAGES = ["/accept-invite", "/auth", "/access-denied"]
@@ -11,8 +13,10 @@ const PUBLIC_PAGES = ["/accept-invite", "/auth", "/access-denied"]
  *  routes the member's roles cannot open. The API remains the authority. */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
-  const token = request.cookies.get(TOKEN_COOKIE)?.value
-  const roles = (request.cookies.get(ROLES_COOKIE)?.value ?? "").split(",").filter(Boolean)
+  const session = decodeURIComponent(request.cookies.get(SESSION_COOKIE)?.value ?? "")
+  const fromSession = session.startsWith("1:")
+  const token = fromSession || request.cookies.get(TOKEN_COOKIE)?.value
+  const roles = (fromSession ? session.slice(2) : (request.cookies.get(ROLES_COOKIE)?.value ?? "")).split(",").filter(Boolean)
 
   const isAuthPage = AUTH_PAGES.some((p) => pathname === p || pathname.startsWith(p + "/"))
   const isPublic = PUBLIC_PAGES.some((p) => pathname === p || pathname.startsWith(p + "/"))

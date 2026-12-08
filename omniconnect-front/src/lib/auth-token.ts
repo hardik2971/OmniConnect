@@ -2,6 +2,9 @@
  *  optimistic auth redirect, and in the persisted auth store for the client. */
 export const TOKEN_COOKIE = "oc_token"
 export const ROLES_COOKIE = "oc_roles"
+/** Firebase Hosting forwards only the `__session` cookie to the SSR function, so
+ *  the proxy reads sign-in state + roles from it ("1:<roles>", never the token). */
+export const SESSION_COOKIE = "__session"
 
 const MAX_AGE = 60 * 60 * 24 * 30
 
@@ -20,15 +23,18 @@ export function readCookie(name: string): string | null {
 export function setAuthCookies(token: string, roles: string[]) {
   write(TOKEN_COOKIE, token, MAX_AGE)
   write(ROLES_COOKIE, roles.join(","), MAX_AGE)
+  write(SESSION_COOKIE, `1:${roles.join(",")}`, MAX_AGE)
 }
 
 export function setRolesCookie(roles: string[]) {
   write(ROLES_COOKIE, roles.join(","), MAX_AGE)
+  if (readCookie(TOKEN_COOKIE)) write(SESSION_COOKIE, `1:${roles.join(",")}`, MAX_AGE)
 }
 
 export function clearAuthCookies() {
   write(TOKEN_COOKIE, "", 0)
   write(ROLES_COOKIE, "", 0)
+  write(SESSION_COOKIE, "", 0)
 }
 
 export function getToken(): string | null {
