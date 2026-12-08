@@ -7,7 +7,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { AnimatePresence, motion } from "framer-motion"
-import { Eye, EyeOff, KeyRound, Mail } from "lucide-react"
+import { Eye, EyeOff, KeyRound, Mail, MousePointerClick, Sparkles } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Field, Input } from "@/components/ui/input"
@@ -16,6 +16,12 @@ import { OtpInput } from "@/components/auth/otp-input"
 import { authApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { routeAfterAuth } from "@/lib/post-login"
+
+/** Public demo workspace (set both env vars to show the card; leave empty to hide it). */
+const DEMO = {
+  email: process.env.NEXT_PUBLIC_DEMO_EMAIL ?? "",
+  password: process.env.NEXT_PUBLIC_DEMO_PASSWORD ?? "",
+}
 
 const schema = z.object({
   email: z.string().email("Enter a valid email address"),
@@ -42,6 +48,14 @@ export function SignInView() {
       form.setError("password", { message: errorMessage(e) })
     }
   })
+
+  const fillDemo = () => {
+    setMode("password")
+    form.setValue("email", DEMO.email, { shouldValidate: true })
+    form.setValue("password", DEMO.password, { shouldValidate: true })
+    toast.success("Demo credentials filled. Press Sign in.")
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('form button[type="submit"]')?.focus())
+  }
 
   const sendCode = async () => {
     if (!/\S+@\S+\.\S+/.test(codeEmail)) return toast.error("Enter a valid email address")
@@ -136,6 +150,39 @@ export function SignInView() {
           Create a workspace
         </Link>
       </p>
+
+      {DEMO.email && DEMO.password && (
+        <motion.button
+          type="button"
+          onClick={fillDemo}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15 }}
+          whileHover={{ y: -2 }}
+          whileTap={{ scale: 0.99 }}
+          aria-label="Fill the sign-in form with the demo account"
+          className="group mt-6 w-full rounded-2xl border border-dashed border-primary/40 bg-primary/5 p-4 text-left transition-colors hover:border-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20"
+        >
+          <span className="flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
+              <Sparkles className="size-3.5" aria-hidden /> Demo access
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-muted transition-colors group-hover:text-primary">
+              <MousePointerClick className="size-3.5" aria-hidden /> Click to fill
+            </span>
+          </span>
+          <span className="mt-3 grid gap-1.5 text-sm">
+            <span className="flex items-center gap-2">
+              <Mail className="size-4 shrink-0 text-muted" aria-hidden />
+              <span className="font-mono text-fg">{DEMO.email}</span>
+            </span>
+            <span className="flex items-center gap-2">
+              <KeyRound className="size-4 shrink-0 text-muted" aria-hidden />
+              <span className="font-mono text-fg">{DEMO.password}</span>
+            </span>
+          </span>
+        </motion.button>
+      )}
     </>
   )
 }
