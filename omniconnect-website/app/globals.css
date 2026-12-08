@@ -1,0 +1,224 @@
+@import "tailwindcss";
+
+/*
+ * OmniConnect design tokens.
+ * Brand emerald matches the platform app primary (oklch(0.62 0.17 165)).
+ * Volt (violet) is the "automation" accent — the app renders bot messages in violet.
+ */
+@theme {
+  --color-lagoon-950: #021a17;
+  --color-lagoon-900: #052b26;
+  --color-lagoon-800: #083c35;
+  --color-lagoon-700: #0c5246;
+
+  --color-brand-600: #0b8a68;
+  --color-brand-500: #10a37f;
+  --color-brand-400: #2fc596;
+  --color-brand-300: #74e3bf;
+  --color-brand-100: #d5f5e9;
+  --color-brand-50: #edfaf4;
+
+  --color-volt-600: #5534f0;
+  --color-volt-500: #6d4aff;
+  --color-volt-400: #8f74ff;
+  --color-volt-100: #ece7fb;
+
+  --color-tick: #53bdeb;
+  --color-bubble-out: #d9fdd3;
+
+  --color-paper: #f5f9f7;
+  --color-ink: #0c1d19;
+  --color-muted: #4b5f59;
+  --color-line: #d9e4df;
+
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-bubble: 1.75rem;
+
+  --animate-marquee: marquee 40s linear infinite;
+  --animate-page-in: page-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-pulse-ring: pulse-ring 2.2s ease-out infinite;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pulse-ring {
+    0% {
+      transform: scale(0.9);
+      opacity: 0.7;
+    }
+    100% {
+      transform: scale(1.8);
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-volt-500);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  ::selection {
+    background: var(--color-brand-300);
+    color: var(--color-lagoon-950);
+  }
+}
+
+@layer components {
+  /* Chat-bubble silhouette: the site's signature shape. Tail on the bottom-left. */
+  .bubble {
+    border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-bubble) 0.5rem;
+  }
+  .bubble-r {
+    border-radius: var(--radius-bubble) var(--radius-bubble) 0.5rem var(--radius-bubble);
+  }
+
+  .glass {
+    background: color-mix(in oklab, white 7%, transparent);
+    border: 1px solid color-mix(in oklab, white 14%, transparent);
+    backdrop-filter: blur(16px) saturate(140%);
+  }
+
+  /* Deep lagoon surface with a soft caustic glow. */
+  .lagoon {
+    background-color: var(--color-lagoon-900);
+    background-image:
+      radial-gradient(60rem 30rem at 85% -10%, color-mix(in oklab, var(--color-brand-500) 38%, transparent), transparent 70%),
+      radial-gradient(40rem 24rem at -10% 110%, color-mix(in oklab, var(--color-volt-500) 24%, transparent), transparent 70%);
+    color: white;
+  }
+
+  .grain {
+    position: relative;
+    isolation: isolate;
+  }
+  .grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.07;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .prose-oc {
+    color: var(--color-ink);
+    font-size: 1.0625rem;
+    line-height: 1.75;
+  }
+  .prose-oc h2 {
+    font-size: 1.6rem;
+    line-height: 1.2;
+    margin-top: 2.5rem;
+    margin-bottom: 0.75rem;
+    font-weight: 650;
+  }
+  .prose-oc h3 {
+    font-size: 1.25rem;
+    margin-top: 1.75rem;
+    margin-bottom: 0.5rem;
+    font-weight: 650;
+  }
+  .prose-oc p {
+    margin-top: 1rem;
+  }
+  .prose-oc ul,
+  .prose-oc ol {
+    margin-top: 1rem;
+    padding-left: 1.25rem;
+  }
+  .prose-oc ul {
+    list-style: disc;
+  }
+  .prose-oc ol {
+    list-style: decimal;
+  }
+  .prose-oc li {
+    margin-top: 0.4rem;
+  }
+  .prose-oc li::marker {
+    color: var(--color-brand-500);
+  }
+  .prose-oc blockquote {
+    margin-top: 1.5rem;
+    border-left: 3px solid var(--color-volt-500);
+    padding-left: 1.25rem;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    line-height: 1.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Data "flowing" along flow-builder connectors. */
+.flow-dash {
+  stroke-dasharray: 6 18;
+  animation: flow-dash 1.6s linear infinite;
+}
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes rise {
+  from {
+    transform: scaleY(0);
+  }
+}

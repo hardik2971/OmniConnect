@@ -1,0 +1,294 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import { useQuery } from "@tanstack/react-query"
+import { AnimatePresence, motion } from "framer-motion"
+import { ArrowDownLeft, ArrowUpRight, Bot, Clock, Inbox, Megaphone, MessageCircleReply, Plus, Send, Users } from "lucide-react"
+import { dashboardApi } from "@/api/dashboard.api"
+import { PageHeader } from "@/components/shared/page-header"
+import { pctChange, StatCard } from "@/components/shared/stat-card"
+import { ChartCard } from "@/components/shared/charts"
+import { DateRange, type RangeKey } from "@/components/shared/date-range"
+import { EmptyState, ErrorState } from "@/components/shared/states"
+import { AnimatedCounter } from "@/components/shared/animated-counter"
+import { Stagger, StaggerItem } from "@/components/shared/motion"
+import { Card, CardBody, CardHeader } from "@/components/ui/card"
+import { Avatar } from "@/components/ui/avatar"
+import { StatusBadge } from "@/components/ui/badge"
+import { Progress } from "@/components/ui/progress"
+import { Skeleton, SkeletonRows } from "@/components/ui/skeleton"
+import { buttonClass } from "@/components/ui/button"
+import { cn, formatDuration, formatPercent, timeAgo } from "@/lib/utils"
+import { useAuthStore } from "@/store/auth-store"
+
+function greeting() {
+  const h = new Date().getHours()
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"
+}
+
+/** The one loud element on the page: a live view of the inbox right now. */
+function LivePulse({ open, unassigned, bot, loading }: { open?: number; unassigned?: number; bot?: number; loading: boolean }) {
+  return (
+    <div className="lagoon-pattern relative overflow-hidden rounded-[var(--radius-xl)] p-6 text-white shadow-float">
+      <div className="flex items-center gap-2 text-[13px] text-lagoon-fg/80">
+        <span className="relative flex size-2.5">
+          <span className="absolute inline-flex size-full animate-pulse-ring rounded-full bg-primary" />
+          <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
+        </span>
+        Live in your inbox
+      </div>
+      <div className="mt-4 flex flex-wrap items-end gap-x-10 gap-y-4">
+        <div>
+          <div className="font-display text-[56px] font-semibold leading-none tracking-tight tabular-nums">
+            {loading ? <Skeleton className="h-14 w-28 opacity-30" /> : <AnimatedCounter value={open ?? 0} />}
+          </div>
+          <p className="mt-1 text-sm text-lagoon-fg/75">open conversations</p>
+        </div>
+        <div className="flex gap-8 pb-1">
+          <div>
+            <p className="font-display text-2xl font-semibold tabular-nums">{loading ? "–" : <AnimatedCounter value={unassigned ?? 0} />}</p>
+            <p className="text-xs text-lagoon-fg/70">waiting for an agent</p>
+          </div>
+          <div>
+            <p className="font-display text-2xl font-semibold tabular-nums">{loading ? "–" : <AnimatedCounter value={bot ?? 0} />}</p>
+            <p className="text-xs text-lagoon-fg/70">handled by chatbots</p>
+          </div>
+        </div>
+      </div>
+      <Link
+        href="/inbox"
+        className="mt-6 inline-flex items-center gap-2 rounded-[10px] bg-white px-4 py-2 text-sm font-semibold text-lagoon transition-transform hover:-translate-y-0.5 active:scale-[0.98]"
+      >
+        <Inbox className="size-4" /> Open team inbox
+      </Link>
+      {/* drifting bubbles */}
+      <div aria-hidden className="pointer-events-none absolute -right-6 top-6 hidden w-56 space-y-2 md:block">
+        {[0, 1, 2].map((i) => (
+          <motion.div
+            key={i}
+            className={cn("h-8 rounded-2xl", i % 2 ? "ml-10 bg-primary/40" : "bg-white/10")}
+            initial={{ opacity: 0, x: 30 }}
+            animate={{ opacity: [0, 1, 1, 0], x: [30, 0, 0, -10] }}
+            transition={{ duration: 6, repeat: Infinity, delay: i * 1.6, times: [0, 0.15, 0.8, 1] }}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function DashboardView() {
+  const user = useAuthStore((s) => s.user)
+  const [range, setRange] = useState<RangeKey>("7d")
+  const q = useQuery({ queryKey: ["dashboard", range], queryFn: () => dashboardApi.overview({ range }) })
+  const d = q.data
+  const loading = q.isLoading
+
+  return (
+    <>
+      <PageHeader
+        title={`${greeting()}, ${user?.name?.split(" ")[0] ?? "there"}`}
+        description="Here's how your WhatsApp channel is doing."
+        actions={
+          <>
+            <DateRange value={range} onChange={setRange} />
+            <Link href="/campaigns/new" className={buttonClass("primary", "md")}>
+              <Plus /> New campaign
+            </Link>
+          </>
+        }
+      />
+
+      {q.error ? (
+        <Card>
+          <ErrorState error={q.error} onRetry={() => q.refetch()} />
+        </Card>
+      ) : (
+        <div className="space-y-6">
+          <div className="grid gap-6 xl:grid-cols-[1.25fr_1fr]">
+            <LivePulse open={d?.open_conversations} unassigned={d?.unassigned_conversations} bot={d?.bot_conversations} loading={loading} />
+            <Stagger className="grid grid-cols-2 gap-4">
+              <StaggerItem>
+                <StatCard
+                  label="Contacts"
+                  icon={<Users />}
+                  value={d?.total_contacts}
+                  loading={loading}
+                  delta={pctChange(d?.contacts_added_this_month, d?.contacts_added_last_month)}
+                  hint={d?.contacts_added_last_24_hours ? `+${d.contacts_added_last_24_hours} today` : "vs last month"}
+                />
+              </StaggerItem>
+              <StaggerItem>
+                <StatCard
+                  label="Messages sent"
+                  icon={<Send />}
+                  tone="accent"
+                  value={d?.messages_sent_this_week ?? d?.messages_sent}
+                  loading={loading}
+                  delta={pctChange(d?.messages_sent_this_week, d?.messages_sent_last_week)}
+                  hint="vs last week"
+                />
+              </StaggerItem>
+              <StaggerItem>
+                <StatCard
+                  label="Response rate"
+                  icon={<MessageCircleReply />}
+                  tone="info"
+                  value={d?.response_rate}
+                  format={(n) => formatPercent(n)}
+                  loading={loading}
+                  delta={d?.response_rate !== undefined && d?.response_rate_last_week !== undefined ? d.response_rate - d.response_rate_last_week : null}
+                  hint="pts vs last week"
+                />
+              </StaggerItem>
+              <StaggerItem>
+                <StatCard
+                  label="Avg. first reply"
+                  icon={<Clock />}
+                  tone="warning"
+                  value={d?.average_response_time_seconds}
+                  format={(n) => formatDuration(n)}
+                  loading={loading}
+                  hint={`${d?.live_campaigns ?? 0} live campaigns`}
+                />
+              </StaggerItem>
+            </Stagger>
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+            <ChartCard
+              title="Message volume"
+              description="Sent and received each day"
+              data={d?.messages_by_day}
+              loading={loading}
+              series={[
+                { key: "sent", label: "Sent" },
+                { key: "received", label: "Received" },
+              ]}
+            />
+            <Card>
+              <CardHeader
+                title="Latest activity"
+                action={
+                  <Link href="/inbox" className="text-[13px] font-medium text-primary hover:underline">
+                    Inbox
+                  </Link>
+                }
+              />
+              <CardBody className="pt-3">
+                {loading ? (
+                  <SkeletonRows rows={5} />
+                ) : !d?.recent_messages?.length ? (
+                  <EmptyState compact title="No messages yet" description="Conversations will show up here as customers write in." />
+                ) : (
+                  <ul className="-mx-2">
+                    <AnimatePresence initial>
+                      {d.recent_messages.slice(0, 6).map((m, i) => (
+                        <motion.li key={m.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.06 }}>
+                          <Link href={`/inbox?c=${m.conversation_id}`} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2">
+                            <Avatar name={m.contact_name} size={34} />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium">{m.contact_name || m.contact_phone}</span>
+                              <span className="block truncate text-xs text-muted">{m.text || (m.direction === "in" ? "Sent you a message" : "You replied")}</span>
+                            </span>
+                            <span className="flex flex-col items-end gap-1">
+                              {m.direction === "in" ? <ArrowDownLeft className="size-3.5 text-primary" /> : <ArrowUpRight className="size-3.5 text-accent" />}
+                              <span className="text-[11px] text-muted">{timeAgo(m.created_at)}</span>
+                            </span>
+                          </Link>
+                        </motion.li>
+                      ))}
+                    </AnimatePresence>
+                  </ul>
+                )}
+              </CardBody>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader
+              title="Campaign performance"
+              description="Your most recent broadcasts"
+              action={
+                <Link href="/campaigns" className="text-[13px] font-medium text-primary hover:underline">
+                  All campaigns
+                </Link>
+              }
+            />
+            <CardBody>
+              {loading ? (
+                <SkeletonRows rows={3} />
+              ) : !d?.campaigns?.length ? (
+                <EmptyState
+                  compact
+                  icon={<Megaphone />}
+                  title="No campaigns yet"
+                  description="Send an approved template to a segment to start a conversation at scale."
+                  action={
+                    <Link href="/campaigns/new" className={buttonClass("primary", "sm")}>
+                      Create a campaign
+                    </Link>
+                  }
+                />
+              ) : (
+                <div className="divide-y divide-border">
+                  {d.campaigns.map((c) => (
+                    <Link key={c.id} href={`/campaigns/details?id=${c.id}`} className="grid items-center gap-3 py-3 sm:grid-cols-[1.4fr_1fr_repeat(3,90px)]">
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{c.name}</span>
+                        <StatusBadge status={c.status} className="mt-1" />
+                      </span>
+                      <Progress value={c.progress_percent ?? 0} />
+                      <Metric label="Sent" value={c.sent} />
+                      <Metric label="Opened" value={c.open_rate} pct />
+                      <Metric label="Replied" value={c.reply_rate} pct />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          <QuickStart />
+        </div>
+      )}
+    </>
+  )
+}
+
+function Metric({ label, value, pct }: { label: string; value?: number; pct?: boolean }) {
+  return (
+    <span className="text-sm">
+      <span className="block font-display font-semibold tabular-nums">{pct ? formatPercent(value ?? 0) : (value ?? 0).toLocaleString()}</span>
+      <span className="text-xs text-muted">{label}</span>
+    </span>
+  )
+}
+
+function QuickStart() {
+  const items = [
+    { href: "/contacts/import", icon: Users, title: "Import contacts", body: "Bring in a CSV and tag people as they land." },
+    { href: "/campaigns/templates/new", icon: Megaphone, title: "Write a template", body: "Get a message approved by Meta for broadcasts." },
+    { href: "/automations/chatbots", icon: Bot, title: "Build a chatbot", body: "Answer the common questions without an agent." },
+  ]
+  return (
+    <div className="grid gap-4 md:grid-cols-3">
+      {items.map((i) => (
+        <Link
+          key={i.href}
+          href={i.href}
+          className="group flex gap-3 rounded-[var(--radius-lg)] border border-dashed border-border p-4 transition-colors hover:border-primary/50 hover:bg-primary-soft/30"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-primary transition-transform group-hover:scale-110">
+            <i.icon className="size-4" />
+          </span>
+          <span>
+            <span className="block text-sm font-semibold">{i.title}</span>
+            <span className="block text-[13px] text-muted">{i.body}</span>
+          </span>
+        </Link>
+      ))}
+    </div>
+  )
+}

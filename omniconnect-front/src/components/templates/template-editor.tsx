@@ -1,0 +1,380 @@
+"use client"
+
+import { useRef, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { useQuery } from "@tanstack/react-query"
+import { AnimatePresence, motion } from "framer-motion"
+import { Bold, Braces, Italic, Link2, Phone, Plus, Reply, Sparkles, Strikethrough, Copy, Trash2, Wand2 } from "lucide-react"
+import { toast } from "sonner"
+import { messageTemplatesApi, templateCatalogApi } from "@/api/templates.api"
+import { aiApi } from "@/api/automations.api"
+import { Button } from "@/components/ui/button"
+import { Card, CardBody, CardHeader } from "@/components/ui/card"
+import { Dialog } from "@/components/ui/dialog"
+import { Field, Input, Select, Textarea } from "@/components/ui/input"
+import { Tabs } from "@/components/ui/tabs"
+import { Skeleton } from "@/components/ui/skeleton"
+import { PageHeader } from "@/components/shared/page-header"
+import { ErrorState } from "@/components/shared/states"
+import { WhatsAppPreview, templateVariables } from "@/components/templates/whatsapp-preview"
+import { ApiError, errorMessage } from "@/lib/http"
+import { cn } from "@/lib/utils"
+import type { TemplateButton, TemplateComponent } from "@/types/models"
+
+type HeaderFormat = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT"
+
+interface State {
+  name: string
+  category: "MARKETING" | "UTILITY" | "AUTHENTICATION"
+  language: string
+  headerFormat: HeaderFormat
+  headerText: string
+  body: string
+  footer: string
+  buttons: TemplateButton[]
+  samples: Record<string, string>
+}
+
+const LANGUAGES = [
+  ["en", "English"], ["en_US", "English (US)"], ["en_GB", "English (UK)"], ["hi", "Hindi"], ["es", "Spanish"], ["pt_BR", "Portuguese (BR)"],
+  ["ar", "Arabic"], ["fr", "French"], ["de", "German"], ["id", "Indonesian"], ["it", "Italian"], ["ta", "Tamil"], ["te", "Telugu"], ["mr", "Marathi"], ["bn", "Bengali"],
+]
+
+function fromComponents(components: TemplateComponent[], base: Partial<State>): State {
+  const h = components.find((c) => c.type === "HEADER")
+  return {
+    name: base.name ?? "",
+    category: (base.category as State["category"]) ?? "MARKETING",
+    language: base.language ?? "en",
+    headerFormat: (h?.format as HeaderFormat) ?? "NONE",
+    headerText: h?.text ?? "",
+    body: components.find((c) => c.type === "BODY")?.text ?? "",
+    footer: components.find((c) => c.type === "FOOTER")?.text ?? "",
+    buttons: components.find((c) => c.type === "BUTTONS")?.buttons ?? [],
+    samples: {},
+  }
+}
+
+function toComponents(s: State): TemplateComponent[] {
+  const out: TemplateComponent[] = []
+  const vars = templateVariables([{ type: "BODY", text: s.body }])
+  if (s.headerFormat !== "NONE") out.push({ type: "HEADER", format: s.headerFormat, text: s.headerFormat === "TEXT" ? s.headerText : undefined })
+  out.push({ type: "BODY", text: s.body, example: vars.length ? { body_text: [vars.map((v) => s.samples[v] || v)] } : undefined })
+  if (s.footer.trim()) out.push({ type: "FOOTER", text: s.footer })
+  if (s.buttons.length) out.push({ type: "BUTTONS", buttons: s.buttons })
+  return out
+}
+
+const LIMITS = { header: 60, body: 1024, footer: 60, button: 25 }
+
+function Editor({ initial, editingId }: { initial: State; editingId: string | null }) {
+  const router = useRouter()
+  const [s, setS] = useState<State>(initial)
+  const [saving, setSaving] = useState(false)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [aiOpen, setAiOpen] = useState(false)
+  const [prompt, setPrompt] = useState("")
+  const [aiBusy, setAiBusy] = useState(false)
+  const body = useRef<HTMLTextAreaElement>(null)
+  const set = (p: Partial<State>) => setS((x) => ({ ...x, ...p }))
+  const vars = templateVariables([{ type: "BODY", text: s.body }])
+  const components = toComponents(s)
+
+  const wrap = (mark: string) => {
+    const el = body.current
+    if (!el) return
+    const { selectionStart: a, selectionEnd: b } = el
+    const sel = s.body.slice(a, b) || "text"
+    const next = s.body.slice(0, a) + mark + sel + mark + s.body.slice(b)
+    set({ body: next })
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(a + mark.length, a + mark.length + sel.length)
+    })
+  }
+  const addVar = () => {
+    const n = vars.filter((v) => /^\d+$/.test(v)).length + 1
+    const el = body.current
+    const pos = el?.selectionStart ?? s.body.length
+    set({ body: s.body.slice(0, pos) + `{{${n}}}` + s.body.slice(pos) })
+  }
+
+  const addButton = (type: TemplateButton["type"]) => {
+    if (s.buttons.length >= 10) return toast.error("WhatsApp allows up to 10 buttons.")
+    const b: TemplateButton =
+      type === "URL" ? { type, text: "Visit website", url: "https://" } : type === "PHONE_NUMBER" ? { type, text: "Call us", phone_number: "+" } : type === "COPY_CODE" ? { type, example: "SAVE20" } : { type: "QUICK_REPLY", text: "" }
+    set({ buttons: [...s.buttons, b] })
+  }
+  const setButton = (i: number, patch: Partial<TemplateButton>) =>
+    set({ buttons: s.buttons.map((b, j) => (j === i ? ({ ...b, ...patch } as TemplateButton) : b)) })
+
+  const validate = () => {
+    const e: Record<string, string> = {}
+    if (!/^[a-z0-9_]{1,512}$/.test(s.name)) e.name = "Use lowercase letters, numbers and underscores only."
+    if (!s.body.trim()) e.body = "The message body is required."
+    if (s.body.length > LIMITS.body) e.body = `Keep the body under ${LIMITS.body} characters.`
+    if (/^\s*\{\{|\}\}\s*$/.test(s.body)) e.body = "Meta rejects bodies that start or end with a variable."
+    if (s.headerFormat === "TEXT" && !s.headerText.trim()) e.header = "Add header text or choose no header."
+    if (vars.some((v) => !s.samples[v]?.trim())) e.samples = "Give a sample value for every variable so Meta can review it."
+    setErrors(e)
+    return Object.keys(e).length === 0
+  }
+
+  const save = async () => {
+    if (!validate()) return
+    setSaving(true)
+    try {
+      const payload = { name: s.name, category: s.category, language: s.language, components, allow_category_change: true }
+      if (editingId) await messageTemplatesApi.update(editingId, payload)
+      else await messageTemplatesApi.create(payload)
+      toast.success(editingId ? "Template updated and resubmitted" : "Template submitted to Meta for review")
+      router.push("/campaigns/templates/your")
+    } catch (err) {
+      if (err instanceof ApiError && err.errors) setErrors(Object.fromEntries(Object.entries(err.errors).map(([k, v]) => [k, v[0]])))
+      toast.error(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const writeWithAi = async () => {
+    setAiBusy(true)
+    try {
+      const r = await aiApi.campaignCopy({ prompt, language: s.language })
+      set({ body: r.text.slice(0, LIMITS.body) })
+      setAiOpen(false)
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const counter = (n: number, max: number) => <span className={cn("tabular-nums", n > max ? "text-danger" : "text-muted")}>{n}/{max}</span>
+
+  return (
+    <>
+      <PageHeader
+        back="/campaigns/templates/your"
+        title={editingId ? "Edit template" : "New template"}
+        description="Meta reviews every template before it can be sent. Clear, specific copy gets approved fastest."
+        actions={
+          <Button loading={saving} onClick={save}>
+            {editingId ? "Save and resubmit" : "Submit for review"}
+          </Button>
+        }
+      />
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-5">
+          <Card>
+            <CardHeader title="Basics" />
+            <CardBody className="grid gap-4 sm:grid-cols-3">
+              <Field label="Name" error={errors.name} hint="e.g. order_shipped_v2" className="sm:col-span-3" required>
+                <Input
+                  value={s.name}
+                  disabled={!!editingId}
+                  onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "") })}
+                />
+              </Field>
+              <Field label="Category" className="sm:col-span-2">
+                <Tabs<State["category"]>
+                  size="sm"
+                  value={s.category}
+                  onChange={(category) => set({ category })}
+                  items={[
+                    { value: "MARKETING", label: "Marketing" },
+                    { value: "UTILITY", label: "Utility" },
+                    { value: "AUTHENTICATION", label: "Authentication" },
+                  ]}
+                />
+              </Field>
+              <Field label="Language">
+                <Select value={s.language} onChange={(e) => set({ language: e.target.value })} disabled={!!editingId}>
+                  {LANGUAGES.map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Header" description="Optional. A title line or a photo, video or document." />
+            <CardBody className="space-y-3">
+              <Tabs<HeaderFormat>
+                size="sm"
+                value={s.headerFormat}
+                onChange={(headerFormat) => set({ headerFormat })}
+                items={[
+                  { value: "NONE", label: "None" },
+                  { value: "TEXT", label: "Text" },
+                  { value: "IMAGE", label: "Image" },
+                  { value: "VIDEO", label: "Video" },
+                  { value: "DOCUMENT", label: "Document" },
+                ]}
+              />
+              {s.headerFormat === "TEXT" && (
+                <Field error={errors.header} hint={counter(s.headerText.length, LIMITS.header)}>
+                  <Input value={s.headerText} maxLength={LIMITS.header} onChange={(e) => set({ headerText: e.target.value })} placeholder="Your order is on its way" />
+                </Field>
+              )}
+              {["IMAGE", "VIDEO", "DOCUMENT"].includes(s.headerFormat) && (
+                <p className="text-[13px] text-muted">You attach the actual file when you send a campaign with this template.</p>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Body"
+              action={
+                <Button variant="ghost" size="sm" className="text-accent" onClick={() => setAiOpen(true)}>
+                  <Sparkles /> Write with AI
+                </Button>
+              }
+            />
+            <CardBody className="space-y-3">
+              <div className="flex flex-wrap gap-1 rounded-lg bg-surface-2/60 p-1">
+                <Button variant="ghost" size="icon-sm" aria-label="Bold" onClick={() => wrap("*")}>
+                  <Bold />
+                </Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Italic" onClick={() => wrap("_")}>
+                  <Italic />
+                </Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Strikethrough" onClick={() => wrap("~")}>
+                  <Strikethrough />
+                </Button>
+                <Button variant="ghost" size="sm" onClick={addVar}>
+                  <Braces /> Add variable
+                </Button>
+              </div>
+              <Field error={errors.body} hint={counter(s.body.length, LIMITS.body)}>
+                <Textarea
+                  ref={body}
+                  value={s.body}
+                  onChange={(e) => set({ body: e.target.value })}
+                  className="min-h-[160px]"
+                  placeholder={"Hi {{1}}, your order {{2}} has shipped and should arrive by Friday."}
+                />
+              </Field>
+              <AnimatePresence>
+                {vars.length > 0 && (
+                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                    <p className="mb-2 text-[13px] font-medium">Sample values for review</p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {vars.map((v) => (
+                        <Input key={v} aria-label={`Sample for ${v}`} placeholder={`Sample for {{${v}}}`} value={s.samples[v] ?? ""} onChange={(e) => set({ samples: { ...s.samples, [v]: e.target.value } })} />
+                      ))}
+                    </div>
+                    {errors.samples && <p className="mt-1 text-xs text-danger">{errors.samples}</p>}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Footer" description="Optional small print, like how to opt out." />
+            <CardBody>
+              <Field hint={counter(s.footer.length, LIMITS.footer)}>
+                <Input value={s.footer} maxLength={LIMITS.footer} onChange={(e) => set({ footer: e.target.value })} placeholder="Reply STOP to unsubscribe" />
+              </Field>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Buttons" description="Up to 10. Quick replies come back to your inbox as messages." />
+            <CardBody className="space-y-3">
+              <AnimatePresence initial={false}>
+                {s.buttons.map((b, i) => (
+                  <motion.div key={i} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-wrap items-center gap-2 rounded-xl border border-border p-2.5">
+                    <span className="w-24 text-xs font-medium text-muted">{b.type === "QUICK_REPLY" ? "Quick reply" : b.type === "URL" ? "Website" : b.type === "PHONE_NUMBER" ? "Call" : "Copy code"}</span>
+                    {b.type !== "COPY_CODE" && (
+                      <Input className="h-9 flex-1" maxLength={LIMITS.button} placeholder="Button text" value={b.text ?? ""} onChange={(e) => setButton(i, { text: e.target.value })} aria-label="Button text" />
+                    )}
+                    {b.type === "URL" && <Input className="h-9 flex-1" placeholder="https://" value={b.url} onChange={(e) => setButton(i, { url: e.target.value } as Partial<TemplateButton>)} aria-label="URL" />}
+                    {b.type === "PHONE_NUMBER" && (
+                      <Input className="h-9 flex-1" placeholder="+14155550100" value={b.phone_number} onChange={(e) => setButton(i, { phone_number: e.target.value } as Partial<TemplateButton>)} aria-label="Phone number" />
+                    )}
+                    {b.type === "COPY_CODE" && (
+                      <Input className="h-9 flex-1" placeholder="Sample code" value={b.example ?? ""} onChange={(e) => setButton(i, { example: e.target.value } as Partial<TemplateButton>)} aria-label="Sample code" />
+                    )}
+                    <Button variant="ghost" size="icon-sm" aria-label="Remove button" onClick={() => set({ buttons: s.buttons.filter((_, j) => j !== i) })}>
+                      <Trash2 />
+                    </Button>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => addButton("QUICK_REPLY")}>
+                  <Reply /> Quick reply
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => addButton("URL")}>
+                  <Link2 /> Website
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => addButton("PHONE_NUMBER")}>
+                  <Phone /> Call
+                </Button>
+                {s.category !== "UTILITY" && (
+                  <Button variant="outline" size="sm" onClick={() => addButton("COPY_CODE")}>
+                    <Copy /> Copy code
+                  </Button>
+                )}
+                {s.buttons.length === 0 && <span className="self-center text-xs text-muted"><Plus className="inline size-3" /> Add a button</span>}
+              </div>
+            </CardBody>
+          </Card>
+        </div>
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          <p className="mb-3 text-center text-[13px] text-muted">Live preview</p>
+          <WhatsAppPreview components={components} variables={s.samples} />
+        </aside>
+      </div>
+      <Dialog
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        title="Write the body with AI"
+        description="Describe the offer or update. You can edit the draft afterwards."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAiOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="accent" loading={aiBusy} disabled={prompt.trim().length < 5} onClick={writeWithAi}>
+              <Wand2 /> Write draft
+            </Button>
+          </>
+        }
+      >
+        <Textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="20% off all sneakers this weekend for returning customers, friendly tone" />
+      </Dialog>
+    </>
+  )
+}
+
+export function TemplateEditorView() {
+  const params = useSearchParams()
+  const id = params.get("id")
+  const from = params.get("from")
+  const existing = useQuery({ queryKey: ["templates", id], queryFn: () => messageTemplatesApi.get(id!), enabled: !!id })
+  const catalog = useQuery({ queryKey: ["template-catalog", from], queryFn: () => templateCatalogApi.get(from!), enabled: !!from && !id })
+  const q = id ? existing : from ? catalog : null
+
+  if (q?.isLoading)
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    )
+  if (q?.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
+
+  const initial: State = existing.data
+    ? fromComponents(existing.data.components, existing.data as Partial<State>)
+    : catalog.data
+      ? fromComponents(catalog.data.components, { name: catalog.data.name, category: (catalog.data.category as State["category"]) ?? "MARKETING", language: catalog.data.language })
+      : fromComponents([], {})
+  return <Editor key={id ?? from ?? "new"} initial={initial} editingId={id} />
+}

@@ -1,0 +1,1933 @@
+[
+ {
+  "slug": "order_confirmation",
+  "name": "Order Confirmation",
+  "category": "UTILITY",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}, Your order #{{2}} has been confirmed! 🎉\n\nOrder details:\n• Product: {{3}}\n• Amount: ₹{{4}}\n• Delivery by: {{5}}\n\nTrack your order: {{6}}.",
+  "footer": "Reply HELP for support",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Track Order"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Need Help"
+   }
+  ],
+  "samples": {
+   "1": "Ananya",
+   "2": "48213",
+   "3": "Kavya Home Store Cotton Bedsheet Set (Queen)",
+   "4": "1,499",
+   "5": "Fri, 18 Oct",
+   "6": "shop.example.com/track/48213"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 0
+ },
+ {
+  "slug": "abandoned_cart",
+  "name": "Abandoned Cart Recovery",
+  "category": "MARKETING",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Hey {{1}}! 👋\n\nYou left something behind in your cart.\n\n🛒 {{2}} is waiting for you!\n\nUse code COMEBACK10 for 10% off.\n\nComplete your purchase: {{3}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Complete Purchase",
+    "url": ""
+   },
+   {
+    "type": "quick_reply",
+    "label": "View Cart"
+   }
+  ],
+  "samples": {
+   "1": "Rohan",
+   "2": "Terra Trail Running Shoes (Size 9)",
+   "3": "shop.example.in/cart/r7k2"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 1
+ },
+ {
+  "slug": "flash_sale",
+  "name": "Flash Sale Alert",
+  "category": "MARKETING",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "⚡ FLASH SALE ALERT!\n\nHey {{1}}, don't miss out!\n\n🔥 Up to {{2}}% OFF on all items\n⏰ Only {{3}} hours left!\n\nShop now: {{4}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Shop Now",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Meera",
+   "2": "40",
+   "3": "6",
+   "4": "flash.example.in/sale"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 2
+ },
+ {
+  "slug": "shipping_update",
+  "name": "Shipping Update",
+  "category": "UTILITY",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}, your order #{{2}} has been shipped! 📦\n\nExpected delivery: {{3}}\nTracking number: {{4}}\n\nTrack here: {{5}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": null,
+  "samples": {
+   "1": "Imran",
+   "2": "60377",
+   "3": "Tue, 22 Oct",
+   "4": "EXP4821907365",
+   "5": "track.example.com/EXP4821907365"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 3
+ },
+ {
+  "slug": "product_review_request",
+  "name": "Product Review Request",
+  "category": "MARKETING",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}! 😊\n\nHow's your {{2}} working out for you?\n\nWe'd love to hear your feedback! Share your review and get {{3}}% off your next order.\n\nLeave a review: {{4}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Divya",
+   "2": "Brewmate Steel French Press",
+   "3": "15",
+   "4": "reviews.example.in/brewmate-press"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 4
+ },
+ {
+  "slug": "refund_confirmation",
+  "name": "Refund Confirmation",
+  "category": "UTILITY",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour refund of ₹{{2}} for order #{{3}} has been processed. ✅\n\nAmount will be credited to your {{4}} within {{5}} business days.",
+  "footer": "Reply HELP for support",
+  "buttons": null,
+  "samples": {
+   "1": "Karthik",
+   "2": "2,350",
+   "3": "71942",
+   "4": "UPI account",
+   "5": "5"
+  },
+  "is_top": false,
+  "is_new": false,
+  "sort_order": 5
+ },
+ {
+  "slug": "order_delivered",
+  "name": "Order Delivered",
+  "category": "UTILITY",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}, your order #{{2}} has been delivered. ✅\n\nDelivered on: {{3}}\nReceived by: {{4}}\n\nIf anything looks wrong, tell us within {{5}} days and we'll sort it out.",
+  "footer": "Reply HELP for support",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Report an Issue"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Return Item"
+   }
+  ],
+  "samples": {
+   "1": "Sneha",
+   "2": "83156",
+   "3": "18 Oct 2026",
+   "4": "Reception desk",
+   "5": "7"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 6
+ },
+ {
+  "slug": "cod_order_verification",
+  "name": "Cash on Delivery Verification",
+  "category": "UTILITY",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nPlease confirm your cash-on-delivery order #{{2}}.\n\nItem: {{3}}\nAmount due on delivery: ₹{{4}}\nDelivery address: {{5}}\n\nConfirm below so we can dispatch it.",
+  "footer": "Unconfirmed orders are cancelled in 24h",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Confirm Order"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Cancel Order"
+   }
+  ],
+  "samples": {
+   "1": "Arjun",
+   "2": "92084",
+   "3": "Loomcraft Handwoven Jute Rug",
+   "4": "1,899",
+   "5": "14, Lake View Road, Pune 411004"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 7
+ },
+ {
+  "slug": "return_status_update",
+  "name": "Return & Exchange Update",
+  "category": "UTILITY",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nUpdate on your return request #{{2}}.\n\nItem: {{3}}\nStatus: {{4}}\nPickup scheduled for: {{5}}\n\nKeep the item in its original packaging, please.",
+  "footer": "Reply HELP for assistance",
+  "buttons": null,
+  "samples": {
+   "1": "Farah",
+   "2": "RT-30571",
+   "3": "Zenith Wireless Earbuds",
+   "4": "Return approved",
+   "5": "21 Oct 2026, 4:30 PM"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 8
+ },
+ {
+  "slug": "back_in_stock",
+  "name": "Back in Stock Alert",
+  "category": "MARKETING",
+  "industry": "ecommerce",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Good news {{1}}! 🎉\n\n*{{2}}* is back in stock.\n\nIt sold out in {{3}} last time, so grab yours before it goes again.\n\nShop now: {{4}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Buy Now",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Lakshmi",
+   "2": "Aarohi Linen Kurta Set",
+   "3": "3 hours",
+   "4": "shop.example.com/aarohi-kurta"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 9
+ },
+ {
+  "slug": "prescription_reminder",
+  "name": "Prescription Renewal Reminder",
+  "category": "UTILITY",
+  "industry": "healthcare",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}}, 👋\n\nThis is a reminder that your prescription for {{2}} is due for renewal.\n\nPlease visit us or call {{3}} to renew your prescription before {{4}}.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Meera Nair",
+   "2": "Metformin 500 mg",
+   "3": "022 4012 3456",
+   "4": "8 Dec 2026"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 10
+ },
+ {
+  "slug": "appointment_reminder",
+  "name": "Appointment Reminder",
+  "category": "UTILITY",
+  "industry": "healthcare",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nReminder: You have an appointment with Dr. {{2}} on {{3}} at {{4}}.\n\n📍 {{5}}\n\nPlease arrive 10 minutes early. Reply CONFIRM to confirm.",
+  "footer": "Reply CANCEL to reschedule",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Confirm"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Reschedule"
+   }
+  ],
+  "samples": {
+   "1": "Rohan Verma",
+   "2": "Anjali Deshmukh",
+   "3": "Fri, 18 Oct",
+   "4": "4:30 PM",
+   "5": "CarePlus Clinic, 12 MG Road, Pune"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 11
+ },
+ {
+  "slug": "lab_results_ready",
+  "name": "Lab Results Ready",
+  "category": "UTILITY",
+  "industry": "healthcare",
+  "language": "EN",
+  "header": null,
+  "body": "Hello {{1}},\n\nYour lab results from {{2}} are now available. 🧪\n\nPlease log in to the patient portal or visit us to collect your results.\n\nPortal: {{3}}.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Farhan Sheikh",
+   "2": "11 Oct 2026",
+   "3": "portal.sunrisediagnostics.example.in/reports/66019"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 12
+ },
+ {
+  "slug": "health_camp_announcement",
+  "name": "Health Camp Announcement",
+  "category": "MARKETING",
+  "industry": "healthcare",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Dear {{1}},\n\nWe are organizing a FREE health check-up camp on {{2}} at {{3}}.\n\n🩺 Services: {{4}}\n\nRegister now: {{5}}\n\nSpots are limited!",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Lakshmi Iyer",
+   "2": "Sun, 3 Nov",
+   "3": "Green Valley Community Hall, Coimbatore",
+   "4": "Blood sugar, BP, eye and dental screening",
+   "5": "healthhub.example.com/camp/hsr-2026"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 13
+ },
+ {
+  "slug": "vaccination_due",
+  "name": "Vaccination Due Reminder",
+  "category": "UTILITY",
+  "industry": "healthcare",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nThis is a reminder that {{2}} is due for the {{3}} vaccination on {{4}}.\n\nPlease call {{5}} to book a slot at your convenience.",
+  "footer": "Reply HELP to speak to our team",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Book Slot"
+   }
+  ],
+  "samples": {
+   "1": "Gurpreet Singh",
+   "2": "your son Arjun",
+   "3": "MMR booster",
+   "4": "28 Oct 2026",
+   "5": "0172 455 8890"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 14
+ },
+ {
+  "slug": "teleconsultation_link",
+  "name": "Teleconsultation Link",
+  "category": "UTILITY",
+  "industry": "healthcare",
+  "language": "EN",
+  "header": null,
+  "body": "Hello {{1}},\n\nYour online consultation with Dr. {{2}} starts at {{3}} on {{4}}.\n\nJoin using this link 5 minutes early: {{5}}.",
+  "footer": "Reply HELP if you cannot join",
+  "buttons": null,
+  "samples": {
+   "1": "Sneha Kulkarni",
+   "2": "Imran Qureshi",
+   "3": "11:15 AM",
+   "4": "Tue, 15 Oct",
+   "5": "meet.example.com/c/vt-82745"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 15
+ },
+ {
+  "slug": "post_visit_followup",
+  "name": "Post-Visit Follow-up",
+  "category": "UTILITY",
+  "industry": "healthcare",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nHow are you feeling after your visit on {{2}}?\n\nDr. {{3}} has advised a follow-up on {{4}}. Reply below and we'll book it for you.",
+  "footer": "Reply HELP for assistance",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Feeling Better"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Book Follow-up"
+   }
+  ],
+  "samples": {
+   "1": "Vikram Joshi",
+   "2": "9 Oct 2026",
+   "3": "Priya Menon",
+   "4": "23 Oct 2026"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 16
+ },
+ {
+  "slug": "health_package_offer",
+  "name": "Health Package Offer",
+  "category": "MARKETING",
+  "industry": "healthcare",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Hi {{1}}, 🩺\n\nOur *{{2}}* health package is available at ₹{{3}} this month.\n\nIncludes: {{4}}\nValid till: {{5}}\n\nBook your slot: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Book Package",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Deepa Reddy",
+   "2": "Full Body Wellness",
+   "3": "1,499",
+   "4": "60+ tests, thyroid profile, vitamin D, and a doctor consult",
+   "5": "30 Nov 2026",
+   "6": "vitalcare.example.in/book/fullbody-plus"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 17
+ },
+ {
+  "slug": "payment_receipt",
+  "name": "Payment Receipt",
+  "category": "UTILITY",
+  "industry": "finance",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Hi {{1}},\n\nPayment received successfully! ✅\n\nAmount: ₹{{2}}\nTransaction ID: {{3}}\nDate: {{4}}\n\nThank you for your payment.",
+  "footer": "Keep this for your records",
+  "buttons": null,
+  "samples": {
+   "1": "Dev",
+   "2": "12,500",
+   "3": "TXN8841920365",
+   "4": "27 Oct 2026"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 18
+ },
+ {
+  "slug": "loan_approval",
+  "name": "Loan Approval Notification",
+  "category": "UTILITY",
+  "industry": "finance",
+  "language": "EN",
+  "header": null,
+  "body": "Congratulations {{1}}! 🎉\n\nYour loan application has been approved.\n\nLoan Amount: ₹{{2}}\nTenure: {{3}} months\nInterest Rate: {{4}}% p.a.\n\nNext steps: {{5}}.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Tanvi",
+   "2": "5,00,000",
+   "3": "36",
+   "4": "10.5",
+   "5": "Our executive will call you within 24 hours to complete e-sign and disbursal"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 19
+ },
+ {
+  "slug": "emi_reminder",
+  "name": "EMI Payment Reminder",
+  "category": "UTILITY",
+  "industry": "finance",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nThis is a reminder that your EMI of ₹{{2}} for loan #{{3}} is due on {{4}}.\n\nPay now to avoid late charges: {{5}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": null,
+  "samples": {
+   "1": "Farhan",
+   "2": "8,742",
+   "3": "50762",
+   "4": "9 Nov 2026",
+   "5": "pay.example.com/loan/50762"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 20
+ },
+ {
+  "slug": "investment_update",
+  "name": "Investment Portfolio Update",
+  "category": "UTILITY",
+  "industry": "finance",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour portfolio update for {{2}}:\n\n📈 Current Value: ₹{{3}}\n📊 Returns: {{4}}%\n\nView detailed report: {{5}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": null,
+  "samples": {
+   "1": "Yusuf",
+   "2": "September 2026",
+   "3": "3,48,920",
+   "4": "8.4",
+   "5": "reports.example.in/p/ANY2291"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 21
+ },
+ {
+  "slug": "transaction_alert",
+  "name": "Transaction Alert",
+  "category": "UTILITY",
+  "industry": "finance",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nA transaction of ₹{{2}} was made on your account ending {{3}} on {{4}}.\n\nAvailable balance: ₹{{5}}\n\nIf this wasn't you, contact us immediately.",
+  "footer": "Never share your OTP or PIN",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Report Fraud"
+   }
+  ],
+  "samples": {
+   "1": "Gurpreet",
+   "2": "2,350",
+   "3": "XX4821",
+   "4": "13 Oct 2026, 4:30 PM",
+   "5": "41,780"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 22
+ },
+ {
+  "slug": "account_statement_ready",
+  "name": "Account Statement Ready",
+  "category": "UTILITY",
+  "industry": "finance",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour account statement for {{2}} is ready. 📄\n\nAccount: {{3}}\nClosing balance: ₹{{4}}\n\nDownload it securely here: {{5}}.",
+  "footer": "Keep this for your records",
+  "buttons": null,
+  "samples": {
+   "1": "Pooja",
+   "2": "September 2026",
+   "3": "XX7305",
+   "4": "1,26,430",
+   "5": "stmt.example.com/s/LK7305"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 23
+ },
+ {
+  "slug": "insurance_renewal_due",
+  "name": "Insurance Renewal Due",
+  "category": "UTILITY",
+  "industry": "finance",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nYour {{2}} policy #{{3}} expires on {{4}}.\n\nRenewal premium: ₹{{5}}\n\nRenew before the due date to keep your cover active: {{6}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Renew Policy",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Nikhil",
+   "2": "Health Shield",
+   "3": "HS7720915",
+   "4": "29 Oct 2026",
+   "5": "14,860",
+   "6": "renew.example.in/hs/7720915"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 24
+ },
+ {
+  "slug": "credit_offer",
+  "name": "Pre-Approved Credit Offer",
+  "category": "MARKETING",
+  "industry": "finance",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}, 💳\n\nYou have a pre-approved offer of ₹{{2}} at {{3}}% p.a.\n\nTenure options: {{4}}\nOffer valid till: {{5}}\n\nCheck your eligibility: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Check Eligibility",
+    "url": ""
+   },
+   {
+    "type": "quick_reply",
+    "label": "Not Interested"
+   }
+  ],
+  "samples": {
+   "1": "Fatima",
+   "2": "2,00,000",
+   "3": "11.99",
+   "4": "12, 24 or 36 months",
+   "5": "31 Oct 2026",
+   "6": "offers.example.com/c/SN2040"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 25
+ },
+ {
+  "slug": "booking_confirmation",
+  "name": "Booking Confirmation",
+  "category": "UTILITY",
+  "industry": "travel",
+  "language": "EN",
+  "header": null,
+  "body": "Hello {{1}}! ✈️\n\nYour booking is confirmed!\n\nBooking ID: {{2}}\nFrom: {{3}}\nTo: {{4}}\nDate: {{5}}\n\nHave a great journey!",
+  "footer": "Reply HELP for support",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "View Booking"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Contact Support"
+   }
+  ],
+  "samples": {
+   "1": "Sahil",
+   "2": "TRV57204",
+   "3": "Mumbai (BOM)",
+   "4": "Udaipur (UDR)",
+   "5": "8 Nov 2026"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 26
+ },
+ {
+  "slug": "hotel_checkin_reminder",
+  "name": "Hotel Check-in Reminder",
+  "category": "UTILITY",
+  "industry": "travel",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}! 🏨\n\nYour check-in at {{2}} is tomorrow.\n\nCheck-in: {{3}}\nCheck-out: {{4}}\nRoom: {{5}}\n\nNeed help? Call {{6}}.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Aryan",
+   "2": "Seabreeze Resort, Goa",
+   "3": "22 Nov 2026, 2:00 PM",
+   "4": "25 Nov 2026, 11:00 AM",
+   "5": "Deluxe Sea View, Room 304",
+   "6": "+91 98201 55762"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 27
+ },
+ {
+  "slug": "travel_offer",
+  "name": "Exclusive Travel Deal",
+  "category": "MARKETING",
+  "industry": "travel",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "✈️ Exclusive deal for {{1}}!\n\n{{2}} package starting at just ₹{{3}}!\n\n🗓 Valid till: {{4}}\n🎁 Includes: {{5}}\n\nBook now: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Tara",
+   "2": "Kerala Backwaters 4N/5D",
+   "3": "18,999",
+   "4": "30 Nov 2026",
+   "5": "houseboat stay, breakfast and airport transfers",
+   "6": "trips.example.in/kerala"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 28
+ },
+ {
+  "slug": "flight_delay_alert",
+  "name": "Flight Delay Alert",
+  "category": "UTILITY",
+  "industry": "travel",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nImportant update about your flight {{2}} ⚠️\n\nNew departure time: {{3}}\nReason: {{4}}\n\nWe apologize for the inconvenience. For assistance: {{5}}.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Salman",
+   "2": "SW 482",
+   "3": "7:45 PM",
+   "4": "Late arrival of the incoming aircraft",
+   "5": "help.example.com/skyway"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 29
+ },
+ {
+  "slug": "web_checkin_open",
+  "name": "Web Check-in Open",
+  "category": "UTILITY",
+  "industry": "travel",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nWeb check-in for flight {{2}} on {{3}} is now open. 🛫\n\nSeats close {{4}} hours before departure.\n\nCheck in and pick your seat: {{5}}.",
+  "footer": "Reply HELP for support",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Web Check-in",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Leela",
+   "2": "CJ 215",
+   "3": "9 Dec 2026",
+   "4": "2",
+   "5": "checkin.example.in/CJ215"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 30
+ },
+ {
+  "slug": "itinerary_shared",
+  "name": "Trip Itinerary Shared",
+  "category": "UTILITY",
+  "industry": "travel",
+  "language": "EN",
+  "header": {
+   "type": "document"
+  },
+  "body": "Hello {{1}},\n\nHere is your itinerary for {{2}}.\n\nTrip dates: {{3}}\nTravellers: {{4}}\nYour trip coordinator: {{5}}\n\nSave this document for your records.",
+  "footer": "Reply HELP for changes",
+  "buttons": null,
+  "samples": {
+   "1": "Karan",
+   "2": "Jaipur and Jodhpur",
+   "3": "12 Jan 2027 to 17 Jan 2027",
+   "4": "4 Adults, 1 Child",
+   "5": "Neha Kulkarni"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 31
+ },
+ {
+  "slug": "visa_document_reminder",
+  "name": "Visa Document Reminder",
+  "category": "UTILITY",
+  "industry": "travel",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nWe still need a few documents for your {{2}} visa application.\n\nPending: {{3}}\nSubmit by: {{4}}\n\nUpload them here to avoid delays: {{5}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": null,
+  "samples": {
+   "1": "Farah",
+   "2": "Schengen",
+   "3": "Bank statements and travel insurance",
+   "4": "5 Nov 2026",
+   "5": "docs.example.com/u/VX7731"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 32
+ },
+ {
+  "slug": "holiday_package_promo",
+  "name": "Holiday Package Promotion",
+  "category": "MARKETING",
+  "industry": "travel",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Hi {{1}}! 🌴\n\nOur *{{2}}* holiday package is now ₹{{3}} per person.\n\n🗓 Travel window: {{4}}\n🎁 Includes: {{5}}\n\nSeats are limited — book here: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "View Package",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Advait",
+   "2": "Bali Escape",
+   "3": "42,500",
+   "4": "1 Feb 2027 to 31 Mar 2027",
+   "5": "flights, 4-star stay and daily breakfast",
+   "6": "holidays.example.in/bali"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 33
+ },
+ {
+  "slug": "course_enrollment",
+  "name": "Course Enrollment Confirmation",
+  "category": "UTILITY",
+  "industry": "education",
+  "language": "EN",
+  "header": null,
+  "body": "🎓 Welcome to {{1}}, {{2}}!\n\nYour enrollment is confirmed.\n\nCourse starts: {{3}}\nDuration: {{4}}\n\nJoin the class: {{5}}\n\nHappy learning!",
+  "footer": "Reply HELP for support",
+  "buttons": null,
+  "samples": {
+   "1": "Full-Stack Web Development",
+   "2": "Aarav",
+   "3": "3 Nov 2026",
+   "4": "12 weeks",
+   "5": "learn.example.com/class/57310"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 34
+ },
+ {
+  "slug": "exam_reminder",
+  "name": "Exam Schedule Reminder",
+  "category": "UTILITY",
+  "industry": "education",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nReminder: Your {{2}} exam is scheduled for {{3}} at {{4}}.\n\n📍 Venue: {{5}}\n📋 Bring: {{6}}\n\nBest of luck! 🍀",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Aditi",
+   "2": "Mathematics Mid-Term",
+   "3": "21 Oct 2026",
+   "4": "10:00 AM",
+   "5": "Hall B, Lakeview Public School",
+   "6": "Admit card, ID card and two blue pens"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 35
+ },
+ {
+  "slug": "assignment_due",
+  "name": "Assignment Due Reminder",
+  "category": "UTILITY",
+  "industry": "education",
+  "language": "EN",
+  "header": null,
+  "body": "Hey {{1}},\n\nJust a reminder — your assignment for *{{2}}* is due on {{3}}.\n\nSubmit here: {{4}}\n\nReach out to your instructor if you need help.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Nisha",
+   "2": "Organic Chemistry Lab Report",
+   "3": "24 Oct 2026",
+   "4": "portal.example.in/submit/7731"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 36
+ },
+ {
+  "slug": "webinar_invite",
+  "name": "Webinar Invitation",
+  "category": "MARKETING",
+  "industry": "education",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Hi {{1}}! 🎤\n\nYou're invited to our FREE webinar:\n*{{2}}*\n\n📅 Date: {{3}}\n⏰ Time: {{4}}\n\nRegister now (limited seats): {{5}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Zoya",
+   "2": "Cracking the CAT: Smart Preparation Strategy",
+   "3": "22 Oct 2026",
+   "4": "4:30 PM",
+   "5": "events.example.com/cat-webinar"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 37
+ },
+ {
+  "slug": "admission_confirmed",
+  "name": "Admission Confirmed",
+  "category": "UTILITY",
+  "industry": "education",
+  "language": "EN",
+  "header": null,
+  "body": "Congratulations {{1}}! 🎓\n\nYour admission to {{2}} is confirmed.\n\nProgramme: {{3}}\nRoll number: {{4}}\nOrientation on: {{5}}\n\nWe look forward to seeing you.",
+  "footer": "Reply HELP for support",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "View Checklist"
+   }
+  ],
+  "samples": {
+   "1": "Kabir",
+   "2": "Northfield Institute of Technology",
+   "3": "B.Tech Computer Science",
+   "4": "NIT26-0417",
+   "5": "5 Nov 2026"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 38
+ },
+ {
+  "slug": "fee_payment_reminder",
+  "name": "Fee Payment Reminder",
+  "category": "UTILITY",
+  "industry": "education",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nThe {{2}} instalment of ₹{{3}} for {{4}} is due on {{5}}.\n\nPay online to avoid a late fee: {{6}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Pay Fees",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Mr. Sharma",
+   "2": "second",
+   "3": "15,000",
+   "4": "Ishaan's Class 9 tuition",
+   "5": "30 Oct 2026",
+   "6": "pay.example.in/fees/90215"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 39
+ },
+ {
+  "slug": "result_published",
+  "name": "Result Published",
+  "category": "UTILITY",
+  "industry": "education",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour {{2}} results are out. 📊\n\nRoll number: {{3}}\nPublished on: {{4}}\n\nLog in to view your detailed mark sheet: {{5}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": null,
+  "samples": {
+   "1": "Rahul",
+   "2": "Semester 3 B.Com",
+   "3": "230145",
+   "4": "12 Oct 2026",
+   "5": "results.example.edu.in/login"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 40
+ },
+ {
+  "slug": "new_batch_announcement",
+  "name": "New Batch Announcement",
+  "category": "MARKETING",
+  "industry": "education",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Hi {{1}}! 📚\n\nA new batch of *{{2}}* starts on {{3}}.\n\n🕒 Schedule: {{4}}\n🎁 Early-bird fee: ₹{{5}}\n\nReserve your seat: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Reserve Seat",
+    "url": ""
+   },
+   {
+    "type": "quick_reply",
+    "label": "Talk to Counsellor"
+   }
+  ],
+  "samples": {
+   "1": "Mitali",
+   "2": "NEET Biology Crash Course",
+   "3": "2 Nov 2026",
+   "4": "Mon to Fri, 6:00 PM to 8:00 PM",
+   "5": "4,999",
+   "6": "enroll.example.in/neet-bio"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 41
+ },
+ {
+  "slug": "food_order_confirmation",
+  "name": "Food Order Confirmed",
+  "category": "UTILITY",
+  "industry": "food",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}! 🍔\n\nYour order from {{2}} is confirmed!\n\nOrder #{{3}}\nEstimated delivery: {{4}} mins\n\nTrack your order: {{5}}.",
+  "footer": null,
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Track Order"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Call Support"
+   }
+  ],
+  "samples": {
+   "1": "Harsh",
+   "2": "Tandoor Tales",
+   "3": "61394",
+   "4": "35",
+   "5": "order.example.com/t/61394"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 42
+ },
+ {
+  "slug": "food_delivery_update",
+  "name": "Food Delivery Update",
+  "category": "UTILITY",
+  "industry": "food",
+  "language": "EN",
+  "header": null,
+  "body": "Hey {{1}}! 🛵\n\nGreat news — your order is on the way!\n\nDelivery partner: {{2}}\nContact: {{3}}\n\nExpected arrival: {{4}} minutes.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Ritika",
+   "2": "Imran Sheikh",
+   "3": "+91 99870 12436",
+   "4": "12"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 43
+ },
+ {
+  "slug": "restaurant_promotion",
+  "name": "Restaurant Weekend Offer",
+  "category": "MARKETING",
+  "industry": "food",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "🍽️ Weekend Special for {{1}}!\n\nGet {{2}}% OFF on orders above ₹{{3}} at {{4}}.\n\nOffer valid: {{5}}\nUse code: {{6}}\n\nOrder now: {{7}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Aman",
+   "2": "25",
+   "3": "649",
+   "4": "Spice Route Kitchen",
+   "5": "14 Nov 2026",
+   "6": "WEEKEND25",
+   "7": "spiceroute.example.in/order"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 44
+ },
+ {
+  "slug": "loyalty_reward",
+  "name": "Loyalty Points Reward",
+  "category": "MARKETING",
+  "industry": "food",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}! 🌟\n\nYou've earned {{2}} loyalty points!\n\nTotal points: {{3}}\nRedeem for: {{4}}\n\nOrder now and keep earning: {{5}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Simran",
+   "2": "120",
+   "3": "860",
+   "4": "a free Hyderabadi biryani",
+   "5": "loyalty.example.com/rewards"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 45
+ },
+ {
+  "slug": "table_reservation_confirmed",
+  "name": "Table Reservation Confirmed",
+  "category": "UTILITY",
+  "industry": "food",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}! 🍽️\n\nYour table at {{2}} is booked.\n\nDate: {{3}}\nTime: {{4}}\nGuests: {{5}}\n\nWe hold reservations for 15 minutes past the booking time.",
+  "footer": "Reply CANCEL to release the table",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Modify Booking"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Cancel Booking"
+   }
+  ],
+  "samples": {
+   "1": "Varun",
+   "2": "The Curry Leaf",
+   "3": "19 Nov 2026",
+   "4": "8:15 PM",
+   "5": "4"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 46
+ },
+ {
+  "slug": "food_order_cancelled",
+  "name": "Order Cancelled & Refunded",
+  "category": "UTILITY",
+  "industry": "food",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour order #{{2}} from {{3}} has been cancelled.\n\nReason: {{4}}\nRefund of ₹{{5}} will reach your account in 3-5 business days.\n\nSorry for the trouble.",
+  "footer": "Reply HELP for support",
+  "buttons": null,
+  "samples": {
+   "1": "Yash",
+   "2": "61507",
+   "3": "Dosa Darbar",
+   "4": "Restaurant is closed for the night",
+   "5": "429"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 47
+ },
+ {
+  "slug": "new_menu_launch",
+  "name": "New Menu Launch",
+  "category": "MARKETING",
+  "industry": "food",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Hey {{1}}! 👨‍🍳\n\nOur new {{2}} menu is live at {{3}}.\n\n✨ Must try: {{4}}\n🎁 Launch offer: {{5}}\n\nSee the full menu: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "View Menu",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Neha",
+   "2": "Monsoon Street Food",
+   "3": "Chaat Chronicles",
+   "4": "Pav Bhaji Fondue",
+   "5": "Free masala chai on orders above ₹399",
+   "6": "chaat.example.in/menu"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 48
+ },
+ {
+  "slug": "birthday_treat",
+  "name": "Birthday Treat Offer",
+  "category": "MARKETING",
+  "industry": "food",
+  "language": "EN",
+  "header": null,
+  "body": "Happy birthday, {{1}}! 🎂\n\nA treat from all of us at {{2}} — {{3}} on your next order.\n\nUse code {{4}} before {{5}}. Enjoy your day!",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "copy_offer_code",
+    "label": "Copy Code",
+    "coupon": ""
+   }
+  ],
+  "samples": {
+   "1": "Gaurav",
+   "2": "Saffron & Sage",
+   "3": "a free gulab jamun sundae",
+   "4": "BDAY2026",
+   "5": "24 Nov 2026"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 49
+ },
+ {
+  "slug": "property_inquiry",
+  "name": "Property Inquiry Follow-up",
+  "category": "MARKETING",
+  "industry": "real_estate",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}, 👋\n\nThank you for your interest in {{2}}.\n\nProperty details:\n🏠 {{3}}\n📍 {{4}}\n💰 ₹{{5}}\n\nSchedule a visit: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Riya",
+   "2": "Greenacre Heights",
+   "3": "3 BHK, 1,450 sq ft, 12th floor",
+   "4": "Baner, Pune",
+   "5": "1.15 crore",
+   "6": "homes.example.com/p/greenacre-heights"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 50
+ },
+ {
+  "slug": "site_visit_confirmation",
+  "name": "Site Visit Confirmation",
+  "category": "UTILITY",
+  "industry": "real_estate",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nYour site visit has been confirmed! 🏗️\n\nProperty: {{2}}\nDate: {{3}}\nTime: {{4}}\n\nOur executive {{5}} will guide you. Contact: {{6}}.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Rohan Mehta",
+   "2": "Lakeview Residency, Tower B",
+   "3": "12 Dec 2026",
+   "4": "11:00 AM",
+   "5": "Priya Nair",
+   "6": "+91 98765 43210"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 51
+ },
+ {
+  "slug": "new_launch_alert",
+  "name": "New Project Launch Alert",
+  "category": "MARKETING",
+  "industry": "real_estate",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "🏢 Exciting New Launch!\n\nDear {{1}}, introducing *{{2}}* — your dream home awaits.\n\n📍 Location: {{3}}\n💰 Starting at: ₹{{4}}\n🎁 Launch offer: {{5}}\n\nBook now: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Farhan",
+   "2": "Skyline Meadows",
+   "3": "Whitefield, Bengaluru",
+   "4": "85 lakh",
+   "5": "Zero registration charges for the first 50 bookings",
+   "6": "skylinemeadows.example.in/book"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 52
+ },
+ {
+  "slug": "booking_amount_receipt",
+  "name": "Booking Amount Receipt",
+  "category": "UTILITY",
+  "industry": "real_estate",
+  "language": "EN",
+  "header": null,
+  "body": "Dear {{1}},\n\nWe have received your booking amount for {{2}}. ✅\n\nUnit: {{3}}\nAmount: ₹{{4}}\nReceipt number: {{5}}\n\nOur team will share the agreement shortly.",
+  "footer": "Keep this for your records",
+  "buttons": null,
+  "samples": {
+   "1": "Kavita Sharma",
+   "2": "Orchid Park Phase 2",
+   "3": "B-1204, 2 BHK",
+   "4": "2,00,000",
+   "5": "RCPT-2026-07391"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 53
+ },
+ {
+  "slug": "construction_update",
+  "name": "Construction Progress Update",
+  "category": "UTILITY",
+  "industry": "real_estate",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Dear {{1}},\n\nProgress update for {{2}} as of {{3}}. 🏗️\n\nCurrent stage: {{4}}\nExpected possession: {{5}}\n\nSee the latest site photos: {{6}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": null,
+  "samples": {
+   "1": "Harpreet Singh",
+   "2": "Maple Grove Towers",
+   "3": "10 Oct 2026",
+   "4": "Tower C - 14th floor slab completed",
+   "5": "Dec 2027",
+   "6": "updates.example.in/maplegrove"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 54
+ },
+ {
+  "slug": "rent_due_reminder",
+  "name": "Rent Due Reminder",
+  "category": "UTILITY",
+  "industry": "real_estate",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour rent of ₹{{2}} for {{3}} is due on {{4}}.\n\nPay online and we'll send the receipt straight away: {{5}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Pay Rent",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Siddharth",
+   "2": "24,500",
+   "3": "December 2026",
+   "4": "5 Dec 2026",
+   "5": "rent.example.com/pay/78124"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 55
+ },
+ {
+  "slug": "open_house_invite",
+  "name": "Open House Invitation",
+  "category": "MARKETING",
+  "industry": "real_estate",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Hi {{1}}! 🏡\n\nYou're invited to an open house at *{{2}}*.\n\n📅 {{3}}\n🕒 {{4}}\n📍 {{5}}\n\nRSVP so we can keep a slot for you: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "RSVP Yes"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Not Interested"
+   }
+  ],
+  "samples": {
+   "1": "Rhea",
+   "2": "Sunrise Villas",
+   "3": "Saturday, 24 Oct 2026",
+   "4": "10:00 AM to 4:00 PM",
+   "5": "Sector 62, Gurugram",
+   "6": "openhouse.example.in/rsvp/311"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 56
+ },
+ {
+  "slug": "price_revision_alert",
+  "name": "Price Revision Alert",
+  "category": "MARKETING",
+  "industry": "real_estate",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nThe price for {{2}} has been revised to ₹{{3}}.\n\nConfiguration: {{4}}\nOffer valid till: {{5}}\n\nTalk to our advisor before it changes again: {{6}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Jatin",
+   "2": "Coral Bay Residences",
+   "3": "72.5 lakh",
+   "4": "2 BHK, 980 sq ft",
+   "5": "31 Oct 2026",
+   "6": "coralbay.example.com/advisor"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 57
+ },
+ {
+  "slug": "support_ticket_created",
+  "name": "Support Ticket Created",
+  "category": "UTILITY",
+  "industry": "technology",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nWe've received your support request. 🎫\n\nTicket ID: #{{2}}\nIssue: {{3}}\nPriority: {{4}}\n\nOur team will respond within {{5}} hours.",
+  "footer": "Reply to this message to add details",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "View Ticket"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Call Support"
+   }
+  ],
+  "samples": {
+   "1": "Aarav",
+   "2": "84517",
+   "3": "Unable to export reports to CSV",
+   "4": "High",
+   "5": "4"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 58
+ },
+ {
+  "slug": "system_maintenance",
+  "name": "Scheduled Maintenance Notice",
+  "category": "UTILITY",
+  "industry": "technology",
+  "language": "EN",
+  "header": null,
+  "body": "⚠️ Scheduled Maintenance\n\nDear {{1}},\n\nOur services will be under maintenance on {{2}} from {{3}} to {{4}}.\n\nAffected services: {{5}}\n\nWe apologize for any inconvenience.",
+  "footer": null,
+  "buttons": null,
+  "samples": {
+   "1": "Arnav",
+   "2": "26 Oct 2026",
+   "3": "1:00 AM",
+   "4": "4:30 AM",
+   "5": "Dashboard, API and webhooks"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 59
+ },
+ {
+  "slug": "product_update",
+  "name": "Product Update Announcement",
+  "category": "MARKETING",
+  "industry": "technology",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "🚀 New Update Available!\n\nHi {{1}},\n\n{{2}} v{{3}} is here with exciting features:\n\n✨ {{4}}\n✨ {{5}}\n✨ {{6}}\n\nUpdate now: {{7}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Update Now",
+    "url": ""
+   },
+   {
+    "type": "quick_reply",
+    "label": "View Changes"
+   }
+  ],
+  "samples": {
+   "1": "Kabir",
+   "2": "CloudNest Pro",
+   "3": "3.2.0",
+   "4": "Faster dashboard loading",
+   "5": "Bulk CSV export for reports",
+   "6": "Dark mode across all screens",
+   "7": "app.cloudnest.example.com/update"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 60
+ },
+ {
+  "slug": "free_trial_expiry",
+  "name": "Free Trial Expiry Reminder",
+  "category": "MARKETING",
+  "industry": "technology",
+  "language": "EN",
+  "header": null,
+  "body": "Hey {{1}},\n\nYour free trial of {{2}} expires in {{3}} days! ⏳\n\nUpgrade now to keep access to all premium features.\n\n🎁 Special offer: {{4}}% off for the next 24 hours!\n\nUpgrade: {{5}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Upgrade Now",
+    "url": ""
+   },
+   {
+    "type": "quick_reply",
+    "label": "Learn More"
+   }
+  ],
+  "samples": {
+   "1": "Ishita",
+   "2": "PixelForge Studio",
+   "3": "3",
+   "4": "40",
+   "5": "pixelforge.example.io/upgrade"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 61
+ },
+ {
+  "slug": "ticket_resolved",
+  "name": "Support Ticket Resolved",
+  "category": "UTILITY",
+  "industry": "technology",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nTicket #{{2}} has been marked resolved. ✅\n\nResolution: {{3}}\nClosed on: {{4}}\n\nIf the issue comes back, reply here and we'll reopen it.",
+  "footer": "Reply HELP to reopen this ticket",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Issue Resolved"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Reopen Ticket"
+   }
+  ],
+  "samples": {
+   "1": "Kiran",
+   "2": "61947",
+   "3": "Webhook retries were misconfigured and have been fixed",
+   "4": "14 Oct 2026"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 62
+ },
+ {
+  "slug": "password_changed",
+  "name": "Password Changed Alert",
+  "category": "UTILITY",
+  "industry": "technology",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nThe password for your {{2}} account was changed on {{3}} from {{4}}.\n\nIf this wasn't you, secure your account right away: {{5}}.",
+  "footer": "We never ask for your password",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "This Wasn't Me"
+   }
+  ],
+  "samples": {
+   "1": "Tejas",
+   "2": "DataHive",
+   "3": "12 Oct 2026, 4:30 PM",
+   "4": "Chrome on Windows, Pune",
+   "5": "datahive.example.com/secure"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 63
+ },
+ {
+  "slug": "subscription_renewal_notice",
+  "name": "Subscription Renewal Notice",
+  "category": "UTILITY",
+  "industry": "technology",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour {{2}} subscription renews on {{3}}.\n\nPlan: {{4}}\nAmount: ₹{{5}}\n\nManage or cancel your plan any time here: {{6}}.",
+  "footer": "Reply HELP for billing support",
+  "buttons": null,
+  "samples": {
+   "1": "Joseph",
+   "2": "TaskLoop",
+   "3": "25 Oct 2026",
+   "4": "Team Annual",
+   "5": "2,999",
+   "6": "taskloop.example.io/billing"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 64
+ },
+ {
+  "slug": "referral_program",
+  "name": "Referral Program Invite",
+  "category": "MARKETING",
+  "industry": "technology",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}! 🎁\n\nRefer a friend to {{2}} and you both get {{3}}.\n\nYour referral code: *{{4}}*\n\nShare it and start earning: {{5}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "copy_offer_code",
+    "label": "Copy Code",
+    "coupon": ""
+   },
+   {
+    "type": "visit_website",
+    "label": "Refer Now",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Nandini",
+   "2": "Zenboard",
+   "3": "1 month free",
+   "4": "NANDINI50",
+   "5": "zenboard.example.com/refer"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 65
+ },
+ {
+  "slug": "otp_authentication",
+  "name": "OTP Verification",
+  "category": "AUTHENTICATION",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "{{1}} is your verification code. For your security, do not share this code.",
+  "footer": "This code expires in 10 minutes.",
+  "buttons": [
+   {
+    "type": "copy_offer_code",
+    "label": "Copy Code",
+    "coupon": ""
+   }
+  ],
+  "samples": {
+   "1": "731904"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 66
+ },
+ {
+  "slug": "welcome_message",
+  "name": "Welcome Onboarding",
+  "category": "MARKETING",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "Welcome to {{1}}, {{2}}! 🎉\n\nWe're thrilled to have you on board.\n\nGet started:\n👉 {{3}}\n\nNeed help? Our team is always here: {{4}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Get Started",
+    "url": ""
+   },
+   {
+    "type": "quick_reply",
+    "label": "Contact Us"
+   }
+  ],
+  "samples": {
+   "1": "Saffron & Co.",
+   "2": "Manish",
+   "3": "example.com/start",
+   "4": "example.com/support"
+  },
+  "is_top": true,
+  "is_new": false,
+  "sort_order": 67
+ },
+ {
+  "slug": "feedback_request",
+  "name": "Customer Feedback Request",
+  "category": "MARKETING",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nHow was your experience with us? 🌟\n\nWe'd love to hear your feedback. It only takes 30 seconds!\n\nShare feedback: {{2}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Shreya",
+   "2": "example.in/feedback/4821"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 68
+ },
+ {
+  "slug": "enquiry_acknowledgement",
+  "name": "Enquiry Acknowledgement",
+  "category": "UTILITY",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nThanks for reaching out to {{2}}. We've logged your enquiry as #{{3}}.\n\nOur team replies within {{4}} working hours, usually sooner.",
+  "footer": "Reply here to add more details",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Talk to an Agent"
+   }
+  ],
+  "samples": {
+   "1": "Kunal",
+   "2": "BlueLeaf Interiors",
+   "3": "73028",
+   "4": "4"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 69
+ },
+ {
+  "slug": "appointment_booked",
+  "name": "Appointment Booked",
+  "category": "UTILITY",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour appointment with {{2}} is booked.\n\nDate: {{3}}\nTime: {{4}}\nLocation: {{5}}\n\nWe'll send a reminder a day before.",
+  "footer": "Reply CANCEL to reschedule",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Reschedule"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Cancel"
+   }
+  ],
+  "samples": {
+   "1": "Anjali",
+   "2": "Dr. Rao's Dental Clinic",
+   "3": "29 Nov 2026",
+   "4": "4:30 PM",
+   "5": "2nd Floor, MG Road, Bengaluru"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 70
+ },
+ {
+  "slug": "payment_link_request",
+  "name": "Payment Link",
+  "category": "UTILITY",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nHere is the payment link for {{2}}.\n\nAmount: ₹{{3}}\nDue by: {{4}}\n\nPay securely here: {{5}}.",
+  "footer": "Reply HELP for billing support",
+  "buttons": [
+   {
+    "type": "visit_website",
+    "label": "Pay Now",
+    "url": ""
+   }
+  ],
+  "samples": {
+   "1": "Rajat",
+   "2": "your October yoga membership",
+   "3": "1,499",
+   "4": "20 Oct 2026",
+   "5": "example.com/pay/yg1499"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 71
+ },
+ {
+  "slug": "service_due_reminder",
+  "name": "Service Due Reminder",
+  "category": "UTILITY",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nYour {{2}} is due for service on {{3}}.\n\nLast serviced: {{4}}\n\nBook a slot that suits you: {{5}}.",
+  "footer": "Reply HELP for assistance",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "Book Service"
+   }
+  ],
+  "samples": {
+   "1": "Sana",
+   "2": "split air conditioner",
+   "3": "25 Oct 2026",
+   "4": "24 Apr 2026",
+   "5": "example.in/book-service"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 72
+ },
+ {
+  "slug": "event_reminder",
+  "name": "Event Reminder",
+  "category": "UTILITY",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}},\n\nReminder: *{{2}}* is on {{3}} at {{4}}.\n\n📍 {{5}}\n\nSee you there — reply here if your plans change.",
+  "footer": "Reply CANCEL if you cannot attend",
+  "buttons": [
+   {
+    "type": "quick_reply",
+    "label": "I'll Be There"
+   },
+   {
+    "type": "quick_reply",
+    "label": "Can't Make It"
+   }
+  ],
+  "samples": {
+   "1": "Vivek",
+   "2": "Pune Craft Fair",
+   "3": "3 Dec 2026",
+   "4": "11:00 AM",
+   "5": "Balewadi Grounds, Pune"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 73
+ },
+ {
+  "slug": "festival_greeting",
+  "name": "Festival Greeting",
+  "category": "MARKETING",
+  "industry": "general",
+  "language": "EN",
+  "header": {
+   "type": "image"
+  },
+  "body": "Happy {{1}}, {{2}}! ✨\n\nFrom everyone at {{3}}, wishing you and your family a wonderful celebration.\n\nA little something from us: {{4}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": null,
+  "samples": {
+   "1": "Diwali",
+   "2": "Bhavna",
+   "3": "Lotus Handlooms",
+   "4": "example.com/offers/diwali"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 74
+ },
+ {
+  "slug": "winback_offer",
+  "name": "We Miss You Offer",
+  "category": "MARKETING",
+  "industry": "general",
+  "language": "EN",
+  "header": null,
+  "body": "Hi {{1}}, we've missed you! 💚\n\nIt's been a while since your last visit to {{2}}.\n\nHere's {{3}} to welcome you back — use code *{{4}}* before {{5}}.",
+  "footer": "Reply STOP to unsubscribe from these updates",
+  "buttons": [
+   {
+    "type": "copy_offer_code",
+    "label": "Copy Code",
+    "coupon": ""
+   },
+   {
+    "type": "quick_reply",
+    "label": "Not Interested"
+   }
+  ],
+  "samples": {
+   "1": "Omkar",
+   "2": "Spice Route Cafe",
+   "3": "20% off your next order",
+   "4": "COMEBACK20",
+   "5": "15 Nov 2026"
+  },
+  "is_top": false,
+  "is_new": true,
+  "sort_order": 75
+ }
+]

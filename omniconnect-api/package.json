@@ -1,0 +1,11 @@
+{
+    "$schema": "https://www.schemastore.org/package.json",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "db:tunnel": "node scripts/db-tunnel.mjs"
+    },
+    "devDependencies": {
+        "ssh2": "^1.16.0"
+    }
+}

@@ -1,0 +1,16 @@
+# Secrets — never commit
+secret/
+.env
+.env.*
+!.env.example
+
+# Dependencies & builds
+node_modules/
+vendor/
+.next/
+out/
+
+# Firebase local state
+.firebase/
+firebase-debug.log
+*-debug.log

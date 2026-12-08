@@ -1,0 +1,156 @@
+"use client"
+
+import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Crown, KeyRound, LogOut } from "lucide-react"
+import { Avatar } from "@/components/ui/avatar"
+import { Badge, StatusBadge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Dialog } from "@/components/ui/dialog"
+import { Field, Input, Select } from "@/components/ui/input"
+import { CrudSection } from "@/components/shared/crud-page"
+import { PageHeader } from "@/components/shared/page-header"
+import { confirm } from "@/components/shared/confirm"
+import type { FieldDef } from "@/components/shared/resource-form"
+import { usersApi } from "@/api/settings.api"
+import { useMutate } from "@/hooks/use-mutate"
+import { ASSIGNABLE_ROLES, ROLE_LABELS } from "@/lib/rbac"
+import { timeAgo } from "@/lib/utils"
+import { useAuthStore } from "@/store/auth-store"
+import type { User } from "@/types/models"
+
+const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))
+
+const inviteFields: FieldDef[] = [
+  { name: "name", label: "Full name", required: true },
+  { name: "email", label: "Email", type: "email", required: true },
+  { name: "phone", label: "Phone", type: "tel" },
+  { name: "roles", label: "Roles", type: "multiselect", options: roleOptions, required: true, hint: "Administrators can open every part of the workspace." },
+]
+
+function TransferDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const me = useAuthStore((s) => s.user)
+  const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names, enabled: open })
+  const [userId, setUserId] = useState("")
+  const [password, setPassword] = useState("")
+  const m = useMutate(() => usersApi.transferOwnership({ user_id: userId, password: password || undefined }), {
+    success: "Ownership transferred",
+    invalidate: [["users"], ["me"]],
+    onSuccess: onClose,
+  })
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Transfer ownership"
+      description="The new owner gets full control, including billing. You'll become an administrator."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="danger" disabled={!userId} loading={m.isPending} onClick={() => m.mutate(undefined)}>
+            Transfer ownership
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="New owner">
+          <Select value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <option value="">Choose a member…</option>
+            {(users.data ?? [])
+              .filter((u) => u.id !== me?.id)
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+          </Select>
+        </Field>
+        <Field label="Your password" htmlFor="tr-pw">
+          <Input id="tr-pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+      </div>
+    </Dialog>
+  )
+}
+
+export function TeamView() {
+  const me = useAuthStore((s) => s.user)
+  const roles = useAuthStore((s) => s.roles)
+  const isOwner = roles.includes("owner")
+  const [transfer, setTransfer] = useState(false)
+  const reset = useMutate((id: string) => usersApi.resetPassword(id), { success: "Password reset email sent" })
+  const logout = useMutate((id: string) => usersApi.logoutSessions(id), { success: "Signed out of all devices" })
+
+  return (
+    <>
+      <PageHeader
+        title="Members"
+        description="Invite teammates and decide what each role can open."
+        actions={
+          isOwner && (
+            <Button variant="outline" onClick={() => setTransfer(true)}>
+              <Crown /> Transfer ownership
+            </Button>
+          )
+        }
+      />
+      <CrudSection<User>
+        queryKey={["users"]}
+        api={usersApi}
+        entity="Member"
+        createLabel="Invite member"
+        fields={inviteFields}
+        formSize="lg"
+        toForm={(u) => ({ name: u.name, email: u.email, phone: u.phone ?? "", roles: u.roles ?? [] })}
+        columns={[
+          {
+            key: "name",
+            header: "Member",
+            sortable: true,
+            cell: (u) => (
+              <div className="flex items-center gap-3">
+                <Avatar name={u.name} src={u.avatar_url} size={34} />
+                <div className="min-w-0">
+                  <p className="truncate font-medium">
+                    {u.name} {u.id === me?.id && <span className="text-xs font-normal text-muted">(you)</span>}
+                  </p>
+                  <p className="truncate text-xs text-muted">{u.email}</p>
+                </div>
+              </div>
+            ),
+          },
+          {
+            key: "roles",
+            header: "Roles",
+            cell: (u) => (
+              <div className="flex flex-wrap gap-1">
+                {(u.roles ?? []).map((r) => (
+                  <Badge key={r} tone={r === "owner" ? "accent" : r === "administrator" ? "primary" : "neutral"}>
+                    {ROLE_LABELS[r] ?? r}
+                  </Badge>
+                ))}
+              </div>
+            ),
+          },
+          { key: "status", header: "Status", hideOnMobile: true, cell: (u) => <StatusBadge status={u.status ?? "active"} /> },
+          { key: "last_login_at", header: "Last active", hideOnMobile: true, cell: (u) => <span className="text-muted">{u.last_login_at ? timeAgo(u.last_login_at) : "Never"}</span> },
+        ]}
+        rowActions={(u) => [
+          { label: "Send password reset", icon: <KeyRound />, onSelect: () => reset.mutate(u.id), hidden: u.id === me?.id },
+          {
+            label: "Sign out everywhere",
+            icon: <LogOut />,
+            onSelect: async () => {
+              if (await confirm({ title: `Sign ${u.name} out of every device?`, confirmLabel: "Sign out" })) logout.mutate(u.id)
+            },
+          },
+        ]}
+        empty={{ title: "Just you so far", description: "Invite teammates to share the inbox and campaigns." }}
+      />
+      <TransferDialog open={transfer} onClose={() => setTransfer(false)} />
+    </>
+  )
+}

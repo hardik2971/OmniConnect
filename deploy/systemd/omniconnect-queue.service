@@ -1,0 +1,16 @@
+[Unit]
+Description=OmniConnect queue worker (database driver)
+After=network.target mysql.service
+
+[Service]
+User=www-data
+Group=www-data
+Restart=always
+RestartSec=5
+WorkingDirectory=/var/www/omniconnect-api/current
+ExecStart=/usr/bin/php8.3 artisan queue:work database --sleep=3 --tries=3 --max-time=3600 --memory=256
+StandardOutput=append:/var/www/omniconnect-api/shared/storage/logs/queue.log
+StandardError=append:/var/www/omniconnect-api/shared/storage/logs/queue.log
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,144 @@
+/* eslint-disable @next/next/no-img-element */
+"use client"
+
+import { motion } from "framer-motion"
+import { AlertCircle, Bot, Check, CheckCheck, Clock, FileText, MapPin, Pin, RotateCw } from "lucide-react"
+import { cn, formatTime } from "@/lib/utils"
+import type { Message } from "@/types/models"
+
+export function StatusTicks({ status }: { status: Message["status"] }) {
+  if (status === "queued") return <Clock className="size-3.5 text-muted" aria-label="Queued" />
+  if (status === "sent") return <Check className="size-3.5 text-muted" aria-label="Sent" />
+  if (status === "delivered") return <CheckCheck className="size-3.5 text-muted" aria-label="Delivered" />
+  if (status === "read") return <CheckCheck className="size-3.5 text-info" aria-label="Read" />
+  if (status === "failed") return <AlertCircle className="size-3.5 text-danger" aria-label="Failed" />
+  return null
+}
+
+function Media({ m }: { m: Message }) {
+  const media = m.media
+  if (!media?.url) return null
+  if (m.type === "image" || m.type === "sticker")
+    return <img src={media.url} alt={media.caption ?? "Image"} className={cn("rounded-lg object-cover", m.type === "sticker" ? "size-32" : "max-h-72 w-full")} />
+  if (m.type === "video") return <video src={media.url} controls className="max-h-72 w-full rounded-lg" />
+  if (m.type === "audio") return <audio src={media.url} controls className="w-60" />
+  return (
+    <a href={media.url} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 rounded-lg bg-black/5 p-2.5 dark:bg-white/5">
+      <FileText className="size-8 text-primary" />
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium">{media.file_name ?? "Document"}</span>
+        <span className="text-xs text-muted">{media.mime_type}</span>
+      </span>
+    </a>
+  )
+}
+
+export function MessageBubble({
+  m,
+  onRetry,
+  onReply,
+  onPin,
+}: {
+  m: Message
+  onRetry?: (m: Message) => void
+  onReply?: (m: Message) => void
+  onPin?: (m: Message) => void
+}) {
+  if (m.type === "system")
+    return (
+      <div className="my-2 flex justify-center">
+        <span className="rounded-full bg-surface/80 px-3 py-1 text-xs text-muted shadow-soft">{m.text}</span>
+      </div>
+    )
+  const out = m.direction === "out"
+  const bot = m.sender?.type === "bot"
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: "spring", stiffness: 420, damping: 32 }}
+      className={cn("group flex", out ? "justify-end" : "justify-start")}
+    >
+      <div
+        className={cn(
+          "relative max-w-[min(78%,560px)] rounded-2xl px-3 py-2 text-[14px] shadow-soft",
+          out ? "rounded-br-md bg-bubble-out" : "rounded-bl-md bg-bubble-in",
+          m.status === "failed" && "ring-1 ring-danger/50",
+        )}
+      >
+        {out && m.sender && (
+          <p className={cn("mb-0.5 flex items-center gap-1 text-[11px] font-medium", bot ? "text-accent" : "text-primary-strong")}>
+            {bot && <Bot className="size-3" />} {m.sender.name}
+          </p>
+        )}
+        {m.reply_to && (
+          <div className="mb-1.5 rounded-md border-l-2 border-primary bg-black/5 px-2 py-1 text-xs text-muted dark:bg-white/5">
+            {m.reply_to.text ?? "Media"}
+          </div>
+        )}
+        {m.pin && (
+          <p className="mb-1 flex items-center gap-1 text-[11px] text-muted">
+            <Pin className="size-3" /> Pinned
+          </p>
+        )}
+        <Media m={m} />
+        {m.type === "template" && (
+          <div className="mb-1 text-[11px] font-medium text-muted">Template: {m.template?.name}</div>
+        )}
+        {m.type === "location" && m.location && (
+          <a
+            className="flex items-center gap-1.5 text-primary underline-offset-2 hover:underline"
+            href={`https://maps.google.com/?q=${m.location.latitude},${m.location.longitude}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <MapPin className="size-4" /> {m.location.name ?? "Shared location"}
+          </a>
+        )}
+        {(m.text || m.template?.body || m.media?.caption) && (
+          <p className="whitespace-pre-wrap break-words leading-relaxed">{m.text ?? m.template?.body ?? m.media?.caption}</p>
+        )}
+        {m.interactive?.buttons?.length ? (
+          <div className="mt-2 grid gap-1">
+            {m.interactive.buttons.map((b) => (
+              <span key={b} className="rounded-md border border-black/10 py-1 text-center text-xs font-medium text-info dark:border-white/10">
+                {b}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <div className="mt-1 flex items-center justify-end gap-1 text-[10.5px] text-muted">
+          {formatTime(m.created_at)}
+          {out && <StatusTicks status={m.status} />}
+        </div>
+        {m.reactions && Object.keys(m.reactions).length > 0 && (
+          <span className="absolute -bottom-3 right-2 rounded-full border border-border bg-surface px-1.5 text-xs shadow-soft">
+            {Object.values(m.reactions).join("")}
+          </span>
+        )}
+        {m.status === "failed" && (
+          <button onClick={() => onRetry?.(m)} className="mt-1 flex items-center gap-1 text-xs font-medium text-danger hover:underline">
+            <RotateCw className="size-3" /> {m.error?.message ? `${m.error.message}. Retry` : "Not sent. Retry"}
+          </button>
+        )}
+        <div
+          className={cn(
+            "absolute top-1 hidden gap-0.5 rounded-lg border border-border bg-surface p-0.5 shadow-lift group-hover:flex",
+            out ? "-left-16" : "-right-16",
+          )}
+        >
+          {onReply && (
+            <button onClick={() => onReply(m)} className="rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-surface-2 hover:text-fg">
+              Reply
+            </button>
+          )}
+          {onPin && (
+            <button onClick={() => onPin(m)} aria-label="Pin message" className="rounded px-1 py-0.5 text-muted hover:bg-surface-2 hover:text-fg">
+              <Pin className="size-3" />
+            </button>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  )
+}

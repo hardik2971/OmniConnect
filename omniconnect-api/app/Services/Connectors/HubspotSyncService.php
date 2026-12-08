@@ -1,0 +1,216 @@
+<?php
+
+namespace App\Services\Connectors;
+
+use App\Models\Contact;
+use App\Models\HubspotContactLink;
+use App\Support\Tenant;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Two-way contact sync orchestration (HubSpot ⇄ OmniConnect). Loop guard: every write stores
+ * fingerprint(fields) on the link row; a change whose fingerprint equals last_synced_hash is our
+ * own echo and is skipped. All methods run inside Tenant::run($businessId).
+ */
+class HubspotSyncService
+{
+    public const CONTACT_SOURCE = 'HubSpot';
+
+    public function __construct(private HubspotContactService $hubspot, private HubspotService $oauth) {}
+
+    private static function tally(): array
+    {
+        return ['created' => 0, 'updated' => 0, 'linked' => 0, 'skipped' => 0, 'failed' => 0];
+    }
+
+    private function recordLink(string $contactId, string $hubspotId, string $hash, string $direction): void
+    {
+        $values = ['hubspot_contact_id' => $hubspotId, 'last_synced_hash' => $hash, 'last_synced_at' => now(), 'last_direction' => $direction];
+        $existing = HubspotContactLink::query()->where('contact_id', $contactId)->first();
+        if ($existing) {
+            $existing->update($values);
+
+            return;
+        }
+        try {
+            HubspotContactLink::create(['contact_id' => $contactId] + $values);
+        } catch (UniqueConstraintViolationException $e) {
+            // Another local contact already links this HubSpot contact (duplicate phone) — keep one link per side.
+            Log::warning('[HubSpot sync] link conflict, skipping', ['contact_id' => $contactId, 'hubspot_id' => $hubspotId]);
+        }
+    }
+
+    /** HubSpot → OmniConnect for one contact. @return string updated|linked|skipped */
+    public function upsertFromHubspot(array $hsContact): string
+    {
+        $local = HubspotContactService::fromHubspotProperties($hsContact['properties'] ?? []);
+        if (! $local) {
+            return 'skipped';
+        }
+        $hash = HubspotContactService::fingerprint($local);
+        $hubspotId = (string) $hsContact['id'];
+
+        $link = HubspotContactLink::query()->where('hubspot_contact_id', $hubspotId)->first();
+        if ($link) {
+            if ($link->last_synced_hash === $hash) {
+                return 'skipped';
+            }
+            // Guard BEFORE the local write so the export side sees a matching fingerprint.
+            $link->update(['last_synced_hash' => $hash, 'last_synced_at' => now(), 'last_direction' => 'import']);
+            $contact = Contact::query()->find($link->contact_id);
+            if ($contact) {
+                $waId = $local['country_code'].$local['phone'];
+                $clash = Contact::query()->where('wa_id', $waId)->whereKeyNot($contact->id)->exists();
+                $contact->update(['name' => $local['name']] + ($clash ? [] : [
+                    'country_code' => $local['country_code'], 'phone' => $local['phone'], 'wa_id' => $waId,
+                ]));
+            }
+
+            return 'updated';
+        }
+
+        $waId = $local['country_code'].$local['phone'];
+        $contact = Contact::query()->where('wa_id', $waId)->first();
+        if (! $contact) {
+            $contact = Contact::create([
+                'name' => $local['name'], 'country_code' => $local['country_code'], 'phone' => $local['phone'],
+                'wa_id' => $waId, 'source' => self::CONTACT_SOURCE,
+            ]);
+            DomainEvents::contactCreated($contact);
+        }
+        $this->recordLink($contact->id, $hubspotId, $hash, 'import');
+
+        return 'linked';
+    }
+
+    /** OmniConnect → HubSpot for one contact. @return string created|updated|skipped */
+    public function upsertToHubspot(Contact $contact): string
+    {
+        if (! HubspotContactService::hasSyncablePhone($contact->phone)) {
+            return 'skipped';
+        }
+        $local = ['name' => (string) $contact->name, 'country_code' => (string) $contact->country_code, 'phone' => (string) $contact->phone];
+        if ($local['country_code'] === '') {
+            [$local['country_code'], $local['phone']] = PhoneNumber::split((string) $contact->wa_id);
+        }
+        $hash = HubspotContactService::fingerprint($local);
+        $props = HubspotContactService::toHubspotProperties($local);
+        $businessId = Tenant::idOrFail();
+
+        $link = HubspotContactLink::query()->where('contact_id', $contact->id)->first();
+        if ($link) {
+            if ($link->last_synced_hash === $hash) {
+                return 'skipped';
+            }
+            try {
+                $this->hubspot->update($businessId, $link->hubspot_contact_id, $props);
+                $link->update(['last_synced_hash' => $hash, 'last_synced_at' => now(), 'last_direction' => 'export']);
+
+                return 'updated';
+            } catch (ConnectorException $e) {
+                Log::warning('[HubSpot sync] update failed, recreating', ['contact_id' => $contact->id, 'error' => $e->getMessage()]);
+            }
+        }
+
+        $found = $this->hubspot->searchByPhone($businessId, HubspotContactService::toE164($local['country_code'], $local['phone']));
+        if ($found) {
+            $owned = HubspotContactLink::query()->where('hubspot_contact_id', (string) $found['id'])->first();
+            if ($owned && $owned->contact_id !== $contact->id) {
+                return 'skipped';
+            }
+            $this->hubspot->update($businessId, (string) $found['id'], $props);
+            $this->recordLink($contact->id, (string) $found['id'], $hash, 'export');
+
+            return 'updated';
+        }
+        $created = $this->hubspot->create($businessId, $props);
+        $this->recordLink($contact->id, (string) $created['id'], $hash, 'export');
+
+        return 'created';
+    }
+
+    /** Full two-way reconciliation ("Sync now"). Idempotent. */
+    public function backfill(): array
+    {
+        $businessId = Tenant::idOrFail();
+        $summary = ['imported' => self::tally(), 'exported' => self::tally()];
+
+        $after = null;
+        do {
+            $page = $this->hubspot->list($businessId, $after);
+            foreach ($page['results'] as $hs) {
+                try {
+                    $summary['imported'][$this->upsertFromHubspot($hs)]++;
+                } catch (\Throwable $e) {
+                    $summary['imported']['failed']++;
+                    Log::warning('[HubSpot sync] import failed', ['id' => $hs['id'] ?? null, 'error' => $e->getMessage()]);
+                }
+            }
+            $after = $page['after'];
+        } while ($after);
+
+        Contact::query()->orderBy('created_at')->chunkById(100, function ($contacts) use (&$summary) {
+            foreach ($contacts as $contact) {
+                try {
+                    $summary['exported'][$this->upsertToHubspot($contact)]++;
+                } catch (\Throwable $e) {
+                    $summary['exported']['failed']++;
+                    Log::warning('[HubSpot sync] export failed', ['id' => $contact->id, 'error' => $e->getMessage()]);
+                }
+            }
+        });
+
+        return $summary;
+    }
+
+    /** Real-time export of one contact change (no-op when HubSpot is not connected). Never throws. */
+    public function exportContact(string $contactId): void
+    {
+        try {
+            if (! $this->oauth->isConnected(Tenant::idOrFail())) {
+                return;
+            }
+            $contact = Contact::query()->find($contactId);
+            if ($contact) {
+                $this->upsertToHubspot($contact);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[HubSpot sync] export trigger failed', ['contact_id' => $contactId, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Archive the HubSpot counterpart of a deleted local contact. Never throws. */
+    public function archiveInHubspot(string $hubspotId): void
+    {
+        try {
+            $businessId = Tenant::idOrFail();
+            if ($this->oauth->isConnected($businessId)) {
+                $this->hubspot->delete($businessId, $hubspotId);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[HubSpot sync] archive failed', ['hubspot_id' => $hubspotId, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Webhook: pull one HubSpot contact in. */
+    public function pullContact(string $hubspotId): void
+    {
+        $contact = $this->hubspot->get(Tenant::idOrFail(), $hubspotId);
+        if ($contact) {
+            $this->upsertFromHubspot($contact);
+        }
+    }
+
+    /** Webhook: the HubSpot contact was deleted → delete the linked local contact. */
+    public function deleteFromHubspot(string $hubspotId): void
+    {
+        $link = HubspotContactLink::query()->where('hubspot_contact_id', $hubspotId)->first();
+        if (! $link) {
+            return;
+        }
+        $contactId = $link->contact_id;
+        $link->delete();
+        Contact::query()->whereKey($contactId)->delete();
+    }
+}

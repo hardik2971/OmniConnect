@@ -1,0 +1,22 @@
+<?php
+
+use App\Http\Controllers\Api\V1\Bot\BotController;
+use Illuminate\Support\Facades\Route;
+
+// Reference bot routes carry no role gate (any member of the business may use the builder).
+Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('bot')->group(function () {
+    Route::post('flows/import', [BotController::class, 'import']);
+    Route::post('webhook/test', [BotController::class, 'testWebhook']);
+    Route::get('chatbot-settings', [BotController::class, 'settings']);
+    Route::put('chatbot-settings', [BotController::class, 'updateSettings']);
+
+    Route::post('flows', [BotController::class, 'store']);
+    Route::get('flows', [BotController::class, 'index']);
+    Route::get('flows/{flowId}', [BotController::class, 'show'])->whereUuid('flowId');
+    Route::post('flows/{flowId}/duplicate', [BotController::class, 'duplicate'])->whereUuid('flowId');
+    Route::post('flows/{flowId}/upload-media', [BotController::class, 'uploadMedia'])->whereUuid('flowId');
+    Route::post('flows/{flowId}/trigger-conversation', [BotController::class, 'triggerConversation'])->whereUuid('flowId');
+    Route::put('flows/{flowId}/save', [BotController::class, 'save'])->whereUuid('flowId');
+    Route::patch('flows/{flowId}', [BotController::class, 'update'])->whereUuid('flowId');
+    Route::delete('flows/{flowId}', [BotController::class, 'destroy'])->whereUuid('flowId');
+});

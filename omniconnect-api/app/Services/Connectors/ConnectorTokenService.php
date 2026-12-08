@@ -1,0 +1,149 @@
+<?php
+
+namespace App\Services\Connectors;
+
+use App\Models\Business;
+use App\Models\ConnectorApiLog;
+use App\Models\ConnectorApiToken;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Connector API token lifecycle. Token shape: wa_live_<43 url-safe chars>.
+ * Only sha256(raw) (lookup key) and wa_live_ + first 8 chars (display hint) are stored;
+ * the raw token is returned once, from create().
+ */
+class ConnectorTokenService
+{
+    public const PREFIX = 'wa_live_';
+
+    public static function hash(string $rawToken): string
+    {
+        return hash('sha256', $rawToken);
+    }
+
+    /** @return array{raw: string, hash: string, prefix: string} */
+    public static function generate(): array
+    {
+        $secret = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        $raw = self::PREFIX.$secret;
+
+        return ['raw' => $raw, 'hash' => self::hash($raw), 'prefix' => self::PREFIX.substr($secret, 0, 8)];
+    }
+
+    /** Public-facing token shape (never includes token_hash). */
+    public function format(ConnectorApiToken $token): array
+    {
+        return [
+            'id' => $token->id,
+            'name' => $token->name,
+            'token_prefix' => $token->token_prefix,
+            'scopes' => is_array($token->scopes) ? $token->scopes : [],
+            'status' => $token->status(),
+            'expires_at' => $token->expires_at,
+            'revoked_at' => $token->revoked_at,
+            'last_used_at' => $token->last_used_at,
+            'created_at' => $token->created_at,
+            'updated_at' => $token->updated_at,
+        ];
+    }
+
+    /** Tokens of the current tenant, newest first, each with usage_count (its audit-log rows). */
+    public function list(): array
+    {
+        $tokens = ConnectorApiToken::query()->orderByDesc('created_at')->get();
+        $counts = ConnectorApiLog::query()
+            ->whereNotNull('connector_api_token_id')
+            ->select('connector_api_token_id', DB::raw('COUNT(*) as aggregate'))
+            ->groupBy('connector_api_token_id')
+            ->pluck('aggregate', 'connector_api_token_id');
+
+        return $tokens->map(fn (ConnectorApiToken $t) => $this->format($t) + [
+            'usage_count' => (int) ($counts[$t->id] ?? 0),
+        ])->all();
+    }
+
+    /** Creates a token in the current tenant. Returns the metadata PLUS the raw token (only time it is visible). */
+    public function create(string $name, array $scopes, ?string $expiresAt, ?string $userId): array
+    {
+        $name = trim($name);
+        $scopes = array_values(array_unique(array_map('strval', $scopes)));
+        $invalid = array_values(array_filter($scopes, fn ($s) => ! ConnectorScopes::isValid($s)));
+        if ($invalid) {
+            throw ValidationException::withMessages(['scopes' => ['Invalid scope(s): '.implode(', ', $invalid)]]);
+        }
+
+        // Names are unique (case-insensitively) among live tokens so the logs' token column is unambiguous.
+        $duplicate = ConnectorApiToken::query()
+            ->whereNull('revoked_at')
+            ->whereRaw('LOWER(name) = ?', [Str::lower($name)])
+            ->exists();
+        if ($duplicate) {
+            throw ValidationException::withMessages(['name' => ['A token with this name already exists. Please choose a different name.']]);
+        }
+
+        $generated = self::generate();
+        $token = ConnectorApiToken::create([
+            'created_by' => $userId,
+            'name' => $name,
+            'token_prefix' => $generated['prefix'],
+            'token_hash' => $generated['hash'],
+            'scopes' => $scopes,
+            'expires_at' => $expiresAt,
+        ]);
+
+        return ['token' => $generated['raw']] + $this->format($token->fresh());
+    }
+
+    /** Idempotent soft revoke. False when the token does not belong to the tenant. */
+    public function revoke(string $id): bool
+    {
+        $token = ConnectorApiToken::query()->find($id);
+        if (! $token) {
+            return false;
+        }
+        if (! $token->revoked_at) {
+            $token->forceFill(['revoked_at' => now()])->save();
+        }
+
+        return true;
+    }
+
+    /**
+     * Authenticates a raw bearer token (system context, no tenant yet).
+     *
+     * @return array{ok: bool, reason?: string, token?: ConnectorApiToken, business?: Business}
+     */
+    public function authenticate(string $rawToken): array
+    {
+        if ($rawToken === '') {
+            return ['ok' => false, 'reason' => 'invalid'];
+        }
+
+        $token = ConnectorApiToken::withoutGlobalScope('business')->where('token_hash', self::hash($rawToken))->first();
+        if (! $token) {
+            return ['ok' => false, 'reason' => 'invalid'];
+        }
+        if ($token->revoked_at) {
+            return ['ok' => false, 'reason' => 'revoked'];
+        }
+        if ($token->expires_at && $token->expires_at->lte(now())) {
+            return ['ok' => false, 'reason' => 'expired'];
+        }
+
+        // A deleted / deactivated business invalidates its tokens.
+        $business = Business::find($token->business_id);
+        if (! $business || ! $business->is_active) {
+            return ['ok' => false, 'reason' => 'revoked'];
+        }
+
+        // Best-effort last-used stamp (never blocks auth).
+        try {
+            ConnectorApiToken::withoutGlobalScope('business')->whereKey($token->id)->update(['last_used_at' => now()]);
+        } catch (\Throwable) {
+        }
+
+        return ['ok' => true, 'token' => $token, 'business' => $business];
+    }
+}

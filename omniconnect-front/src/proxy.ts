@@ -1,0 +1,43 @@
+import { NextResponse, type NextRequest } from "next/server"
+import { canAccess, homeFor, moduleForPath } from "@/lib/rbac"
+
+const TOKEN_COOKIE = "oc_token"
+const ROLES_COOKIE = "oc_roles"
+
+const AUTH_PAGES = ["/signin", "/signup", "/forgot-password"]
+const PUBLIC_PAGES = ["/accept-invite", "/auth", "/access-denied"]
+
+/** Optimistic edge guard: bounces signed-out visitors to /signin and blocks
+ *  routes the member's roles cannot open. The API remains the authority. */
+export function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl
+  const token = request.cookies.get(TOKEN_COOKIE)?.value
+  const roles = (request.cookies.get(ROLES_COOKIE)?.value ?? "").split(",").filter(Boolean)
+
+  const isAuthPage = AUTH_PAGES.some((p) => pathname === p || pathname.startsWith(p + "/"))
+  const isPublic = PUBLIC_PAGES.some((p) => pathname === p || pathname.startsWith(p + "/"))
+
+  if (isAuthPage) {
+    if (token) return NextResponse.redirect(new URL(homeFor(roles), request.url))
+    return NextResponse.next()
+  }
+  if (isPublic) return NextResponse.next()
+
+  if (!token) {
+    const url = new URL("/signin", request.url)
+    if (pathname !== "/") url.searchParams.set("next", pathname + search)
+    return NextResponse.redirect(url)
+  }
+
+  if (pathname === "/") return NextResponse.redirect(new URL(homeFor(roles), request.url))
+
+  const mod = moduleForPath(pathname)
+  if (mod && roles.length && !canAccess(roles, mod)) {
+    return NextResponse.redirect(new URL("/access-denied", request.url))
+  }
+  return NextResponse.next()
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|txt|xml)$).*)"],
+}

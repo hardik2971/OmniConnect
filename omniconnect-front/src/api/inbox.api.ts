@@ -1,0 +1,86 @@
+import { http } from "@/lib/http"
+import { crud } from "@/api/crud"
+import type { ListParams } from "@/types/api"
+import type { CannedResponse, Conversation, ConversationNote, InboxSummary, Message } from "@/types/models"
+
+export interface ConversationListParams extends ListParams {
+  folder?: "all" | "unassigned" | "assigned" | "mine"
+  status?: string
+  filter?: string
+  tag?: string
+  assignee_id?: string
+}
+
+export type SendMessageBody =
+  | { type: "text"; text: string; reply_to_id?: string | null; client_message_id: string }
+  | { type: "template"; template: { name: string; language: string; variables?: Record<string, string> }; client_message_id: string }
+  | { type: "image" | "video" | "audio" | "document"; media: { url: string; mime_type?: string; file_name?: string; caption?: string }; client_message_id: string }
+
+export const conversationsApi = {
+  summary: () => http.get<InboxSummary>("/conversations/summary"),
+  list: (params: ConversationListParams) => http.list<Conversation>("/conversations", params),
+  get: (id: string) => http.get<Conversation>(`/conversations/${id}`),
+  create: (contactId: string) => http.post<Conversation>("/conversations", { contact_id: contactId }),
+  update: (id: string, body: Partial<Pick<Conversation, "status" | "is_favorite" | "is_bot_active" | "ai_agent_active">>) =>
+    http.patch<Conversation>(`/conversations/${id}`, body),
+  read: (id: string, upToMessageId?: string) => http.post(`/conversations/${id}/read`, { up_to_message_id: upToMessageId }),
+  unread: (id: string) => http.post(`/conversations/${id}/unread`),
+  setTags: (id: string, tags: string[]) => http.post<Conversation>(`/conversations/${id}/tags`, { tags }),
+  removeTag: (id: string, tag: string) => http.delete<Conversation>(`/conversations/${id}/tags/${encodeURIComponent(tag)}`),
+  assign: (id: string, body: { assignee_id: string | null; team_id?: string | null; note?: string }) =>
+    http.post<Conversation>(`/conversations/${id}/assign`, body),
+  pin: (id: string) => http.post(`/conversations/${id}/pin`),
+  unpin: (id: string) => http.post(`/conversations/${id}/unpin`),
+  block: (id: string) => http.post(`/conversations/${id}/block`),
+  unblock: (id: string) => http.post(`/conversations/${id}/unblock`),
+  call: (id: string) => http.post(`/conversations/${id}/call`),
+  typing: (id: string) => http.post(`/conversations/${id}/typing`),
+  transcript: (id: string) => http.blob(`/conversations/${id}/transcript`),
+  aiSummary: (id: string) => http.get<{ summary: string; generated_at?: string }>(`/conversations/${id}/ai-summary`),
+  regenerateAiSummary: (id: string) => http.post<{ summary: string }>(`/conversations/${id}/ai-summary/regenerate`),
+}
+
+/** Messages are nested under their conversation (`/conversations/:id/messages`). */
+export const messagesApi = {
+  list: (conversationId: string, params?: { before?: string; per_page?: number; page?: number }) =>
+    http.list<Message>(`/conversations/${conversationId}/messages`, params),
+  pins: (conversationId: string) => http.get<Message[]>(`/conversations/${conversationId}/messages/pins`),
+  send: (conversationId: string, body: SendMessageBody) => http.post<Message>(`/conversations/${conversationId}/messages`, body),
+  batch: (conversationId: string, messages: SendMessageBody[]) =>
+    http.post<Message[]>(`/conversations/${conversationId}/messages/batch`, { messages }),
+  retry: (conversationId: string, messageId: string) => http.post<Message>(`/conversations/${conversationId}/messages/${messageId}/retry`),
+  react: (conversationId: string, messageId: string, emoji: string) =>
+    http.post(`/conversations/${conversationId}/messages/${messageId}/react`, { emoji }),
+  pin: (conversationId: string, messageId: string, duration: "24h" | "7d" | "30d" = "7d") =>
+    http.post(`/conversations/${conversationId}/messages/${messageId}/pin`, { duration }),
+  unpin: (conversationId: string, messageId: string) => http.post(`/conversations/${conversationId}/messages/${messageId}/unpin`),
+  media: (conversationId: string, messageId: string) => http.blob(`/conversations/${conversationId}/messages/${messageId}/media`),
+}
+
+export const conversationNotesApi = {
+  ...crud<ConversationNote, { conversation_id: string; body: string }, { body: string }>("/conversation-notes"),
+  forConversation: (conversationId: string) => http.list<ConversationNote>("/conversation-notes", { conversation_id: conversationId }),
+}
+
+export const conversationTagsApi = crud<{ id: string; name: string; color?: string }>("/conversation-tags")
+
+export const cannedResponsesApi = crud<CannedResponse>("/canned-responses")
+
+export const uploadsApi = {
+  upload: (file: File, folder?: string) => {
+    const form = new FormData()
+    form.append("file", file)
+    if (folder) form.append("folder", folder)
+    return http.upload<{ url: string; mime_type?: string; file_name?: string; size?: number; id?: string }>("/uploads", form)
+  },
+  batch: (files: File[]) => {
+    const form = new FormData()
+    files.forEach((f) => form.append("files[]", f))
+    return http.upload<{ url: string; file_name?: string }[]>("/uploads/batch", form)
+  },
+}
+
+export const teamInboxSettingsApi = {
+  get: () => http.get<Record<string, unknown>>("/team-inbox-settings"),
+  update: (body: Record<string, unknown>) => http.patch("/team-inbox-settings", body),
+}

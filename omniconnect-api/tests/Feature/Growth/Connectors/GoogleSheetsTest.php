@@ -1,0 +1,62 @@
+<?php
+
+namespace Tests\Feature\Growth\Connectors;
+
+use App\Models\GoogleConnection;
+use Illuminate\Support\Facades\Http;
+use Tests\Feature\Growth\GrowthTestCase;
+
+class GoogleSheetsTest extends GrowthTestCase
+{
+    public function test_unconfigured_connect_returns_501(): void
+    {
+        config(['services.google.client_id' => null, 'services.google.client_secret' => null]);
+        $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
+        $this->getJson('/api/v1/connectors/google/connect', $this->authHeaders())->assertStatus(501);
+        $this->getJson('/api/v1/connectors/google/status', $this->authHeaders())->assertOk()->assertJsonPath('data.connected', false);
+    }
+
+    public function test_oauth_flow_and_sheets_calls(): void
+    {
+        config(['services.google.client_id' => 'g-client', 'services.google.client_secret' => 'g-secret']);
+        $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
+        $url = $this->getJson('/api/v1/connectors/google/connect', $this->authHeaders())->assertOk()->json('data.url');
+        parse_str(parse_url($url, PHP_URL_QUERY), $q);
+        $this->assertSame('offline', $q['access_type']);
+
+        Http::fake([
+            'oauth2.googleapis.com/token' => Http::response(['access_token' => 'ya29', 'refresh_token' => 'r1', 'expires_in' => 3600, 'scope' => 'x']),
+            'www.googleapis.com/oauth2/v2/userinfo' => Http::response(['email' => 'me@gmail.com']),
+            'sheets.googleapis.com/v4/spreadsheets/abc123/values/*:append*' => Http::response(['updates' => ['updatedRange' => 'Sheet1!A2:B2', 'updatedRows' => 1, 'updatedCells' => 2]]),
+            'sheets.googleapis.com/v4/spreadsheets/abc123/values/*' => Http::response(['range' => 'Sheet1!A1:B2', 'values' => [['a', 'b']]]),
+            'sheets.googleapis.com/v4/spreadsheets/abc123*' => Http::response(['spreadsheetId' => 'abc123', 'properties' => ['title' => 'Leads'],
+                'sheets' => [['properties' => ['sheetId' => 0, 'title' => 'Sheet1', 'index' => 0]]]]),
+            'oauth2.googleapis.com/revoke' => Http::response([], 200),
+        ]);
+        $this->get('/api/v1/connectors/google/callback?code=c&state='.urlencode($q['state']))->assertRedirectContains('google=connected');
+        $conn = GoogleConnection::withoutGlobalScopes()->firstOrFail();
+        $this->assertSame('me@gmail.com', $conn->google_email);
+        $this->assertSame('r1', $conn->refresh_token_encrypted);
+        $this->assertStringNotContainsString('r1', (string) $conn->getRawOriginal('refresh_token_encrypted'));
+
+        $this->getJson('/api/v1/connectors/google/access-token', $this->authHeaders())->assertOk()->assertJsonPath('data.access_token', 'ya29');
+        $this->postJson('/api/v1/connectors/google/sheets/metadata', ['spreadsheet' => 'https://docs.google.com/spreadsheets/d/abc123/edit'], $this->authHeaders())
+            ->assertOk()->assertJsonPath('data.title', 'Leads');
+        $this->postJson('/api/v1/connectors/google/sheets/read', ['spreadsheet' => 'abc123', 'range' => 'Sheet1!A1:B2'], $this->authHeaders())
+            ->assertOk()->assertJsonPath('data.values.0.1', 'b');
+        $this->postJson('/api/v1/connectors/google/sheets/append', ['spreadsheet' => 'abc123', 'range' => 'Sheet1', 'values' => [['x', 'y']]], $this->authHeaders())
+            ->assertOk()->assertJsonPath('data.updated_rows', 1);
+        $this->postJson('/api/v1/connectors/google/disconnect', [], $this->authHeaders())->assertOk();
+        $this->assertSame(0, GoogleConnection::withoutGlobalScopes()->count());
+    }
+
+    public function test_expired_token_is_refreshed(): void
+    {
+        config(['services.google.client_id' => 'g-client', 'services.google.client_secret' => 'g-secret']);
+        $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
+        $this->inTenant(fn () => GoogleConnection::create(['access_token_encrypted' => 'old', 'refresh_token_encrypted' => 'r', 'expiry_date' => now()->subMinute()]));
+        Http::fake(['oauth2.googleapis.com/token' => Http::response(['access_token' => 'fresh', 'expires_in' => 3600])]);
+        $this->getJson('/api/v1/connectors/google/access-token', $this->authHeaders())->assertOk()->assertJsonPath('data.access_token', 'fresh');
+        $this->assertSame('fresh', GoogleConnection::withoutGlobalScopes()->first()->access_token_encrypted);
+    }
+}

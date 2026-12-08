@@ -1,0 +1,66 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
+import { motion } from "framer-motion"
+import { CheckCircle2, Loader2, XCircle } from "lucide-react"
+import { buttonClass } from "@/components/ui/button"
+import { subscriptionsApi } from "@/api/billing.api"
+import { errorMessage } from "@/lib/http"
+
+/** Landing page after the payment provider's checkout. Verifies, then returns to the plan page. */
+export function BillingCallbackView() {
+  const params = useSearchParams()
+  const router = useRouter()
+  const qc = useQueryClient()
+  const [state, setState] = useState<{ kind: "verifying" | "ok" | "failed"; message?: string }>({ kind: "verifying" })
+  const ran = useRef(false)
+
+  useEffect(() => {
+    if (ran.current) return
+    ran.current = true
+    const body = Object.fromEntries(params.entries())
+    const provider = body.provider ?? (body.checkout_id || body.request_id ? "creem" : "default")
+    const verify = provider === "creem" ? subscriptionsApi.verifyCreem : subscriptionsApi.verifyPayment
+    verify(body)
+      .then(() => {
+        qc.invalidateQueries({ queryKey: ["subscription"] })
+        setState({ kind: "ok" })
+        setTimeout(() => router.replace("/billing/your-plan"), 1800)
+      })
+      .catch((e) => setState({ kind: "failed", message: errorMessage(e) }))
+  }, [params, qc, router])
+
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 text-center">
+      <motion.div key={state.kind} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 300, damping: 18 }}>
+        {state.kind === "verifying" ? (
+          <Loader2 className="size-12 animate-spin text-primary" />
+        ) : state.kind === "ok" ? (
+          <CheckCircle2 className="size-14 text-success" />
+        ) : (
+          <XCircle className="size-14 text-danger" />
+        )}
+      </motion.div>
+      <div>
+        <h1 className="text-2xl font-semibold">
+          {state.kind === "verifying" ? "Confirming your payment" : state.kind === "ok" ? "Payment confirmed" : "We couldn't confirm the payment"}
+        </h1>
+        <p className="mt-1 max-w-md text-sm text-muted">
+          {state.kind === "verifying"
+            ? "This takes a few seconds. Keep this tab open."
+            : state.kind === "ok"
+              ? "Your plan is active. Taking you to your billing overview."
+              : `${state.message ?? ""} If you were charged, it will show up shortly; contact support if it doesn't.`}
+        </p>
+      </div>
+      {state.kind === "failed" && (
+        <Link href="/billing/your-plan" className={buttonClass("outline")}>
+          Back to billing
+        </Link>
+      )}
+    </div>
+  )
+}

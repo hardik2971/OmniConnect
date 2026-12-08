@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Services\Shopify;
+
+use App\Models\ShopifyAbandonedCheckout;
+use App\Models\ShopifyOrder;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+
+/** Orders / abandoned checkouts lists and dashboard counters (tenant context). */
+class ShopifyCommerceService
+{
+    public const COD_STATUSES = ['pending', 'confirmed', 'cancelled'];
+
+    public const CHECKOUT_STATUSES = ['pending', 'processing', 'recovered', 'completed', 'cancelled', 'failed'];
+
+    private static function perPage(array $q): int
+    {
+        return max(1, min(100, (int) ($q['per_page'] ?? 20) ?: 20));
+    }
+
+    private static function sort(array $q, array $allowed): array
+    {
+        $sort = in_array($q['sort'] ?? null, $allowed, true) ? $q['sort'] : 'created_at';
+        $order = strtolower((string) ($q['order'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        return [$sort, $order];
+    }
+
+    public function listOrders(array $q): LengthAwarePaginator
+    {
+        $query = ShopifyOrder::query();
+        if (in_array($q['cod_status'] ?? null, self::COD_STATUSES, true)) {
+            $query->where('cod_status', $q['cod_status']);
+        }
+        if ($search = trim((string) ($q['search'] ?? ''))) {
+            $like = '%'.$search.'%';
+            $query->where(fn ($w) => $w->where('order_number', 'like', $like)
+                ->orWhere('customer_name', 'like', $like)->orWhere('customer_phone', 'like', $like));
+        }
+        [$sort, $order] = self::sort($q, ['created_at', 'order_number', 'total_price', 'customer_name']);
+
+        return $query->orderBy($sort, $order)->paginate(self::perPage($q), ['*'], 'page', max(1, (int) ($q['page'] ?? 1)));
+    }
+
+    public function transformOrder(ShopifyOrder $r): array
+    {
+        $items = is_array($r->line_items) ? $r->line_items : [];
+
+        return [
+            'id' => $r->id,
+            'order_number' => $r->order_number,
+            'customer_name' => $r->customer_name,
+            'customer_phone' => $r->customer_phone,
+            'email' => $r->email,
+            'currency' => $r->currency,
+            'total_price' => $r->total_price,
+            'financial_status' => $r->financial_status,
+            'fulfillment_status' => $r->fulfillment_status,
+            'payment_gateway' => $r->payment_gateway,
+            'is_cod' => (bool) ($r->payment_gateway && preg_match(ShopifyConfig::COD_GATEWAY_RE, $r->payment_gateway)),
+            'cod_status' => $r->cod_status,
+            'item_count' => count($items),
+            'line_items' => $items,
+            'tracking' => $r->tracking,
+            'order_status_url' => $r->order_status_url,
+            'confirmation_sent_at' => $r->confirmation_sent_at?->toIso8601String(),
+            'shipment_sent_at' => $r->shipment_sent_at?->toIso8601String(),
+            'created_at' => $r->created_at?->toIso8601String(),
+        ];
+    }
+
+    public function listAbandonedCheckouts(array $q): LengthAwarePaginator
+    {
+        $query = ShopifyAbandonedCheckout::query();
+        if (in_array($q['status'] ?? null, self::CHECKOUT_STATUSES, true)) {
+            $query->where('status', $q['status']);
+        }
+        if ($search = trim((string) ($q['search'] ?? ''))) {
+            $like = '%'.$search.'%';
+            $query->where(fn ($w) => $w->where('customer_name', 'like', $like)
+                ->orWhere('customer_phone', 'like', $like)->orWhere('email', 'like', $like));
+        }
+        [$sort, $order] = self::sort($q, ['created_at', 'total_price', 'status']);
+
+        return $query->orderBy($sort, $order)->paginate(self::perPage($q), ['*'], 'page', max(1, (int) ($q['page'] ?? 1)));
+    }
+
+    public function transformCheckout(ShopifyAbandonedCheckout $r): array
+    {
+        return [
+            'id' => $r->id,
+            'customer_name' => $r->customer_name,
+            'customer_phone' => $r->customer_phone,
+            'email' => $r->email,
+            'currency' => $r->currency,
+            'total_price' => $r->total_price,
+            'recovery_url' => $r->recovery_url,
+            'line_items' => $r->line_items ?? [],
+            'status' => $r->status,
+            'scheduled_for' => $r->scheduled_for?->toIso8601String(),
+            'recovery_sent_at' => $r->recovery_sent_at?->toIso8601String(),
+            'created_at' => $r->created_at?->toIso8601String(),
+        ];
+    }
+
+    public function stats(): array
+    {
+        $orders = fn () => ShopifyOrder::query();
+        $carts = fn () => ShopifyAbandonedCheckout::query();
+
+        return [
+            'orders' => [
+                'total' => $orders()->count(),
+                'cod_pending' => $orders()->where('cod_status', 'pending')->count(),
+                'cod_confirmed' => $orders()->where('cod_status', 'confirmed')->count(),
+                'cod_cancelled' => $orders()->where('cod_status', 'cancelled')->count(),
+            ],
+            'carts' => [
+                'total' => $carts()->count(),
+                'recovered' => $carts()->where('status', 'recovered')->count(),
+                'completed' => $carts()->where('status', 'completed')->count(),
+                'pending' => $carts()->where('status', 'pending')->count(),
+            ],
+        ];
+    }
+}

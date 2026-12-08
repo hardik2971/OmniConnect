@@ -1,0 +1,220 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useQuery } from "@tanstack/react-query"
+import { BookCheck, CheckCheck, Download, Eye, Gauge, MoreHorizontal, Plus, Send, Trash2, XCircle } from "lucide-react"
+import { toast } from "sonner"
+import { campaignsApi } from "@/api/campaigns.api"
+import { Button, buttonClass } from "@/components/ui/button"
+import { Card, CardBody } from "@/components/ui/card"
+import { Menu } from "@/components/ui/menu"
+import { Progress } from "@/components/ui/progress"
+import { StatusBadge } from "@/components/ui/badge"
+import { Tabs } from "@/components/ui/tabs"
+import { DataTable } from "@/components/shared/data-table"
+import { PageHeader } from "@/components/shared/page-header"
+import { StatCard } from "@/components/shared/stat-card"
+import { Stagger, StaggerItem } from "@/components/shared/motion"
+import { confirm } from "@/components/shared/confirm"
+import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
+import { MiniProgress } from "@/components/campaigns/campaign-stats"
+import { useList } from "@/hooks/use-list"
+import { useMutate } from "@/hooks/use-mutate"
+import { errorMessage } from "@/lib/http"
+import { downloadBlob, formatDate, formatNumber, formatPercent, humanize } from "@/lib/utils"
+import type { Campaign } from "@/types/models"
+
+type StatusTab = "" | "draft" | "scheduled" | "running" | "completed" | "failed"
+
+export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boolean }) {
+  const router = useRouter()
+  const [status, setStatus] = useState<StatusTab>(scheduledOnly ? "scheduled" : "")
+  const [exporting, setExporting] = useState(false)
+  const list = useList<Campaign>(["campaigns"], (p) => campaignsApi.list(p), { filters: { status: status || undefined } })
+  const stats = useQuery({ queryKey: ["campaigns", "stats"], queryFn: () => campaignsApi.stats(), enabled: !scheduledOnly })
+  const limits = useQuery({ queryKey: ["campaigns", "limits"], queryFn: campaignsApi.limits })
+
+  const inv = [["campaigns"]]
+  const sendNow = useMutate((id: string) => campaignsApi.sendNow(id), { success: "Campaign is sending", invalidate: inv })
+  const cancel = useMutate((id: string) => campaignsApi.update(id, { schedule_type: "now", scheduled_at: null }), { success: "Schedule cleared, campaign moved to drafts", invalidate: inv })
+  const remove = useMutate((id: string) => campaignsApi.remove(id), { success: "Campaign deleted", invalidate: inv })
+
+  const exportCsv = async () => {
+    setExporting(true)
+    try {
+      downloadBlob(await campaignsApi.export({ status: status || undefined }), "campaigns.csv")
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const s = stats.data
+  const l = limits.data
+  const usedPct = l?.daily_limit ? ((l.used_today ?? 0) / l.daily_limit) * 100 : 0
+
+  return (
+    <>
+      <PageHeader
+        title={scheduledOnly ? "Scheduled campaigns" : "Campaigns"}
+        description={scheduledOnly ? "Broadcasts waiting for their send time." : "Broadcast approved templates to the right audience, then watch them land."}
+        actions={
+          <>
+            <Button variant="outline" loading={exporting} onClick={exportCsv}>
+              <Download /> Export
+            </Button>
+            <Link href="/campaigns/new" className={buttonClass("primary")}>
+              <Plus /> New campaign
+            </Link>
+          </>
+        }
+      >
+        <CampaignsNav />
+      </PageHeader>
+
+      {!scheduledOnly && (
+        <div className="mb-6 grid gap-4 lg:grid-cols-[1fr_300px]">
+          <Stagger className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <StaggerItem>
+              <StatCard label="Messages sent" icon={<Send />} value={s?.messages_sent} loading={stats.isLoading} />
+            </StaggerItem>
+            <StaggerItem>
+              <StatCard label="Delivery rate" icon={<CheckCheck />} value={s?.delivery_rate} format={(n) => formatPercent(n)} loading={stats.isLoading} tone="info" />
+            </StaggerItem>
+            <StaggerItem>
+              <StatCard label="Read rate" icon={<BookCheck />} value={s?.read_rate} format={(n) => formatPercent(n)} loading={stats.isLoading} tone="accent" />
+            </StaggerItem>
+            <StaggerItem>
+              <StatCard label="Failed" icon={<XCircle />} value={s?.failed} loading={stats.isLoading} tone="danger" />
+            </StaggerItem>
+          </Stagger>
+          <Card>
+            <CardBody className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  <Gauge className="size-4 text-primary" /> Daily sending limit
+                </p>
+                {l?.quality_rating && <StatusBadge status={l.quality_rating} />}
+              </div>
+              <p className="font-display text-2xl font-semibold tabular-nums">
+                {formatNumber(l?.used_today)} <span className="text-base font-normal text-muted">/ {l?.daily_limit ? formatNumber(l.daily_limit) : "—"}</span>
+              </p>
+              <Progress value={usedPct} tone={usedPct > 85 ? "warning" : "primary"} />
+              <p className="text-xs text-muted">
+                {l?.tier ? `Meta messaging tier: ${humanize(l.tier)}. ` : ""}Unique contacts you can start conversations with today.
+              </p>
+            </CardBody>
+          </Card>
+        </div>
+      )}
+
+      {!scheduledOnly && (
+        <Tabs<StatusTab>
+          className="mb-4"
+          value={status}
+          onChange={(v) => {
+            setStatus(v)
+            list.setPage(1)
+          }}
+          items={[
+            { value: "", label: "All" },
+            { value: "draft", label: "Drafts" },
+            { value: "scheduled", label: "Scheduled" },
+            { value: "running", label: "Sending" },
+            { value: "completed", label: "Completed" },
+            { value: "failed", label: "Failed" },
+          ]}
+        />
+      )}
+
+      <DataTable<Campaign>
+        rows={list.items}
+        rowKey={(r) => r.id}
+        loading={list.isLoading}
+        fetching={list.isFetching}
+        error={list.error}
+        onRetry={() => list.refetch()}
+        pagination={list.pagination}
+        onPageChange={list.setPage}
+        search={list.search}
+        onSearch={list.setSearch}
+        searchPlaceholder="Search campaigns"
+        sort={list.sort}
+        onSortChange={list.setSort}
+        onRowClick={(r) => router.push(`/campaigns/details?id=${r.id}`)}
+        empty={{
+          title: scheduledOnly ? "Nothing scheduled" : "No campaigns yet",
+          description: scheduledOnly ? "Pick “Schedule for later” in the campaign builder to queue a broadcast." : "Send an approved template to a segment and track delivery, reads and replies.",
+          action: (
+            <Link href="/campaigns/new" className={buttonClass("primary", "sm")}>
+              <Plus /> Create a campaign
+            </Link>
+          ),
+        }}
+        columns={[
+          {
+            key: "name",
+            header: "Campaign",
+            sortable: true,
+            cell: (r) => (
+              <span>
+                <span className="block font-medium">{r.name || "Untitled campaign"}</span>
+                <span className="text-xs text-muted">{r.message_template?.name ?? "No template"}</span>
+              </span>
+            ),
+          },
+          { key: "status", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
+          { key: "audience", header: "Audience", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.segment?.name ?? humanize(r.audience_type ?? "")}</span> },
+          { key: "progress", header: "Progress", hideOnMobile: true, cell: (r) => <MiniProgress c={r} /> },
+          {
+            key: scheduledOnly ? "scheduled_at" : "created_at",
+            header: scheduledOnly ? "Sends at" : "Created",
+            sortable: true,
+            cell: (r) => <span className="text-muted">{formatDate(scheduledOnly ? r.scheduled_at : r.created_at, scheduledOnly)}</span>,
+          },
+          {
+            key: "__a",
+            header: <span className="sr-only">Actions</span>,
+            className: "w-12",
+            cell: (r) => (
+              <div onClick={(e) => e.stopPropagation()}>
+                <Menu
+                  trigger={(p) => (
+                    <Button variant="ghost" size="icon-sm" aria-label="Campaign actions" {...p}>
+                      <MoreHorizontal />
+                    </Button>
+                  )}
+                  items={[
+                    { label: "View report", icon: <Eye />, onSelect: () => router.push(`/campaigns/details?id=${r.id}`) },
+                    {
+                      label: "Send now",
+                      icon: <Send />,
+                      hidden: !["draft", "scheduled"].includes(r.status),
+                      onSelect: async () => {
+                        if (await confirm({ title: "Send this campaign now?", description: `It goes to ${formatNumber(r.total_recipients)} recipients immediately.`, confirmLabel: "Send now" }))
+                          sendNow.mutate(r.id)
+                      },
+                    },
+                    { label: "Unschedule", icon: <XCircle />, hidden: r.status !== "scheduled", onSelect: () => cancel.mutate(r.id) },
+                    {
+                      label: "Delete",
+                      icon: <Trash2 />,
+                      danger: true,
+                      hidden: ["running", "processing"].includes(r.status),
+                      onSelect: async () => {
+                        if (await confirm({ title: "Delete this campaign?", danger: true, confirmLabel: "Delete" })) remove.mutate(r.id)
+                      },
+                    },
+                  ]}
+                />
+              </div>
+            ),
+          },
+        ]}
+      />
+    </>
+  )
+}

@@ -1,0 +1,158 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { Eye, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { messageTemplatesApi } from "@/api/templates.api"
+import { Button, buttonClass } from "@/components/ui/button"
+import { Badge, StatusBadge } from "@/components/ui/badge"
+import { Dialog } from "@/components/ui/dialog"
+import { Select } from "@/components/ui/input"
+import { Menu } from "@/components/ui/menu"
+import { DataTable } from "@/components/shared/data-table"
+import { PageHeader } from "@/components/shared/page-header"
+import { confirm } from "@/components/shared/confirm"
+import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
+import { WhatsAppPreview } from "@/components/templates/whatsapp-preview"
+import { useList } from "@/hooks/use-list"
+import { useMutate } from "@/hooks/use-mutate"
+import { timeAgo } from "@/lib/utils"
+import type { MessageTemplate } from "@/types/models"
+
+export function YourTemplatesView() {
+  const router = useRouter()
+  const [status, setStatus] = useState("")
+  const [category, setCategory] = useState("")
+  const [preview, setPreview] = useState<MessageTemplate | null>(null)
+  const list = useList<MessageTemplate>(["templates"], (p) => messageTemplatesApi.list(p), {
+    filters: { status: status || undefined, category: category || undefined },
+  })
+  const sync = useMutate(() => messageTemplatesApi.sync(), {
+    success: (r) => `Synced ${r?.synced ?? 0} templates from Meta`,
+    invalidate: [["templates"]],
+  })
+  const remove = useMutate((id: string) => messageTemplatesApi.remove(id), { success: "Template deleted", invalidate: [["templates"]] })
+
+  return (
+    <>
+      <PageHeader
+        title="Your templates"
+        description="Templates you've submitted to Meta. Only approved ones can be used in campaigns."
+        actions={
+          <>
+            <Button variant="outline" loading={sync.isPending} onClick={() => sync.mutate(undefined)}>
+              <RefreshCw /> Sync from Meta
+            </Button>
+            <Link href="/campaigns/templates/new" className={buttonClass("primary")}>
+              <Plus /> New template
+            </Link>
+          </>
+        }
+      >
+        <CampaignsNav />
+      </PageHeader>
+      <DataTable<MessageTemplate>
+        rows={list.items}
+        rowKey={(r) => r.id}
+        loading={list.isLoading}
+        fetching={list.isFetching}
+        error={list.error}
+        onRetry={() => list.refetch()}
+        pagination={list.pagination}
+        onPageChange={list.setPage}
+        search={list.search}
+        onSearch={list.setSearch}
+        searchPlaceholder="Search templates"
+        onRowClick={setPreview}
+        toolbar={
+          <>
+            <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36" aria-label="Status">
+              <option value="">Any status</option>
+              <option value="APPROVED">Approved</option>
+              <option value="PENDING">Pending</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="PAUSED">Paused</option>
+            </Select>
+            <Select value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 w-40" aria-label="Category">
+              <option value="">Any category</option>
+              <option value="MARKETING">Marketing</option>
+              <option value="UTILITY">Utility</option>
+              <option value="AUTHENTICATION">Authentication</option>
+            </Select>
+          </>
+        }
+        empty={{
+          title: "No templates yet",
+          description: "Write one from scratch or start from the library. Meta usually reviews within minutes.",
+          action: (
+            <Link href="/campaigns/templates" className={buttonClass("primary", "sm")}>
+              Browse the library
+            </Link>
+          ),
+        }}
+        columns={[
+          {
+            key: "name",
+            header: "Template",
+            cell: (r) => (
+              <span>
+                <span className="block font-medium">{r.name}</span>
+                <span className="block max-w-sm truncate text-xs text-muted">{r.components.find((c) => c.type === "BODY")?.text}</span>
+              </span>
+            ),
+          },
+          { key: "category", header: "Category", hideOnMobile: true, cell: (r) => <Badge tone="accent">{String(r.category).toLowerCase()}</Badge> },
+          { key: "language", header: "Language", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.language}</span> },
+          {
+            key: "status",
+            header: "Status",
+            cell: (r) => (
+              <span title={r.rejected_reason ?? undefined}>
+                <StatusBadge status={r.status} />
+              </span>
+            ),
+          },
+          { key: "created_at", header: "Created", hideOnMobile: true, cell: (r) => <span className="text-muted">{timeAgo(r.created_at)}</span> },
+          {
+            key: "__a",
+            header: <span className="sr-only">Actions</span>,
+            className: "w-12",
+            cell: (r) => (
+              <div onClick={(e) => e.stopPropagation()}>
+                <Menu
+                  trigger={(p) => (
+                    <Button variant="ghost" size="icon-sm" aria-label="Template actions" {...p}>
+                      <MoreHorizontal />
+                    </Button>
+                  )}
+                  items={[
+                    { label: "Preview", icon: <Eye />, onSelect: () => setPreview(r) },
+                    { label: "Edit", icon: <Pencil />, onSelect: () => router.push(`/campaigns/templates/new?id=${r.id}`) },
+                    {
+                      label: "Delete",
+                      icon: <Trash2 />,
+                      danger: true,
+                      onSelect: async () => {
+                        if (await confirm({ title: `Delete ${r.name}?`, description: "It's also deleted from your WhatsApp Business account.", danger: true, confirmLabel: "Delete" }))
+                          remove.mutate(r.id)
+                      },
+                    },
+                  ]}
+                />
+              </div>
+            ),
+          },
+        ]}
+      />
+      <Dialog open={!!preview} onClose={() => setPreview(null)} title={preview?.name} size="sm">
+        {preview && (
+          <div className="space-y-3">
+            {preview.rejected_reason && <p className="rounded-lg bg-danger-soft p-3 text-sm text-danger">Rejected: {preview.rejected_reason}</p>}
+            <WhatsAppPreview components={preview.components} />
+          </div>
+        )}
+      </Dialog>
+    </>
+  )
+}

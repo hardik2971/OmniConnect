@@ -1,0 +1,2 @@
+# OmniConnect — Laravel scheduler (installed to /etc/cron.d/omniconnect)
+* * * * * www-data cd /var/www/omniconnect-api/current && /usr/bin/php8.3 artisan schedule:run >> /dev/null 2>&1

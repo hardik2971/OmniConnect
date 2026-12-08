@@ -1,0 +1,16 @@
+{
+  "hosting": [
+    {
+      "site": "omniconnect-infidec",
+      "source": "omniconnect-website",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "frameworksBackend": { "region": "asia-south1", "memory": "512MiB", "maxInstances": 5 }
+    },
+    {
+      "site": "omniconnect-infidec-platform",
+      "source": "omniconnect-front",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "frameworksBackend": { "region": "asia-south1", "memory": "512MiB", "maxInstances": 5 }
+    }
+  ]
+}

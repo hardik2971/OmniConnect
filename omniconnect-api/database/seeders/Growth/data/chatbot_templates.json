@@ -1,0 +1,1428 @@
+[
+  {
+    "id": "lead-qualification",
+    "name": "Lead Qualification Bot",
+    "description": "Qualify your leads on autopilot. Ask the right questions, segment by intent, and route hot leads to your sales team — all through WhatsApp without any manual work.",
+    "industry": [
+      "All industries"
+    ],
+    "metrics": "Number of qualified leads",
+    "category": "Sales",
+    "flow": {
+      "nodes": [
+        {
+          "id": "lq-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hi there! Thanks for reaching out.\n\nI'll ask you a few quick questions to connect you with the right solution. It only takes 2 minutes!",
+          "buttons": []
+        },
+        {
+          "id": "lq-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 280,
+          "content_text": "First, what's your name?",
+          "input_type": "text",
+          "save_variable": "name"
+        },
+        {
+          "id": "lq-3",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 460,
+          "content_text": "Nice to meet you, {{name}}!\n\nWhat company are you from?",
+          "input_type": "text",
+          "save_variable": "company"
+        },
+        {
+          "id": "lq-4",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 640,
+          "content_text": "What's your approximate budget for this project?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "Under $1,000",
+            "$1,000 - $5,000",
+            "$5,000 - $20,000",
+            "$20,000+"
+          ],
+          "save_variable": "budget"
+        },
+        {
+          "id": "lq-5",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 820,
+          "content_text": "When are you looking to get started?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "ASAP",
+            "1-3 months",
+            "3-6 months",
+            "Just exploring"
+          ],
+          "save_variable": "timeline"
+        },
+        {
+          "id": "lq-6",
+          "node_type": "condition",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 1000,
+          "conditions": [
+            {
+              "variable": "timeline",
+              "operator": "equals",
+              "value": "ASAP"
+            },
+            {
+              "variable": "timeline",
+              "operator": "equals",
+              "value": "1-3 months"
+            }
+          ]
+        },
+        {
+          "id": "lq-7",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 80,
+          "position_y": 1180,
+          "content_text": "Excellent, {{name}}!\n\nYou are our top priority. One of our specialists will contact you at *{{company}}* within 24 hours. Get ready for something great!",
+          "buttons": []
+        },
+        {
+          "id": "lq-8",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 380,
+          "position_y": 1180,
+          "content_text": "Thanks, {{name}}!\n\nWe'll send you some helpful resources and follow up within 3 business days. Keep an eye out for our message!",
+          "buttons": []
+        },
+        {
+          "id": "lq-9",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 680,
+          "position_y": 1180,
+          "content_text": "Thanks for your interest, {{name}}!\n\nWe'll reach out when the timing is right. Feel free to message us whenever you're ready!",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "lq-e1",
+          "source_node_id": "lq-1",
+          "target_node_id": "lq-2",
+          "condition_value": null
+        },
+        {
+          "id": "lq-e2",
+          "source_node_id": "lq-2",
+          "target_node_id": "lq-3",
+          "condition_value": null
+        },
+        {
+          "id": "lq-e3",
+          "source_node_id": "lq-3",
+          "target_node_id": "lq-4",
+          "condition_value": null
+        },
+        {
+          "id": "lq-e4",
+          "source_node_id": "lq-4",
+          "target_node_id": "lq-5",
+          "condition_value": null
+        },
+        {
+          "id": "lq-e5",
+          "source_node_id": "lq-5",
+          "target_node_id": "lq-6",
+          "condition_value": null
+        },
+        {
+          "id": "lq-e6",
+          "source_node_id": "lq-6",
+          "target_node_id": "lq-7",
+          "condition_value": "0"
+        },
+        {
+          "id": "lq-e7",
+          "source_node_id": "lq-6",
+          "target_node_id": "lq-8",
+          "condition_value": "1"
+        },
+        {
+          "id": "lq-e8",
+          "source_node_id": "lq-6",
+          "target_node_id": "lq-9",
+          "condition_value": "default"
+        }
+      ]
+    }
+  },
+  {
+    "id": "appointment-booking",
+    "name": "Appointment Booking Bot",
+    "description": "Let customers book appointments 24/7 directly on WhatsApp. Sends confirmation and reminders automatically so you never miss a booking.",
+    "industry": [
+      "All industries"
+    ],
+    "metrics": "Number of appointments booked",
+    "category": "Operations",
+    "flow": {
+      "nodes": [
+        {
+          "id": "ab-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hello! Welcome to our booking service.\n\nI'll help you schedule an appointment in just a few steps. Let's get started!",
+          "buttons": []
+        },
+        {
+          "id": "ab-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 260,
+          "content_text": "What's your full name?",
+          "input_type": "text",
+          "save_variable": "name"
+        },
+        {
+          "id": "ab-3",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 440,
+          "content_text": "Hi {{name}}! Which service would you like to book?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "Consultation",
+            "Follow-up",
+            "Full Service",
+            "Quick Check"
+          ],
+          "save_variable": "service"
+        },
+        {
+          "id": "ab-4",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 620,
+          "content_text": "What's your preferred day?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ],
+          "save_variable": "preferred_day"
+        },
+        {
+          "id": "ab-5",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 800,
+          "content_text": "Please share your WhatsApp number so we can send a reminder.",
+          "input_type": "phone",
+          "save_variable": "phone"
+        },
+        {
+          "id": "ab-6",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 980,
+          "content_text": "*Booking Confirmed!*\n\n- Name: {{name}}\n- Service: {{service}}\n- Day: {{preferred_day}}\n- Contact: {{phone}}\n\nWe'll confirm the exact time shortly. See you soon!",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "ab-e1",
+          "source_node_id": "ab-1",
+          "target_node_id": "ab-2",
+          "condition_value": null
+        },
+        {
+          "id": "ab-e2",
+          "source_node_id": "ab-2",
+          "target_node_id": "ab-3",
+          "condition_value": null
+        },
+        {
+          "id": "ab-e3",
+          "source_node_id": "ab-3",
+          "target_node_id": "ab-4",
+          "condition_value": null
+        },
+        {
+          "id": "ab-e4",
+          "source_node_id": "ab-4",
+          "target_node_id": "ab-5",
+          "condition_value": null
+        },
+        {
+          "id": "ab-e5",
+          "source_node_id": "ab-5",
+          "target_node_id": "ab-6",
+          "condition_value": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "event-registration",
+    "name": "Event Registration Bot",
+    "description": "Drive registrations for workshops, webinars, and events through WhatsApp. Collect participant details and send automated reminders to boost attendance.",
+    "industry": [
+      "Education"
+    ],
+    "metrics": "Number of registrations, event sign-ups",
+    "category": "Engagement",
+    "flow": {
+      "nodes": [
+        {
+          "id": "er-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Welcome! You're registering for our upcoming event.\n\nThis will only take a minute. Let's get your spot secured!",
+          "buttons": []
+        },
+        {
+          "id": "er-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 260,
+          "content_text": "What's your full name?",
+          "input_type": "text",
+          "save_variable": "name"
+        },
+        {
+          "id": "er-3",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 440,
+          "content_text": "Please enter your email address, {{name}}.",
+          "input_type": "email",
+          "save_variable": "email"
+        },
+        {
+          "id": "er-4",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 620,
+          "content_text": "How will you be attending?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "In-Person",
+            "Online (Live)",
+            "Watch Recording"
+          ],
+          "save_variable": "attendance_type"
+        },
+        {
+          "id": "er-5",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 800,
+          "content_text": "Last step — your WhatsApp number for event reminders:",
+          "input_type": "phone",
+          "save_variable": "phone"
+        },
+        {
+          "id": "er-6",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 980,
+          "content_text": "*Registration Confirmed!*\n\n- Name: {{name}}\n- Email: {{email}}\n- Attendance: {{attendance_type}}\n- Phone: {{phone}}\n\nWe'll send a reminder 24 hours before. See you there!",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "er-e1",
+          "source_node_id": "er-1",
+          "target_node_id": "er-2",
+          "condition_value": null
+        },
+        {
+          "id": "er-e2",
+          "source_node_id": "er-2",
+          "target_node_id": "er-3",
+          "condition_value": null
+        },
+        {
+          "id": "er-e3",
+          "source_node_id": "er-3",
+          "target_node_id": "er-4",
+          "condition_value": null
+        },
+        {
+          "id": "er-e4",
+          "source_node_id": "er-4",
+          "target_node_id": "er-5",
+          "condition_value": null
+        },
+        {
+          "id": "er-e5",
+          "source_node_id": "er-5",
+          "target_node_id": "er-6",
+          "condition_value": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "faq-bot",
+    "name": "FAQ Bot",
+    "description": "Instantly answer the most common customer questions around the clock. Reduce support ticket volume and free your team for complex issues.",
+    "industry": [
+      "All industries"
+    ],
+    "metrics": "Response time, ticket deflection rate",
+    "category": "Support",
+    "flow": {
+      "nodes": [
+        {
+          "id": "fq-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hi! Welcome to our support centre.\n\nI can answer your questions instantly. What would you like help with?",
+          "buttons": []
+        },
+        {
+          "id": "fq-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 260,
+          "content_text": "Please select a topic:",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "Pricing & Plans",
+            "Orders & Shipping",
+            "Returns & Refunds",
+            "Technical Support"
+          ],
+          "save_variable": "topic"
+        },
+        {
+          "id": "fq-3",
+          "node_type": "condition",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 440,
+          "conditions": [
+            {
+              "variable": "topic",
+              "operator": "equals",
+              "value": "Pricing & Plans"
+            },
+            {
+              "variable": "topic",
+              "operator": "equals",
+              "value": "Orders & Shipping"
+            },
+            {
+              "variable": "topic",
+              "operator": "equals",
+              "value": "Returns & Refunds"
+            }
+          ]
+        },
+        {
+          "id": "fq-4",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 80,
+          "position_y": 620,
+          "content_text": "*Pricing & Plans*\n\n- Starter: Free, up to 100 contacts\n- Growth: $29/mo, up to 5,000 contacts\n- Pro: $79/mo, unlimited contacts\n\nAll plans include a 14-day free trial. Questions? Reply HELP.",
+          "buttons": []
+        },
+        {
+          "id": "fq-5",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 620,
+          "content_text": "*Orders & Shipping*\n\n- Standard delivery: 3-5 business days\n- Express delivery: 1-2 business days\n- Free shipping on orders over $50\n\nTrack your order by replying with your Order ID.",
+          "buttons": []
+        },
+        {
+          "id": "fq-6",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 620,
+          "position_y": 620,
+          "content_text": "*Returns & Refunds*\n\n- 30-day return policy on all items\n- Items must be in original condition\n- Refund processed within 5-7 business days\n\nTo start a return, reply with your Order ID.",
+          "buttons": []
+        },
+        {
+          "id": "fq-7",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 900,
+          "position_y": 620,
+          "content_text": "*Technical Support*\n\nFor technical issues, please:\n1. Restart the app and try again\n2. Check our status page at status.example.com\n3. Email support@example.com\n\nA human agent will respond within 4 hours.",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "fq-e1",
+          "source_node_id": "fq-1",
+          "target_node_id": "fq-2",
+          "condition_value": null
+        },
+        {
+          "id": "fq-e2",
+          "source_node_id": "fq-2",
+          "target_node_id": "fq-3",
+          "condition_value": null
+        },
+        {
+          "id": "fq-e3",
+          "source_node_id": "fq-3",
+          "target_node_id": "fq-4",
+          "condition_value": "0"
+        },
+        {
+          "id": "fq-e4",
+          "source_node_id": "fq-3",
+          "target_node_id": "fq-5",
+          "condition_value": "1"
+        },
+        {
+          "id": "fq-e5",
+          "source_node_id": "fq-3",
+          "target_node_id": "fq-6",
+          "condition_value": "2"
+        },
+        {
+          "id": "fq-e6",
+          "source_node_id": "fq-3",
+          "target_node_id": "fq-7",
+          "condition_value": "default"
+        }
+      ]
+    }
+  },
+  {
+    "id": "feedback-bot",
+    "name": "Feedback Bot",
+    "description": "Collect post-service or post-purchase feedback automatically. Spot trends, identify unhappy customers early, and continuously improve your customer experience.",
+    "industry": [
+      "Education",
+      "Retail",
+      "Services"
+    ],
+    "metrics": "Number of feedback received, CSAT score",
+    "category": "Engagement",
+    "flow": {
+      "nodes": [
+        {
+          "id": "fb-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hi! Thank you for choosing us.\n\nYour feedback helps us improve. This quick survey takes less than 1 minute!",
+          "buttons": []
+        },
+        {
+          "id": "fb-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 260,
+          "content_text": "How would you rate your overall experience?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "1 - Poor",
+            "2 - Fair",
+            "3 - Good",
+            "4 - Very Good",
+            "5 - Excellent"
+          ],
+          "save_variable": "rating"
+        },
+        {
+          "id": "fb-3",
+          "node_type": "condition",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 440,
+          "conditions": [
+            {
+              "variable": "rating",
+              "operator": "equals",
+              "value": "5 - Excellent"
+            },
+            {
+              "variable": "rating",
+              "operator": "equals",
+              "value": "4 - Very Good"
+            }
+          ]
+        },
+        {
+          "id": "fb-4",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 150,
+          "position_y": 620,
+          "content_text": "Wow, thank you so much!\n\nWe're thrilled you had an excellent experience. Would you mind sharing a review? It means the world to us!\n\nReview us at: g.page/example",
+          "buttons": []
+        },
+        {
+          "id": "fb-5",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 450,
+          "position_y": 620,
+          "content_text": "Thanks for the kind rating!\n\nWe always strive to do better. What's one thing we could improve to make your experience perfect?\n\nPlease type your answer below.",
+          "buttons": []
+        },
+        {
+          "id": "fb-6",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 600,
+          "position_y": 800,
+          "content_text": "What went wrong or could be better?",
+          "input_type": "text",
+          "save_variable": "improvement"
+        },
+        {
+          "id": "fb-7",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 980,
+          "content_text": "Thank you for your honest feedback!\n\nWe've passed this to our team and will work on it. We hope to serve you even better next time!",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "fb-e1",
+          "source_node_id": "fb-1",
+          "target_node_id": "fb-2",
+          "condition_value": null
+        },
+        {
+          "id": "fb-e2",
+          "source_node_id": "fb-2",
+          "target_node_id": "fb-3",
+          "condition_value": null
+        },
+        {
+          "id": "fb-e3",
+          "source_node_id": "fb-3",
+          "target_node_id": "fb-4",
+          "condition_value": "0"
+        },
+        {
+          "id": "fb-e4",
+          "source_node_id": "fb-3",
+          "target_node_id": "fb-5",
+          "condition_value": "1"
+        },
+        {
+          "id": "fb-e5",
+          "source_node_id": "fb-3",
+          "target_node_id": "fb-6",
+          "condition_value": "default"
+        },
+        {
+          "id": "fb-e6",
+          "source_node_id": "fb-4",
+          "target_node_id": "fb-7",
+          "condition_value": null
+        },
+        {
+          "id": "fb-e7",
+          "source_node_id": "fb-5",
+          "target_node_id": "fb-7",
+          "condition_value": null
+        },
+        {
+          "id": "fb-e8",
+          "source_node_id": "fb-6",
+          "target_node_id": "fb-7",
+          "condition_value": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "upselling-bot",
+    "name": "Upselling Bot",
+    "description": "Recommend the right products or upgrades at the right time. Personalise offers based on purchase history and increase average order value effortlessly.",
+    "industry": [
+      "Education",
+      "Healthcare",
+      "eCommerce",
+      "Retail"
+    ],
+    "metrics": "Revenue uplift, conversion rate",
+    "category": "Sales",
+    "flow": {
+      "nodes": [
+        {
+          "id": "up-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hi there! We have some *exclusive offers* just for our valued customers.\n\nLet me find the best recommendations for you!",
+          "buttons": []
+        },
+        {
+          "id": "up-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 260,
+          "content_text": "Which product or service do you currently use?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "Basic Plan",
+            "Standard Plan",
+            "Premium Plan"
+          ],
+          "save_variable": "current_plan"
+        },
+        {
+          "id": "up-3",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 440,
+          "content_text": "Based on your {{current_plan}}, we have a tailored upgrade offer. Would you like to see it?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "Yes, show me!",
+            "No thanks"
+          ],
+          "save_variable": "interest"
+        },
+        {
+          "id": "up-4",
+          "node_type": "condition",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 620,
+          "conditions": [
+            {
+              "variable": "interest",
+              "operator": "equals",
+              "value": "Yes, show me!"
+            }
+          ]
+        },
+        {
+          "id": "up-5",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 150,
+          "position_y": 800,
+          "content_text": "*Your Exclusive Upgrade Offer*\n\n- 30% more capacity\n- Priority customer support\n- Advanced analytics\n- Premium integrations unlocked\n\nSpecial price: 20% off for the next 48 hours!\n\nReply UPGRADE to claim this offer.",
+          "buttons": []
+        },
+        {
+          "id": "up-6",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 550,
+          "position_y": 800,
+          "content_text": "No problem!\n\nWhenever you're ready to explore upgrades, just message us anytime.\n\nIn the meantime, check out our tips: help.example.com/tips",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "up-e1",
+          "source_node_id": "up-1",
+          "target_node_id": "up-2",
+          "condition_value": null
+        },
+        {
+          "id": "up-e2",
+          "source_node_id": "up-2",
+          "target_node_id": "up-3",
+          "condition_value": null
+        },
+        {
+          "id": "up-e3",
+          "source_node_id": "up-3",
+          "target_node_id": "up-4",
+          "condition_value": null
+        },
+        {
+          "id": "up-e4",
+          "source_node_id": "up-4",
+          "target_node_id": "up-5",
+          "condition_value": "0"
+        },
+        {
+          "id": "up-e5",
+          "source_node_id": "up-4",
+          "target_node_id": "up-6",
+          "condition_value": "default"
+        }
+      ]
+    }
+  },
+  {
+    "id": "welcome-bot",
+    "name": "Welcome Bot",
+    "description": "Make a great first impression. Greet every new contact, share your product catalogue, and guide them through your offerings — without any human intervention needed.",
+    "industry": [
+      "All industries"
+    ],
+    "metrics": "Engagement rate, first-response time",
+    "category": "Engagement",
+    "flow": {
+      "nodes": [
+        {
+          "id": "wb-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Welcome! We're so glad you reached out.\n\nWe help businesses grow with smart automation tools. How can we help you today?",
+          "buttons": []
+        },
+        {
+          "id": "wb-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 260,
+          "content_text": "What brings you here today?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "Browse Products",
+            "Get a Quote",
+            "Customer Support",
+            "Learn More"
+          ],
+          "save_variable": "purpose"
+        },
+        {
+          "id": "wb-3",
+          "node_type": "condition",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 440,
+          "conditions": [
+            {
+              "variable": "purpose",
+              "operator": "equals",
+              "value": "Browse Products"
+            },
+            {
+              "variable": "purpose",
+              "operator": "equals",
+              "value": "Get a Quote"
+            },
+            {
+              "variable": "purpose",
+              "operator": "equals",
+              "value": "Customer Support"
+            }
+          ]
+        },
+        {
+          "id": "wb-4",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 80,
+          "position_y": 620,
+          "content_text": "*Our Products*\n\n1. Starter Kit - Perfect for small teams\n2. Business Suite - For growing companies\n3. Enterprise Pack - Full-scale solution\n\nView the full catalogue: shop.example.com\n\nReply with a product name to learn more!",
+          "buttons": []
+        },
+        {
+          "id": "wb-5",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 620,
+          "content_text": "*Get a Custom Quote*\n\nOur team will put together a personalised proposal for you.\n\nPlease share:\n- Your business name\n- Team size\n- Key requirements\n\nOr call us: +1 (800) 123-4567",
+          "buttons": []
+        },
+        {
+          "id": "wb-6",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 620,
+          "position_y": 620,
+          "content_text": "*Customer Support*\n\nWe're here to help!\n\n- Email: support@example.com\n- Phone: +1 (800) 123-4567\n- Hours: Mon-Fri, 9am-6pm\n\nFor urgent issues, reply URGENT to get priority support.",
+          "buttons": []
+        },
+        {
+          "id": "wb-7",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 900,
+          "position_y": 620,
+          "content_text": "*About Us*\n\nWe've helped 10,000+ businesses automate their customer communication.\n\n- Founded in 2019\n- Trusted by teams in 50+ countries\n- Rated 4.9/5 by our customers\n\nLearn more: about.example.com",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "wb-e1",
+          "source_node_id": "wb-1",
+          "target_node_id": "wb-2",
+          "condition_value": null
+        },
+        {
+          "id": "wb-e2",
+          "source_node_id": "wb-2",
+          "target_node_id": "wb-3",
+          "condition_value": null
+        },
+        {
+          "id": "wb-e3",
+          "source_node_id": "wb-3",
+          "target_node_id": "wb-4",
+          "condition_value": "0"
+        },
+        {
+          "id": "wb-e4",
+          "source_node_id": "wb-3",
+          "target_node_id": "wb-5",
+          "condition_value": "1"
+        },
+        {
+          "id": "wb-e5",
+          "source_node_id": "wb-3",
+          "target_node_id": "wb-6",
+          "condition_value": "2"
+        },
+        {
+          "id": "wb-e6",
+          "source_node_id": "wb-3",
+          "target_node_id": "wb-7",
+          "condition_value": "default"
+        }
+      ]
+    }
+  },
+  {
+    "id": "ooo-bot",
+    "name": "OOO Bot",
+    "description": "Never leave customers hanging after hours. The OOO bot acknowledges messages, sets expectations, and captures contact info so you can follow up first thing.",
+    "industry": [
+      "All industries"
+    ],
+    "metrics": "Messages handled outside business hours",
+    "category": "Support",
+    "flow": {
+      "nodes": [
+        {
+          "id": "oo-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hi there!\n\nWe're currently *outside business hours* (Mon-Fri, 9am-6pm).\n\nLeave your details and we'll get back to you first thing!",
+          "buttons": []
+        },
+        {
+          "id": "oo-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 260,
+          "content_text": "What's your name?",
+          "input_type": "text",
+          "save_variable": "name"
+        },
+        {
+          "id": "oo-3",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 440,
+          "content_text": "Thanks, {{name}}! What's the best number to reach you on?",
+          "input_type": "phone",
+          "save_variable": "phone"
+        },
+        {
+          "id": "oo-4",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 620,
+          "content_text": "Briefly, what can we help you with?",
+          "input_type": "text",
+          "save_variable": "query"
+        },
+        {
+          "id": "oo-5",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 800,
+          "content_text": "Got it, {{name}}!\n\nWe've noted your query and will call you at *{{phone}}* during business hours.\n\nExpected response time: *within 1 business day*.\n\nThank you for your patience!",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "oo-e1",
+          "source_node_id": "oo-1",
+          "target_node_id": "oo-2",
+          "condition_value": null
+        },
+        {
+          "id": "oo-e2",
+          "source_node_id": "oo-2",
+          "target_node_id": "oo-3",
+          "condition_value": null
+        },
+        {
+          "id": "oo-e3",
+          "source_node_id": "oo-3",
+          "target_node_id": "oo-4",
+          "condition_value": null
+        },
+        {
+          "id": "oo-e4",
+          "source_node_id": "oo-4",
+          "target_node_id": "oo-5",
+          "condition_value": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "ai-number-collection",
+    "name": "AI Number Collection Bot",
+    "description": "Use AI-driven conversation to organically collect and verify customer WhatsApp numbers. Higher opt-in rates compared to traditional form-based approaches.",
+    "industry": [
+      "All industries"
+    ],
+    "metrics": "Numbers collected, opt-in conversion rate",
+    "category": "AI",
+    "flow": {
+      "nodes": [
+        {
+          "id": "ai-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hello! I'm an AI assistant here to help you stay connected with exclusive updates, offers, and news — delivered directly to your WhatsApp.",
+          "buttons": []
+        },
+        {
+          "id": "ai-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 260,
+          "content_text": "First, what's your name?",
+          "input_type": "text",
+          "save_variable": "name"
+        },
+        {
+          "id": "ai-3",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 440,
+          "content_text": "Thanks {{name}}! Please share your WhatsApp number so we can stay in touch:",
+          "input_type": "phone",
+          "save_variable": "phone"
+        },
+        {
+          "id": "ai-4",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 620,
+          "content_text": "*Privacy Notice*\n\nBy opting in, you agree to receive messages from us. You can unsubscribe at any time by replying STOP.\n\nDo you consent?",
+          "input_type": "choice",
+          "choice_source": "manual",
+          "choices": [
+            "Yes, I agree",
+            "No, thanks"
+          ],
+          "save_variable": "consent"
+        },
+        {
+          "id": "ai-5",
+          "node_type": "condition",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 800,
+          "conditions": [
+            {
+              "variable": "consent",
+              "operator": "equals",
+              "value": "Yes, I agree"
+            }
+          ]
+        },
+        {
+          "id": "ai-6",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 150,
+          "position_y": 980,
+          "content_text": "You're all set, {{name}}!\n\nWelcome to our community. You'll receive:\n- Exclusive offers\n- Product updates\n- Personalised tips\n\nReply STOP anytime to unsubscribe.",
+          "buttons": []
+        },
+        {
+          "id": "ai-7",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 550,
+          "position_y": 980,
+          "content_text": "No problem, {{name}}!\n\nWe completely understand. Your privacy matters to us.\n\nIf you change your mind, just message us anytime. Have a great day!",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "ai-e1",
+          "source_node_id": "ai-1",
+          "target_node_id": "ai-2",
+          "condition_value": null
+        },
+        {
+          "id": "ai-e2",
+          "source_node_id": "ai-2",
+          "target_node_id": "ai-3",
+          "condition_value": null
+        },
+        {
+          "id": "ai-e3",
+          "source_node_id": "ai-3",
+          "target_node_id": "ai-4",
+          "condition_value": null
+        },
+        {
+          "id": "ai-e4",
+          "source_node_id": "ai-4",
+          "target_node_id": "ai-5",
+          "condition_value": null
+        },
+        {
+          "id": "ai-e5",
+          "source_node_id": "ai-5",
+          "target_node_id": "ai-6",
+          "condition_value": "0"
+        },
+        {
+          "id": "ai-e6",
+          "source_node_id": "ai-5",
+          "target_node_id": "ai-7",
+          "condition_value": "default"
+        }
+      ]
+    }
+  },
+  {
+    "id": "collect-payment-qr",
+    "name": "Collect Payment on WhatsApp",
+    "description": "Take money inside the chat. Ask for the amount, send a UPI QR the customer scans from GPay, PhonePe, Paytm or any bank app, and confirm the second Razorpay reports it paid — with a payment link as the automatic fallback.",
+    "industry": [
+      "All industries"
+    ],
+    "metrics": "Payments collected",
+    "category": "Sales",
+    "flow": {
+      "nodes": [
+        {
+          "id": "pay-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hi {{name}}! 👋\n\nYou can pay right here in this chat — no app switching and no card details to type.\n\nPayments are handled securely by Razorpay.",
+          "buttons": []
+        },
+        {
+          "id": "pay-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 280,
+          "content_text": "How much would you like to pay?\n\nReply with the amount in rupees — for example 1499.",
+          "input_type": "text",
+          "save_variable": "amount_to_pay"
+        },
+        {
+          "id": "pay-3",
+          "node_type": "collect_payment",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 480,
+          "content_text": "Scan this QR with any UPI app to pay ₹{{amount_to_pay}}.\n\nThe code stays valid for 30 minutes — I'll confirm here the moment it goes through.",
+          "payment_kind": "qr_code",
+          "payment_amount_mode": "variable",
+          "payment_amount": null,
+          "payment_amount_variable": "{{amount_to_pay}}",
+          "payment_description": "WhatsApp payment of ₹{{amount_to_pay}}",
+          "payment_expiry_minutes": 30
+        },
+        {
+          "id": "pay-4",
+          "node_type": "collect_payment",
+          "is_start_node": false,
+          "position_x": 620,
+          "position_y": 720,
+          "content_text": "Here's a secure payment link instead — it works with UPI, cards, net banking and wallets:",
+          "payment_kind": "payment_link",
+          "payment_amount_mode": "variable",
+          "payment_amount": null,
+          "payment_amount_variable": "{{amount_to_pay}}",
+          "payment_description": "WhatsApp payment of ₹{{amount_to_pay}}",
+          "payment_expiry_minutes": 1440
+        },
+        {
+          "id": "pay-5",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 100,
+          "position_y": 960,
+          "content_text": "Payment received — thank you! ✅\n\nAmount: ₹{{paid_amount}}\nReference: {{payment_id}}\n\nYou're all set. We'll be in touch with the next steps shortly.",
+          "buttons": []
+        },
+        {
+          "id": "pay-6",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 620,
+          "position_y": 960,
+          "content_text": "We couldn't collect the payment this time.\n\nNo problem — reply here and one of our team will help you finish it.",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "pay-e1",
+          "source_node_id": "pay-1",
+          "target_node_id": "pay-2",
+          "condition_value": null
+        },
+        {
+          "id": "pay-e2",
+          "source_node_id": "pay-2",
+          "target_node_id": "pay-3",
+          "condition_value": null
+        },
+        {
+          "id": "pay-e3",
+          "source_node_id": "pay-3",
+          "target_node_id": "pay-5",
+          "condition_value": "paid"
+        },
+        {
+          "id": "pay-e4",
+          "source_node_id": "pay-3",
+          "target_node_id": "pay-4",
+          "condition_value": "expired"
+        },
+        {
+          "id": "pay-e5",
+          "source_node_id": "pay-3",
+          "target_node_id": "pay-4",
+          "condition_value": "default"
+        },
+        {
+          "id": "pay-e6",
+          "source_node_id": "pay-4",
+          "target_node_id": "pay-5",
+          "condition_value": "paid"
+        },
+        {
+          "id": "pay-e7",
+          "source_node_id": "pay-4",
+          "target_node_id": "pay-6",
+          "condition_value": "expired"
+        },
+        {
+          "id": "pay-e8",
+          "source_node_id": "pay-4",
+          "target_node_id": "pay-6",
+          "condition_value": "default"
+        }
+      ]
+    }
+  },
+  {
+    "id": "creem-payment-two-way",
+    "name": "Creem Payment (QR then link)",
+    "description": "Asks what to pay, sends a Creem QR, and waits. Paid → confirms. Expired → offers a checkout link and waits again. Every branch answers the customer instead of leaving them hanging.",
+    "industry": [
+      "All industries"
+    ],
+    "metrics": "Payments collected",
+    "category": "Sales",
+    "flow": {
+      "nodes": [
+        {
+          "id": "cpay2-1",
+          "node_type": "message",
+          "is_start_node": true,
+          "position_x": 350,
+          "position_y": 80,
+          "content_text": "Hi {{name}}! 👋\n\nYou can pay right here in this chat — no app switching and no card details to type.\n\nPayments are handled securely by Creem.",
+          "buttons": []
+        },
+        {
+          "id": "cpay2-2",
+          "node_type": "question",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 280,
+          "content_text": "How much would you like to pay?\n\nReply with the amount — for example 49.",
+          "input_type": "text",
+          "save_variable": "amount_to_pay"
+        },
+        {
+          "id": "cpay2-3",
+          "node_type": "collect_payment_creem",
+          "is_start_node": false,
+          "position_x": 350,
+          "position_y": 480,
+          "content_text": "Scan this QR with your phone camera to pay {{creem_payment_amount}}.\n\nIt stays valid for 30 minutes — I'll confirm here the moment it goes through.",
+          "payment_source": "create",
+          "payment_request_id": null,
+          "payment_kind": "qr_code",
+          "payment_amount_mode": "variable",
+          "payment_amount": null,
+          "payment_amount_variable": "{{amount_to_pay}}",
+          "payment_description": "WhatsApp payment of {{amount_to_pay}}",
+          "payment_expiry_minutes": 30
+        },
+        {
+          "id": "cpay2-4",
+          "node_type": "collect_payment_creem",
+          "is_start_node": false,
+          "position_x": 640,
+          "position_y": 720,
+          "content_text": "No problem — here's a checkout link instead. It works with cards, PayPal, Apple Pay and Google Pay:\n{{creem_payment_url}}",
+          "payment_source": "create",
+          "payment_request_id": null,
+          "payment_kind": "payment_link",
+          "payment_amount_mode": "variable",
+          "payment_amount": null,
+          "payment_amount_variable": "{{amount_to_pay}}",
+          "payment_description": "WhatsApp payment of {{amount_to_pay}}",
+          "payment_expiry_minutes": 1440
+        },
+        {
+          "id": "cpay2-5",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 100,
+          "position_y": 960,
+          "content_text": "Payment received — thank you! ✅\n\nAmount: {{creem_paid_amount}}\nReference: {{creem_payment_id}}\n\nYou're all set. We'll be in touch with the next steps shortly.",
+          "buttons": []
+        },
+        {
+          "id": "cpay2-6",
+          "node_type": "message",
+          "is_start_node": false,
+          "position_x": 640,
+          "position_y": 960,
+          "content_text": "We couldn't collect the payment this time.\n\nNo problem — reply here and one of our team will help you finish it.",
+          "buttons": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "cpay2-e1",
+          "source_node_id": "cpay2-1",
+          "target_node_id": "cpay2-2",
+          "condition_value": null
+        },
+        {
+          "id": "cpay2-e2",
+          "source_node_id": "cpay2-2",
+          "target_node_id": "cpay2-3",
+          "condition_value": null
+        },
+        {
+          "id": "cpay2-e3",
+          "source_node_id": "cpay2-3",
+          "target_node_id": "cpay2-5",
+          "condition_value": "paid"
+        },
+        {
+          "id": "cpay2-e4",
+          "source_node_id": "cpay2-3",
+          "target_node_id": "cpay2-4",
+          "condition_value": "expired"
+        },
+        {
+          "id": "cpay2-e5",
+          "source_node_id": "cpay2-3",
+          "target_node_id": "cpay2-4",
+          "condition_value": "default"
+        },
+        {
+          "id": "cpay2-e6",
+          "source_node_id": "cpay2-4",
+          "target_node_id": "cpay2-5",
+          "condition_value": "paid"
+        },
+        {
+          "id": "cpay2-e7",
+          "source_node_id": "cpay2-4",
+          "target_node_id": "cpay2-6",
+          "condition_value": "expired"
+        },
+        {
+          "id": "cpay2-e8",
+          "source_node_id": "cpay2-4",
+          "target_node_id": "cpay2-6",
+          "condition_value": "default"
+        }
+      ]
+    }
+  }
+]

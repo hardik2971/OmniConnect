@@ -1,0 +1,133 @@
+<?php
+
+namespace Tests\Feature\Growth\Analytics;
+
+use App\Mail\Reports\ChatExportMail;
+use App\Models\Message;
+use App\Models\Tag;
+use Carbon\Carbon;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Tests\Feature\Growth\GrowthTestCase;
+
+class BackupTest extends GrowthTestCase
+{
+    use AnalyticsTestHelpers;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->bootAnalytics();
+        Storage::fake('local');
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    private function exportZip(array $body = []): string
+    {
+        $res = $this->post('/api/v1/backups/export', $body, $this->authHeaders())->assertOk();
+        $this->assertStringStartsWith('whatsapp_backup_', $res->headers->get('X-Filename'));
+        $file = $res->baseResponse->getFile();
+        $copy = tempnam(sys_get_temp_dir(), 'bk').'.zip';
+        copy($file->getPathname(), $copy);
+
+        return $copy;
+    }
+
+    public function test_export_import_round_trip(): void
+    {
+        Mail::fake();
+        $s = $this->seedInbox();
+        $tag = $this->inTenant(fn () => Tag::create(['name' => 'VIP']));
+        DB::table('conversation_tag')->insert(['conversation_id' => $s['c1']->id, 'tag_id' => $tag->id]);
+        $messageCount = DB::table('messages')->count();
+
+        $zip = $this->exportZip(['email' => 'owner@example.com']);
+        Mail::assertQueued(ChatExportMail::class, fn ($m) => $m->hasTo('owner@example.com'));
+
+        // Encrypted: no plaintext message content inside the archive.
+        $za = new \ZipArchive;
+        $za->open($zip);
+        $this->assertNotFalse($za->getFromName('metadata.encrypted'));
+        $this->assertSame(5, $za->numFiles); // metadata + 4 conversations
+        $za->close();
+
+        // Lose data, then restore with replace mode.
+        DB::table('messages')->delete();
+        DB::table('conversations')->where('id', $s['c1']->id)->delete();
+        $res = $this->post('/api/v1/backups/import', [
+            'file' => new UploadedFile($zip, 'backup.zip', 'application/zip', null, true), 'mode' => 'replace',
+        ], $this->authHeaders())->assertOk();
+        $this->assertSame(4, $res->json('data.imported.conversations'));
+        $this->assertSame($messageCount, $res->json('data.imported.messages'));
+        $this->assertSame($messageCount, DB::table('messages')->count());
+        $this->assertTrue(DB::table('conversation_tag')->where('conversation_id', $s['c1']->id)->where('tag_id', $tag->id)->exists());
+        $restored = DB::table('conversations')->find($s['c1']->id);
+        $this->assertSame($s['op1']->id, $restored->assignee_id);
+
+        // Merge mode skips what already exists.
+        $res = $this->post('/api/v1/backups/import', [
+            'file' => new UploadedFile($zip, 'backup.zip', 'application/zip', null, true),
+        ], $this->authHeaders())->assertOk();
+        $this->assertSame($messageCount, $res->json('data.skipped.messages'));
+        $this->assertSame(0, $res->json('data.imported.messages'));
+
+        // Another business cannot import it.
+        $this->app['auth']->forgetGuards();
+        $this->createTenant(['owner']);
+        $this->post('/api/v1/backups/import', [
+            'file' => new UploadedFile($zip, 'backup.zip', 'application/zip', null, true),
+        ], $this->authHeaders())->assertStatus(400)->assertJsonPath('success', false);
+    }
+
+    public function test_backups_are_admin_only(): void
+    {
+        [, , $token] = $this->createTenant(['dashboard_viewer']);
+        $this->postJson('/api/v1/backups/export', [], $this->authHeaders($token))->assertStatus(403);
+    }
+
+    public function test_import_chat_from_messages_and_txt(): void
+    {
+        $contact = $this->makeContact('919812345678');
+        $payload = [
+            'country_code' => '+91', 'contact_no' => '9812345678', 'contact_name' => 'Ravi', 'self_participant' => 'My Shop',
+            'date_from' => '2026-06-01', 'date_to' => '2026-06-10',
+            'messages' => [
+                ['timestamp' => '2026-06-05T10:00:00+05:30', 'date' => '2026-06-05', 'sender' => 'Ravi', 'text' => 'Hi'],
+                ['timestamp' => '2026-06-05T10:01:00+05:30', 'date' => '2026-06-05', 'sender' => 'My Shop', 'text' => 'Hello!'],
+                ['timestamp' => '2026-06-05T10:01:00+05:30', 'date' => '2026-06-05', 'sender' => 'My Shop', 'text' => 'Hello!'],
+                ['timestamp' => '2026-03-01T10:00:00+05:30', 'date' => '2026-03-01', 'sender' => 'Ravi', 'text' => 'old'],
+            ],
+        ];
+        $res = $this->postJson('/api/v1/backups/import-chat', $payload, $this->authHeaders())->assertOk();
+        $this->assertSame(2, $res->json('data.imported.messages'));
+        $this->assertSame(1, $res->json('data.skipped.duplicates'));
+        $convId = $res->json('data.conversation_id');
+        $this->assertSame($contact->id, $res->json('data.contact_id'));
+        $this->assertSame(1, Message::withoutGlobalScopes()->where('conversation_id', $convId)->where('direction', 'outbound')->count());
+
+        // Re-import is idempotent.
+        $this->postJson('/api/v1/backups/import-chat', $payload, $this->authHeaders())->assertOk()->assertJsonPath('data.imported.messages', 0);
+
+        // Raw WhatsApp .txt export (Android, day-first).
+        $txt = "07/06/2026, 9:15 pm - Ravi: Is the order shipped?\n07/06/2026, 9:16 pm - My Shop: Yes, today.\nTracking follows\n"
+            ."07/06/2026, 9:17 pm - Messages and calls are end-to-end encrypted.\n";
+        $file = UploadedFile::fake()->createWithContent('WhatsApp Chat with Ravi.txt', $txt);
+        $res = $this->post('/api/v1/backups/import-chat', [
+            'country_code' => '91', 'contact_no' => '9812345678', 'self_participant' => 'My Shop',
+            'date_from' => '2026-06-01', 'date_to' => '2026-06-10', 'file' => $file,
+        ], $this->authHeaders())->assertOk();
+        $this->assertSame(2, $res->json('data.imported.messages'));
+        $this->assertTrue(Message::withoutGlobalScopes()->where('text', "Yes, today.\nTracking follows")->exists());
+
+        // Unknown contact / out-of-window range are client errors.
+        $this->postJson('/api/v1/backups/import-chat', array_merge($payload, ['contact_no' => '9000000000']), $this->authHeaders())->assertStatus(400);
+        $this->postJson('/api/v1/backups/import-chat', array_merge($payload, ['date_from' => '2025-01-01']), $this->authHeaders())->assertStatus(400);
+    }
+}

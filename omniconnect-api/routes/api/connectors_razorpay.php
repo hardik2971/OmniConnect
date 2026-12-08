@@ -1,0 +1,16 @@
+<?php
+
+use App\Http\Controllers\Api\V1\Commerce\RazorpayConnectorController;
+use Illuminate\Support\Facades\Route;
+
+// Called by the merchant's own Razorpay account (no app auth; X-Razorpay-Signature verified against
+// the webhook secret they saved when connecting).
+Route::post('connectors/razorpay/webhook', [RazorpayConnectorController::class, 'webhook']);
+
+Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('connectors/razorpay')->group(function () {
+    Route::get('status', [RazorpayConnectorController::class, 'status']);
+    Route::get('setup', [RazorpayConnectorController::class, 'setup']);
+    Route::post('connect', [RazorpayConnectorController::class, 'connect']);
+    Route::post('recheck', [RazorpayConnectorController::class, 'recheck']);
+    Route::post('disconnect', [RazorpayConnectorController::class, 'disconnect']);
+});

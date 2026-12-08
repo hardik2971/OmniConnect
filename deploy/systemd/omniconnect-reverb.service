@@ -1,0 +1,16 @@
+[Unit]
+Description=OmniConnect Reverb websocket server
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+Restart=always
+RestartSec=5
+WorkingDirectory=/var/www/omniconnect-api/current
+ExecStart=/usr/bin/php8.3 artisan reverb:start --host=127.0.0.1 --port=8090
+StandardOutput=append:/var/www/omniconnect-api/shared/storage/logs/reverb.log
+StandardError=append:/var/www/omniconnect-api/shared/storage/logs/reverb.log
+
+[Install]
+WantedBy=multi-user.target

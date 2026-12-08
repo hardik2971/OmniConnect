@@ -1,0 +1,413 @@
+<?php
+
+namespace App\Services\Bot;
+
+use App\Models\BotEdge;
+use App\Models\BotFlow;
+use App\Models\BotMedia;
+use App\Models\BotNode;
+use App\Models\Conversation;
+use App\Models\ConversationBotSession;
+use App\Support\Tenant;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+/** Bot flow CRUD, whole-graph save/import/duplicate and media (current tenant). */
+class BotService
+{
+    private const EXT_TO_MEDIA_TYPE = [
+        'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'gif' => 'image', 'webp' => 'image',
+        'mp4' => 'video', '3gp' => 'video', 'mov' => 'video',
+        'mp3' => 'audio', 'wav' => 'audio', 'ogg' => 'audio', 'aac' => 'audio', 'amr' => 'audio',
+        'pdf' => 'document', 'doc' => 'document', 'docx' => 'document', 'xls' => 'document', 'xlsx' => 'document',
+        'ppt' => 'document', 'pptx' => 'document', 'txt' => 'document', 'csv' => 'document',
+    ];
+
+    public function __construct(private BotEngine $engine) {}
+
+    /** Case-insensitive name clash within the business (excluding $excludeId on rename). */
+    public function nameExists(string $name, ?string $excludeId = null): bool
+    {
+        return BotFlow::query()
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($name))])
+            ->when($excludeId, fn ($q) => $q->where('id', '!=', $excludeId))
+            ->exists();
+    }
+
+    /** "Copy of X", then "Copy of X 1", "Copy of X 2"… (copies of copies stay in one series). */
+    public function copyName(string $source): string
+    {
+        $root = trim($source);
+        if (str_starts_with($root, 'Copy of ')) {
+            $root = trim(preg_replace('/ \d+$/', '', substr($root, 8))) ?: $root;
+        }
+        for ($i = 0; $i < 100000; $i++) {
+            $suffix = $i === 0 ? '' : ' '.$i;
+            $candidate = 'Copy of '.mb_substr($root, 0, max(0, 255 - 8 - strlen($suffix))).$suffix;
+            if (! $this->nameExists($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return mb_substr('Copy of '.$root.' '.time(), 0, 255);
+    }
+
+    /** A free "<name> (2)"-style variant to suggest when an imported name is taken. */
+    public function suggestName(string $name): string
+    {
+        $base = preg_replace('/\s*\(\d+\)$/', '', trim($name));
+        for ($n = 2; $n < 1000; $n++) {
+            if (! $this->nameExists("{$base} ({$n})")) {
+                return "{$base} ({$n})";
+            }
+        }
+
+        return "{$base} (".time().')';
+    }
+
+    public function paginate(array $filters, int $perPage = 25): LengthAwarePaginator
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+        $sort = in_array($filters['sort'] ?? null, ['created_at', 'updated_at', 'name'], true) ? $filters['sort'] : 'created_at';
+        $order = strtolower((string) ($filters['order'] ?? '')) === 'asc' ? 'asc' : 'desc';
+
+        $paginator = BotFlow::query()
+            ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
+            ->orderBy($sort, $order)
+            ->paginate($perPage);
+
+        $ids = collect($paginator->items())->pluck('id');
+        if ($ids->isNotEmpty()) {
+            // Run funnel per flow: Triggered, Steps finished (advanced past the start node), Finished.
+            $stats = ConversationBotSession::query()->whereIn('flow_id', $ids)
+                ->selectRaw('flow_id, COUNT(*) as triggered')
+                ->selectRaw('SUM(CASE WHEN step_count > 0 THEN 1 ELSE 0 END) as steps_finished')
+                ->selectRaw("SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as finished")
+                ->groupBy('flow_id')->get()->keyBy('flow_id');
+            $graphs = BotFlow::query()->whereIn('id', $ids)->with($this->graphRelations())->get()->keyBy('id');
+
+            $paginator->setCollection(collect($paginator->items())->map(function (BotFlow $flow) use ($stats, $graphs) {
+                $data = $this->transform($graphs[$flow->id] ?? $flow);
+                $s = $stats[$flow->id] ?? null;
+                $data['triggered'] = (int) ($s->triggered ?? 0);
+                $data['steps_finished'] = (int) ($s->steps_finished ?? 0);
+                $data['finished'] = (int) ($s->finished ?? 0);
+
+                return $data;
+            }));
+        }
+
+        return $paginator;
+    }
+
+    public function find(string $flowId): ?array
+    {
+        $flow = BotFlow::query()->with($this->graphRelations())->find($flowId);
+
+        return $flow ? $this->transform($flow) : null;
+    }
+
+    public function create(array $data, ?string $userId): BotFlow
+    {
+        return BotFlow::create([
+            'name' => trim($data['name']),
+            'description' => $data['description'] ?? null,
+            'trigger_keywords' => $this->cleanKeywords($data['trigger_keywords'] ?? null),
+            'trigger_match' => $data['trigger_match'] ?? 'exact',
+            'is_active' => $data['is_active'] ?? true,
+            'created_by' => $userId,
+        ]);
+    }
+
+    public function update(BotFlow $flow, array $data): BotFlow
+    {
+        if (array_key_exists('trigger_keywords', $data)) {
+            $data['trigger_keywords'] = $this->cleanKeywords($data['trigger_keywords']);
+        }
+        if (isset($data['name'])) {
+            $data['name'] = trim($data['name']);
+        }
+        $flow->fill(array_intersect_key($data, array_flip(['name', 'description', 'trigger_keywords', 'trigger_match', 'is_active'])))->save();
+
+        return $flow;
+    }
+
+    /** Deletes the flow; sessions, nodes, edges and media rows cascade. Media files are removed too. */
+    public function delete(BotFlow $flow): void
+    {
+        $files = BotMedia::where('flow_id', $flow->id)->pluck('sys_filename');
+        // Live sessions on this flow hand the conversation back to the inbox.
+        $conversationIds = ConversationBotSession::where('flow_id', $flow->id)
+            ->whereIn('status', [ConversationBotSession::ACTIVE, ConversationBotSession::WAITING])->pluck('conversation_id');
+
+        DB::transaction(function () use ($flow, $conversationIds) {
+            if ($conversationIds->isNotEmpty()) {
+                Conversation::whereIn('id', $conversationIds)->update(['is_bot_active' => false]);
+            }
+            ConversationBotSession::where('flow_id', $flow->id)->delete();
+            BotEdge::where('flow_id', $flow->id)->delete();
+            BotNode::where('flow_id', $flow->id)->delete();
+            BotMedia::where('flow_id', $flow->id)->delete();
+            $flow->delete();
+        });
+
+        foreach ($files as $file) {
+            Storage::disk('public')->delete(BotMedia::pathFor($file));
+        }
+    }
+
+    /**
+     * Replace the whole graph in one transaction. Nodes carry a `client_id`; edges reference
+     * nodes by client_id (or an existing node id). Base64 pending media are stored as BotMedia.
+     */
+    public function saveGraph(BotFlow $flow, array $nodes, array $edges): array
+    {
+        $written = [];
+        try {
+            DB::transaction(function () use ($flow, $nodes, $edges, &$written) {
+                BotEdge::where('flow_id', $flow->id)->delete();
+                BotNode::where('flow_id', $flow->id)->delete();
+
+                $idMap = [];
+                foreach ($nodes as $nodeData) {
+                    $clientId = (string) $nodeData['client_id'];
+                    $botMediaId = $nodeData['bot_media_id'] ?? null;
+
+                    if (! empty($nodeData['pending_media_data']) && ! empty($nodeData['pending_media_filename'])) {
+                        $stored = $this->persistBase64Media($flow, $nodeData['pending_media_data'], $nodeData['pending_media_filename'], $written);
+                        $botMediaId = $stored['bot_media_id'];
+                    }
+
+                    $mediaItems = null;
+                    if (isset($nodeData['media_items']) && is_array($nodeData['media_items'])) {
+                        $mediaItems = [];
+                        foreach ($nodeData['media_items'] as $item) {
+                            if (! empty($item['pending_media_data']) && ! empty($item['pending_media_filename'])) {
+                                $mediaItems[] = $this->persistBase64Media($flow, $item['pending_media_data'], $item['pending_media_filename'], $written);
+                            } elseif (! empty($item['bot_media_id']) && ! empty($item['sys_filename'])) {
+                                $ext = strtolower(pathinfo($item['sys_filename'], PATHINFO_EXTENSION));
+                                $mediaItems[] = [
+                                    'bot_media_id' => $item['bot_media_id'],
+                                    'sys_filename' => $item['sys_filename'],
+                                    'filename' => $item['filename'] ?? $item['sys_filename'],
+                                    'media_type' => $item['media_type'] ?? (self::EXT_TO_MEDIA_TYPE[$ext] ?? 'document'),
+                                ];
+                            }
+                        }
+                    }
+
+                    $attributes = array_intersect_key($nodeData, array_flip(BotNode::ATTRIBUTES));
+                    $node = new BotNode(array_merge($attributes, ['bot_media_id' => $botMediaId, 'media_items' => $mediaItems]));
+                    $node->flow_id = $flow->id;
+                    $node->save();
+                    $idMap[$clientId] = $node->id;
+                }
+
+                $validIds = array_flip(array_values($idMap));
+                foreach (array_values($edges) as $i => $edgeData) {
+                    $source = $idMap[$edgeData['source_node_id']] ?? $edgeData['source_node_id'];
+                    $target = $idMap[$edgeData['target_node_id']] ?? $edgeData['target_node_id'];
+                    if (! isset($validIds[$source], $validIds[$target])) {
+                        continue;
+                    }
+                    $edge = new BotEdge([
+                        'source_node_id' => $source, 'target_node_id' => $target,
+                        'condition_value' => $edgeData['condition_value'] ?? null,
+                        'label' => $edgeData['label'] ?? null,
+                        'sort_order' => $edgeData['sort_order'] ?? $i,
+                    ]);
+                    $edge->flow_id = $flow->id;
+                    $edge->save();
+                }
+                $flow->touch();
+            });
+        } catch (\Throwable $e) {
+            foreach ($written as $path) {
+                Storage::disk('public')->delete($path);
+            }
+            throw $e;
+        }
+
+        return $this->find($flow->id);
+    }
+
+    /** Create the flow and its graph together; a failed graph write leaves no orphan flow. */
+    public function import(array $data, ?string $userId): array
+    {
+        return DB::transaction(function () use ($data, $userId) {
+            $flow = $this->create($data, $userId);
+
+            return $this->saveGraph($flow, $data['nodes'] ?? [], $data['edges'] ?? []);
+        });
+    }
+
+    /** Deep copy: flow row, media (files copied), nodes (fresh ids) and edges relinked. */
+    public function duplicate(BotFlow $source, ?string $userId): array
+    {
+        $copied = [];
+        try {
+            $newId = DB::transaction(function () use ($source, $userId, &$copied) {
+                $flow = BotFlow::create([
+                    'name' => $this->copyName($source->name),
+                    'description' => $source->description,
+                    'trigger_keywords' => null, // keywords stay with the original so both don't fire
+                    'trigger_match' => $source->trigger_match,
+                    'is_active' => $source->is_active,
+                    'created_by' => $userId ?? $source->created_by,
+                ]);
+
+                $disk = Storage::disk('public');
+                $mediaMap = [];
+                $fileMap = [];
+                foreach (BotMedia::where('flow_id', $source->id)->get() as $m) {
+                    $ext = pathinfo($m->sys_filename, PATHINFO_EXTENSION);
+                    $newSys = pathinfo($m->sys_filename, PATHINFO_FILENAME).'-copy-'.Str::lower(Str::random(10)).($ext ? '.'.$ext : '');
+                    if ($disk->exists(BotMedia::pathFor($m->sys_filename))) {
+                        $disk->copy(BotMedia::pathFor($m->sys_filename), BotMedia::pathFor($newSys));
+                        $copied[] = BotMedia::pathFor($newSys);
+                    }
+                    $copy = $m->replicate(['url']);
+                    $copy->flow_id = $flow->id;
+                    $copy->sys_filename = $newSys;
+                    $copy->save();
+                    $mediaMap[$m->id] = $copy->id;
+                    $fileMap[$m->sys_filename] = $newSys;
+                }
+
+                $nodeMap = [];
+                foreach (BotNode::where('flow_id', $source->id)->get() as $node) {
+                    $copy = $node->replicate();
+                    $copy->flow_id = $flow->id;
+                    $copy->bot_media_id = $node->bot_media_id ? ($mediaMap[$node->bot_media_id] ?? null) : null;
+                    if (is_array($node->media_items)) {
+                        $copy->media_items = array_map(fn ($mi) => array_merge($mi, [
+                            'bot_media_id' => isset($mi['bot_media_id']) ? ($mediaMap[$mi['bot_media_id']] ?? $mi['bot_media_id']) : null,
+                            'sys_filename' => isset($mi['sys_filename']) ? ($fileMap[$mi['sys_filename']] ?? $mi['sys_filename']) : null,
+                        ]), $node->media_items);
+                    }
+                    $copy->save();
+                    $nodeMap[$node->id] = $copy->id;
+                }
+
+                foreach (BotEdge::where('flow_id', $source->id)->get() as $edge) {
+                    if (! isset($nodeMap[$edge->source_node_id], $nodeMap[$edge->target_node_id])) {
+                        continue;
+                    }
+                    $copy = $edge->replicate();
+                    $copy->flow_id = $flow->id;
+                    $copy->source_node_id = $nodeMap[$edge->source_node_id];
+                    $copy->target_node_id = $nodeMap[$edge->target_node_id];
+                    $copy->save();
+                }
+
+                return $flow->id;
+            });
+        } catch (\Throwable $e) {
+            foreach ($copied as $path) {
+                Storage::disk('public')->delete($path);
+            }
+            throw $e;
+        }
+
+        return $this->find($newId);
+    }
+
+    /** Store an uploaded file on the `public` disk under bot-media/ and create its row. */
+    public function uploadMedia(BotFlow $flow, UploadedFile $file, string $mediaType): array
+    {
+        $ext = strtolower($file->getClientOriginalExtension() ?: ($file->guessExtension() ?? ''));
+        $base = Str::limit(preg_replace('/[^a-zA-Z0-9._-]/', '_', pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)), 60, '');
+        $sys = ($base !== '' ? $base : 'file').'-'.Str::lower(Str::random(16)).($ext ? '.'.$ext : '');
+        $file->storeAs(BotMedia::DIR, $sys, 'public');
+
+        $media = new BotMedia([
+            'filename' => $file->getClientOriginalName(), 'extension' => $ext, 'filesize' => (int) $file->getSize(),
+            'sys_filename' => $sys, 'media_type' => $mediaType,
+        ]);
+        $media->flow_id = $flow->id;
+        $media->save();
+
+        return ['id' => $media->id, 'url' => $media->url, 'sys_filename' => $sys, 'filename' => $media->filename, 'media_type' => $mediaType];
+    }
+
+    /** Start the flow on a conversation (restarting any current session). */
+    public function triggerForConversation(BotFlow $flow, Conversation $conversation): array
+    {
+        if (! BotNode::where('flow_id', $flow->id)->exists()) {
+            throw new \DomainException('This flow has no nodes. Add a start node in the bot builder.');
+        }
+        if (! BotNode::where('flow_id', $flow->id)->where('is_start_node', true)->exists()) {
+            throw new \DomainException('This flow has no start node. Mark a node as the start node in the bot builder.');
+        }
+        $this->engine->startSession($conversation, $flow->id);
+
+        return ['ok' => true, 'conversation_id' => $conversation->id, 'flow_id' => $flow->id];
+    }
+
+    public function transform(BotFlow $flow): array
+    {
+        $data = $flow->only(['id', 'business_id', 'created_by', 'name', 'description', 'trigger_keywords', 'trigger_match', 'is_active', 'created_at', 'updated_at']);
+        if ($flow->relationLoaded('nodes')) {
+            $data['nodes'] = $flow->nodes->map(function (BotNode $node) {
+                $row = ['id' => $node->id] + $node->only(BotNode::ATTRIBUTES);
+                $row['media'] = $node->relationLoaded('media') && $node->media
+                    ? $node->media->only(['id', 'filename', 'sys_filename', 'media_type']) + ['url' => $node->media->url]
+                    : null;
+                if (is_array($node->media_items)) {
+                    $row['media_items'] = array_map(fn ($m) => $m + ['url' => BotMedia::publicUrl((string) ($m['sys_filename'] ?? ''))], $node->media_items);
+                }
+
+                return $row;
+            })->values()->all();
+        }
+        if ($flow->relationLoaded('edges')) {
+            $data['edges'] = $flow->edges->map(fn (BotEdge $e) => $e->only(['id', 'source_node_id', 'target_node_id', 'label', 'condition_value', 'sort_order']))->values()->all();
+        }
+
+        return $data;
+    }
+
+    private function graphRelations(): array
+    {
+        return [
+            'nodes' => fn ($q) => $q->orderBy('created_at'),
+            'nodes.media',
+            'edges' => fn ($q) => $q->orderBy('sort_order'),
+        ];
+    }
+
+    private function cleanKeywords(mixed $keywords): ?array
+    {
+        if (! is_array($keywords)) {
+            return null;
+        }
+        $clean = collect($keywords)->filter(fn ($k) => is_string($k) && trim($k) !== '')
+            ->map(fn ($k) => mb_substr(trim($k), 0, 100))->unique(fn ($k) => mb_strtolower($k))->values()->all();
+
+        return $clean ?: null;
+    }
+
+    /** @return array{bot_media_id: string, sys_filename: string, filename: string, media_type: string} */
+    private function persistBase64Media(BotFlow $flow, string $data, string $filename, array &$written): array
+    {
+        $bytes = base64_decode(preg_replace('/^data:[^;]+;base64,/', '', $data), true);
+        if ($bytes === false) {
+            throw new \InvalidArgumentException("Invalid media data for {$filename}.");
+        }
+        $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        $base = Str::limit(preg_replace('/[^a-zA-Z0-9._-]/', '_', pathinfo($filename, PATHINFO_FILENAME)), 60, '');
+        $sys = ($base !== '' ? $base : 'file').'-'.Str::lower(Str::random(16)).($ext ? '.'.$ext : '');
+        Storage::disk('public')->put(BotMedia::pathFor($sys), $bytes);
+        $written[] = BotMedia::pathFor($sys);
+
+        $type = self::EXT_TO_MEDIA_TYPE[$ext] ?? 'document';
+        $media = new BotMedia(['filename' => $filename, 'extension' => $ext, 'filesize' => strlen($bytes), 'sys_filename' => $sys, 'media_type' => $type]);
+        $media->flow_id = $flow->id;
+        $media->save();
+
+        return ['bot_media_id' => $media->id, 'sys_filename' => $sys, 'filename' => $filename, 'media_type' => $type];
+    }
+}
