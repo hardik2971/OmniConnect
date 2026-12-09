@@ -30,6 +30,9 @@ class SequenceEngine
     /** Re-aligning a step outside its window never re-queues sooner than this. */
     public const MIN_DEFER_SECONDS = 60;
 
+    /** How often a held step of a paused sequence checks whether the sequence was resumed. */
+    public const PAUSED_RECHECK_SECONDS = 900;
+
     public function __construct(
         private SequenceService $sequences,
         private TemplateComponentBuilder $builder,
@@ -109,6 +112,19 @@ class SequenceEngine
         }
 
         $now = now();
+        // A paused sequence holds its journeys: re-check later instead of sending.
+        $sequence = Sequence::withTrashed()->find($recipient->sequence_id);
+        if (! $sequence || $sequence->trashed()) {
+            $delivery->update(['status' => 'skipped', 'skip_reason' => 'sequence_deleted']);
+            $this->fail($recipient);
+
+            return;
+        }
+        if (! $sequence->is_active) {
+            $this->queueStep($recipient, $step, $now->copy()->addSeconds(self::PAUSED_RECHECK_SECONDS));
+
+            return;
+        }
         if (! DripSchedule::isWithinStepSchedule($now, $step, DripSchedule::DEFAULT_TIMEZONE)) {
             $aligned = DripSchedule::alignToStepSchedule($now, $step, DripSchedule::DEFAULT_TIMEZONE);
             $earliest = $now->copy()->addSeconds(self::MIN_DEFER_SECONDS);

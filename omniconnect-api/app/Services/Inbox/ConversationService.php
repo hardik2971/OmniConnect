@@ -603,7 +603,7 @@ class ConversationService
     private function notifyAssignment(Conversation $c, ?string $previousAssignee, ?string $previousTeam, ?User $actor): void
     {
         $told = [];
-        $data = ['conversation_id' => $c->id, 'link' => '/inbox?conversation='.$c->id];
+        $data = ['conversation_id' => $c->id, 'link' => '/inbox?c='.$c->id];
         if ($c->assignee_id && $c->assignee_id !== $previousAssignee) {
             $told[] = $c->assignee_id;
             if ($c->assignee_id !== $actor?->id) {

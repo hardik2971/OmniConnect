@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Field, Input } from "@/components/ui/input"
 import { AuthHeading } from "@/components/auth/auth-layout"
 import { OtpInput } from "@/components/auth/otp-input"
+import { SocialSignIn, useSocialRedirectResult } from "@/components/auth/social-sign-in"
 import { authApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { routeAfterAuth } from "@/lib/post-login"
@@ -31,6 +32,7 @@ const schema = z.object({
 export function SignInView() {
   const router = useRouter()
   const next = useSearchParams().get("next")
+  const socialPending = useSocialRedirectResult(next)
   const [mode, setMode] = useState<"password" | "code">("password")
   const [show, setShow] = useState(false)
   const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), defaultValues: { email: "", password: "" } })
@@ -144,6 +146,10 @@ export function SignInView() {
       <Button variant="outline" size="lg" className="w-full" onClick={() => setMode(mode === "password" ? "code" : "password")}>
         {mode === "password" ? "Sign in with an email code" : "Sign in with a password"}
       </Button>
+      <div className="mt-2.5">
+        <SocialSignIn mode="signin" next={next} />
+      </div>
+      {socialPending && <p className="mt-3 text-center text-sm text-muted" role="status">Finishing sign-in…</p>}
       <p className="mt-8 text-center text-sm text-muted">
         New to OmniConnect?{" "}
         <Link href="/signup" className="font-medium text-primary hover:underline">

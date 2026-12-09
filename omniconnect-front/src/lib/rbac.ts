@@ -1,6 +1,9 @@
 /** Role-based access: which modules each membership role can open. Shared by
  *  the edge proxy (route redirects), the client guard and the sidebar. Keep it
- *  free of browser/React imports so the proxy can use it. */
+ *  free of browser/React imports so the proxy can use it.
+ *  The role keys must match the API's App\Enums\Role exactly (`satisfies Record<Role, …>` enforces it). */
+
+import type { Role } from "@/types/models"
 
 export type AppModule =
   | "dashboard" | "inbox" | "campaigns" | "templates" | "contacts" | "commerce"
@@ -22,7 +25,7 @@ export const ROLE_MODULES: Record<string, AppModule[]> = {
   dashboard_viewer: ["dashboard", "analytics"],
   billing_manager: ["billing"],
   automation_manager: ["automation", "commerce"],
-}
+} satisfies Record<Role, AppModule[]>
 
 export const ROLE_LABELS: Record<string, string> = {
   owner: "Owner",
@@ -35,9 +38,10 @@ export const ROLE_LABELS: Record<string, string> = {
   dashboard_viewer: "Dashboard viewer",
   billing_manager: "Billing manager",
   automation_manager: "Automation manager",
-}
+} satisfies Record<Role, string>
 
-export const ASSIGNABLE_ROLES = Object.keys(ROLE_LABELS).filter((r) => r !== "owner")
+/** Roles an admin can give a member (the API never assigns `owner`; ownership is transferred). */
+export const ASSIGNABLE_ROLES = (Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== "owner")
 
 export function modulesFor(roles?: readonly string[] | null): Set<AppModule> {
   const set = new Set<AppModule>()

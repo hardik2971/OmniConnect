@@ -92,7 +92,7 @@ export function HelpView() {
               <p className="font-medium">Contact support</p>
               <p className="text-sm text-muted">Tell us what you were doing and what you expected to happen.</p>
               <a
-                href={SUPPORT_EMAIL ? `mailto:${SUPPORT_EMAIL}` : `${env.websiteUrl}/contact`}
+                href={SUPPORT_EMAIL ? `mailto:${SUPPORT_EMAIL}` : `${env.websiteUrl}/contact-sales`}
                 target={SUPPORT_EMAIL ? undefined : "_blank"}
                 rel="noreferrer"
                 className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"

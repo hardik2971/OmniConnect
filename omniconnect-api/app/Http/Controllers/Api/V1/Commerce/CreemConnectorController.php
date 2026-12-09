@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\V1\Commerce;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\Payments\ProcessCreemWebhookEvent;
+use App\Models\Business;
 use App\Models\CreemPaymentRequest;
 use App\Services\Payments\CreemApiService;
 use App\Services\Payments\CreemConnectionService;
 use App\Services\Payments\CreemConstants;
 use App\Services\Payments\CreemPaymentService;
 use App\Services\Payments\CreemWebhookService;
+use App\Services\Payments\PaymentsUtil;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -120,7 +122,28 @@ class CreemConnectorController extends Controller
             Log::error('[creem-return] handling failed', ['error' => $e->getMessage()]);
         }
         $frontend = rtrim((string) config('services.frontend_url'), '/');
+        // The page re-checks ?request= through publicStatus(), so a webhook that lands later still shows as paid.
+        $query = ['provider' => 'creem', 'status' => $confirmed ? 'paid' : 'pending'];
+        if (isset($paymentRequest) && $paymentRequest) {
+            $query['request'] = $paymentRequest->id;
+        }
 
-        return redirect()->away($frontend.CreemConstants::PAYMENT_COMPLETE_PATH.'?status='.($confirmed ? 'paid' : 'pending'));
+        return redirect()->away($frontend.CreemConstants::PAYMENT_COMPLETE_PATH.'?'.http_build_query($query));
+    }
+
+    /**
+     * GET /connectors/creem/requests/{id}/public-status — public (the payer has no session). Keyed by the
+     * request UUID from the return redirect; returns only what the payer already saw at checkout.
+     */
+    public function publicStatus(string $id): JsonResponse
+    {
+        $r = CreemPaymentRequest::withoutGlobalScopes()->find($id);
+        if (! $r) {
+            return ApiResponse::error('Payment not found.', 404);
+        }
+
+        return ApiResponse::success(PaymentsUtil::publicStatus('creem', (string) $r->status, (int) $r->payments_count, $r->amount_cents,
+            (int) $r->amount_received_cents, (string) $r->currency, $r->description,
+            Business::query()->whereKey($r->business_id)->value('name'), $r->paid_at), 'Payment status fetched.');
     }
 }

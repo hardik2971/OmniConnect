@@ -406,7 +406,7 @@ class InboxAnalyticsService
                 'operator_name' => $r->operator_name ?? '',
                 'status' => $r->status ?? '',
                 'tags' => $tagMap->get($r->id, ''),
-                'ticket_link' => "{$frontend}/inbox?conversation={$r->id}",
+                'ticket_link' => "{$frontend}/inbox?c={$r->id}",
                 'opened_at' => AnalyticsSupport::iso($r->opened_at),
                 'first_response_time' => AnalyticsSupport::formatDuration($diff($r->first_response_at, $baseline)),
                 'resolved_at' => AnalyticsSupport::iso($r->resolved_at),

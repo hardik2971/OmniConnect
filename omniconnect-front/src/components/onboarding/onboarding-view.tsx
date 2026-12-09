@@ -11,8 +11,10 @@ import { Card, CardBody } from "@/components/ui/card"
 import { Field, Input, Select, Textarea } from "@/components/ui/input"
 import { ConnectChannelCard } from "@/components/settings/channel-view"
 import { usersApi, wabaApi } from "@/api/settings.api"
+import { onboardingApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { ASSIGNABLE_ROLES, ROLE_LABELS } from "@/lib/rbac"
+import { clearPlanIntent, planIntentHref, planIntentLabel, usePlanIntent } from "@/lib/plan-intent"
 import { cn, humanize } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
 
@@ -178,9 +180,21 @@ export function OnboardingView() {
   const status = useQuery({ queryKey: ["channel", "status"], queryFn: wabaApi.channelStatus, retry: false })
   const [step, setStep] = useState(0)
   const next = () => setStep((s) => Math.min(s + 1, STEPS.length - 1))
-  const finish = () => {
-    updateBusiness({ onboarding_completed: true })
-    router.replace("/dashboard")
+  // Plan picked on the website (`/signup?plan=pro&cycle=yearly`), carried through sign-up.
+  const plan = usePlanIntent()
+  const [finishing, setFinishing] = useState<string | null>(null)
+  // Recorded on the API so onboarding never shows again, on any device.
+  const finish = async (to = "/dashboard") => {
+    setFinishing(to)
+    try {
+      const done = await onboardingApi.complete()
+      updateBusiness({ onboarding_completed: true, onboarding_completed_at: done.onboarding_completed_at })
+      if (to !== "/dashboard") clearPlanIntent()
+      router.replace(to)
+    } catch (e) {
+      toast.error(errorMessage(e))
+      setFinishing(null)
+    }
   }
 
   return (
@@ -230,9 +244,20 @@ export function OnboardingView() {
                   <h2 className="text-2xl font-semibold">You&apos;re ready</h2>
                   <p className="mt-1 max-w-sm text-sm text-muted">Head to your dashboard to send a first campaign, or open the inbox to reply to customers.</p>
                 </div>
-                <Button size="lg" onClick={finish}>
-                  Go to the dashboard
-                </Button>
+                {plan ? (
+                  <div className="flex flex-col items-center gap-2 sm:flex-row">
+                    <Button size="lg" loading={finishing === planIntentHref(plan)} disabled={!!finishing} onClick={() => void finish(planIntentHref(plan))}>
+                      Choose the {planIntentLabel(plan)} plan
+                    </Button>
+                    <Button size="lg" variant="outline" loading={finishing === "/dashboard"} disabled={!!finishing} onClick={() => void finish()}>
+                      Start with the free trial
+                    </Button>
+                  </div>
+                ) : (
+                  <Button size="lg" loading={!!finishing} onClick={() => void finish()}>
+                    Go to the dashboard
+                  </Button>
+                )}
               </CardBody>
             </Card>
           )}

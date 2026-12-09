@@ -132,9 +132,9 @@ class SocialAuthController extends Controller
             $id = Str::random(40);
             Cache::put('apple_ticket:'.$id, ['claims' => $claims, 'name' => $name], now()->addMinutes(5));
 
-            return redirect()->away($front.'/login?apple_ticket='.Crypt::encryptString($id));
+            return redirect()->away($front.'/signin?apple_ticket='.Crypt::encryptString($id));
         } catch (\Throwable $e) {
-            return redirect()->away($front.'/login?error='.urlencode('apple_signin_failed'));
+            return redirect()->away($front.'/signin?error='.urlencode('apple_signin_failed'));
         }
     }
 

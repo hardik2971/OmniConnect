@@ -72,6 +72,10 @@ class PushService
                 if ($pref && $event && isset($pref->{$event.'_desktop'}) && ! $pref->{$event.'_desktop'}) {
                     continue;
                 }
+                // A notification type the member muted reaches neither the bell nor their devices.
+                if ($pref && ! empty($message['type']) && in_array($message['type'], (array) $pref->muted_types, true)) {
+                    continue;
+                }
                 $silent = $pref ? ! ($pref->allow_sound && (! $event || ($pref->{$event.'_sound'} ?? true))) : false;
                 $result = $this->deliver($sub, $this->payload($businessId, $message, $silent), [
                     'silent' => $silent,

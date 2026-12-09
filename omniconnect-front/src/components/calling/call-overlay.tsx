@@ -144,7 +144,7 @@ export function CallOverlay() {
   const { active, waiting, ended, busy, muted, onHold, connectionState, remoteStream } = m
   const ringing = !!active && active.direction === "inbound" && active.status === "ringing"
   const seconds = useTimer(active?.answeredAtMs ?? null)
-  useRingtone(ringing && !busy)
+  useRingtone(ringing && !busy && m.callSound)
 
   return (
     <>

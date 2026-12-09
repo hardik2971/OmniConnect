@@ -26,6 +26,10 @@ export interface User {
   two_factor_enabled?: boolean
   last_login_at?: string | null
   created_at?: string
+  /** Member listings (/users): the business owner, their teams and pending-invite expiry. */
+  is_owner?: boolean
+  teams?: { id: string; name: string }[]
+  invitation_expires_at?: string | null
 }
 
 export interface Business {
@@ -34,7 +38,9 @@ export interface Business {
   logo_url?: string | null
   timezone?: string | null
   currency?: string | null
+  /** False until the owner finishes (or skips) /onboarding; derived from onboarding_completed_at. */
   onboarding_completed?: boolean
+  onboarding_completed_at?: string | null
   whatsapp_connected?: boolean
   roles?: Role[]
 }
@@ -51,12 +57,26 @@ export interface AuthPayload {
   /** Set when the user belongs to several businesses and must pick one. */
   requires_account_selection?: boolean
   accounts?: (Business & { roles?: Role[] })[]
+  /** Server capabilities (same object as `GET /auth/config`). */
+  features?: ServerFeatures
+  /** Social sign-in created a new account. */
+  is_new_user?: boolean
+}
+
+export interface ServerFeatures {
+  /** An LLM provider is configured; AI endpoints return 501 when false. */
+  ai_enabled: boolean
+  /** AI image generation is configured. */
+  ai_image_enabled: boolean
+  /** Sign-up asks for an e-mail verification code. */
+  signup_email_otp: boolean
 }
 
 export interface Me {
   user: User
   business: Business | null
   roles: Role[]
+  features?: ServerFeatures
 }
 
 // ─── Contacts ────────────────────────────────────────────────────────────────
@@ -177,6 +197,13 @@ export interface MessageMedia {
   caption?: string | null
 }
 
+export interface MessageReaction {
+  emoji: string
+  by?: "contact" | "business" | string
+  user_id?: string | null
+  at?: string
+}
+
 export interface Message {
   id: string
   conversation_id: string
@@ -187,7 +214,8 @@ export interface Message {
   template?: { name: string; language?: string; body?: string; variables?: Record<string, string> } | null
   interactive?: { buttons?: string[]; variant?: string } | null
   location?: { latitude: number; longitude: number; name?: string | null; address?: string | null } | null
-  reactions?: Record<string, string> | null
+  /** `[{emoji, by: "contact"|"business", user_id?, at}]` from the API. */
+  reactions?: MessageReaction[] | Record<string, string> | null
   reply_to_id?: string | null
   reply_to?: { id: string; text: string | null; type: MessageType } | null
   sender?: { id: string; name: string; type: "agent" | "bot" | "customer" }
@@ -215,15 +243,20 @@ export interface CannedResponse {
 }
 
 // ─── Campaigns & templates ────────────────────────────────────────────────────
-export type CampaignStatus = "draft" | "scheduled" | "running" | "processing" | "completed" | "failed" | "paused" | "cancelled"
+/** `Campaign::STATUSES` on the API. */
+export type CampaignStatus = "draft" | "scheduled" | "sending" | "sent" | "failed" | "paused" | "cancelled"
+export type CampaignAudienceType = "segment" | "contact_list" | "all_contacts" | "tags"
 
 export interface Campaign {
   id: string
   name: string | null
   channel?: string
-  campaign_type?: "one_time" | "drip" | string
-  audience_type?: "segment" | "contacts" | "all" | "csv" | string
+  campaign_type?: "single_send" | "drip" | string
+  audience_type?: CampaignAudienceType | string
   segment_id?: string | null
+  tag_ids?: string[] | null
+  reach_method?: "template" | "session_message" | string | null
+  drip?: { id: string; name: string } | null
   segment?: { id: string; name: string } | null
   contact_ids?: string[]
   message_template_id?: string | null
@@ -243,39 +276,61 @@ export interface Campaign {
   replied_count?: number
   failed_count?: number
   skipped_count?: number
+  /** Clicks on tracked links in the campaign's template. */
+  website_clicks?: number
+  published_at?: string | null
   created_at: string
 }
 
+/** A row of `GET /campaigns/{id}/recipients` (`data.recipients[]`). */
 export interface CampaignRecipient {
-  id: string
   contact_id: string
-  contact_name?: string
-  phone?: string
+  name?: string | null
+  country_code?: string | null
+  contact_no?: string | null
+  wa_id?: string | null
   status: string
-  error?: string | null
+  message_id?: string | null
   sent_at?: string | null
   delivered_at?: string | null
   read_at?: string | null
+  failed_at?: string | null
+  skip_reason?: string | null
+  error_code?: string | number | null
+  error_message?: string | null
+  /** Drip campaigns: the step the row belongs to. */
+  step?: number | null
 }
 
+/** `GET /campaigns/overview/stats` → message-ledger counters. */
 export interface CampaignStats {
-  total_campaigns?: number
-  messages_sent?: number
-  delivered?: number
-  read?: number
-  replied?: number
-  failed?: number
-  delivery_rate?: number
-  read_rate?: number
-  [key: string]: number | undefined
+  counters: {
+    sent: number
+    delivered: number
+    read: number
+    replied: number
+    sending: number
+    failed: number
+    processing: number
+    queued: number
+  }
 }
 
+/** `GET /campaigns/overview/limits`. */
 export interface CampaignLimits {
-  tier?: string
-  daily_limit?: number
-  used_today?: number
-  remaining?: number
-  quality_rating?: string
+  daily_limit?: { limit: number | null; used: number; tier?: string | null }
+  consecutive_days?: { count: number; window: number; days: { date: string; active: boolean }[] }
+  messaging_quality?: { rating?: string | null }
+  monthly_plan?: { limit: number | null; used: number }
+}
+
+/** `POST /campaigns/audience/counts`. */
+export interface CampaignAudienceCounts {
+  audience_total: number
+  eligible_count: number
+  opted_out_count: number
+  blocked_count: number
+  invalid_number_count: number
 }
 
 export type TemplateCategory = "MARKETING" | "UTILITY" | "AUTHENTICATION"
@@ -317,66 +372,137 @@ export interface CatalogTemplate {
 }
 
 // ─── Automation ───────────────────────────────────────────────────────────────
+/** A rule condition inside filter_conditions.groups[].conditions (RuleFilter). Built-ins are `locked`. */
+export interface RuleCondition {
+  id: string
+  type: "incoming-message" | "no-keyword-match" | "message-type" | "contact-initiates-chat" | "timestamp" | "contact" | "contact-attribute" | string
+  value?: Record<string, unknown>
+  locked?: boolean
+}
+
+export interface RuleFilterConditions {
+  groups?: { id: string; conditions: RuleCondition[] }[]
+  totalConditions?: number
+  description?: string
+  priority?: number
+  /** Legacy flat format (public API): match = keyword | first_message | no_agent_reply | outside_hours | any. */
+  match?: string
+  keyword?: string
+  [k: string]: unknown
+}
+
+/** GET /rules: one trigger, optional filter, one action (AutomationRule). */
 export interface Rule {
   id: string
   name: string
-  trigger: string | { type: string; [k: string]: unknown }
-  conditions?: unknown[]
-  actions?: unknown[]
+  trigger_type: "new-message" | "attribute-added" | "attribute-changed" | "customer-is-unresponsive" | "payment-received" | string
+  attribute_key_id?: string | null
+  filter_conditions?: RuleFilterConditions | null
+  action_type: string
+  action_config?: Record<string, unknown> | null
   is_active: boolean
-  run_count?: number
-  last_run_at?: string | null
+  built_in?: boolean
+  execution_count?: number
+  last_executed_at?: string | null
   created_at: string
+  updated_at?: string
 }
 
+/** One drip step (DripMessage): always an approved template. */
 export interface DripStep {
   id?: string
+  sort_order: number
+  is_enabled?: boolean
+  message_template_id: string
+  template_language?: string | null
+  template_variables?: Record<string, string> | null
   delay_value: number
   delay_unit: "minutes" | "hours" | "days"
-  message_template_id?: string | null
-  template_name?: string | null
-  message?: string | null
+  send_between_start?: string | null
+  send_between_end?: string | null
+  days_of_week?: number[] | null
+  message_template?: { id: string; name: string; language?: string; status?: string } | null
 }
 
 export interface Drip {
   id: string
   name: string
-  description?: string | null
-  status?: string
-  is_active?: boolean
-  steps?: DripStep[]
-  enrolled_count?: number
+  stop_on_reply: boolean
+  is_active: boolean
+  messages?: DripStep[]
   created_at: string
+  updated_at?: string
 }
 
+/** One sequence step: text (text material), template, or media (media material). */
+export interface SequenceStep {
+  id?: string
+  sort_order: number
+  is_enabled?: boolean
+  step_type: "text" | "template" | "image" | "video" | "sticker"
+  text_material_id?: string | null
+  message_template_id?: string | null
+  media_material_id?: string | null
+  template_language?: string | null
+  template_variables?: Record<string, string> | null
+  delay_value: number
+  delay_unit: "minutes" | "hours" | "days"
+  send_between_start?: string | null
+  send_between_end?: string | null
+  days_of_week?: number[] | null
+  text_material?: { id: string; title?: string | null } | null
+  media_material?: { id: string; title?: string | null; type?: string; url?: string } | null
+  message_template?: { id: string; name: string; language?: string; status?: string } | null
+}
+
+export interface Sequence {
+  id: string
+  name: string
+  stop_on_reply: boolean
+  is_active: boolean
+  steps?: SequenceStep[]
+  enrolled_count?: number
+  active_count?: number
+  created_at: string
+  updated_at?: string
+}
+
+/** GET /bot/flows(/:id). The list adds the run funnel (triggered / steps_finished / finished). */
 export interface BotFlow {
   id: string
   name: string
   description?: string | null
+  trigger_keywords?: string[] | null
+  trigger_match?: "exact" | "contains" | null
   is_active?: boolean
-  status?: string
-  trigger_type?: string
-  keywords?: string[]
   nodes?: BotNode[]
   edges?: BotEdge[]
-  runs_count?: number
+  triggered?: number
+  steps_finished?: number
+  finished?: number
   updated_at?: string
   created_at: string
 }
 
+/** A bot_nodes row: node_type + position + the type's columns (content_text, buttons, conditions, …). */
 export interface BotNode {
   id: string
-  type: string
-  position: { x: number; y: number }
-  data: Record<string, unknown>
+  node_type: string
+  label?: string | null
+  position_x?: number | null
+  position_y?: number | null
+  is_start_node?: boolean
+  media?: { id: string; filename: string; sys_filename: string; media_type: string; url: string } | null
+  [column: string]: unknown
 }
 
 export interface BotEdge {
-  id: string
-  source: string
-  target: string
-  sourceHandle?: string | null
-  targetHandle?: string | null
+  id?: string
+  source_node_id: string
+  target_node_id: string
+  condition_value?: string | null
+  label?: string | null
+  sort_order?: number | null
 }
 
 export interface WhatsAppFlow {
@@ -391,85 +517,136 @@ export interface WhatsAppFlow {
 }
 
 // ─── Commerce ────────────────────────────────────────────────────────────────
+/** `GET /products` row. Money fields arrive as decimal strings ("999.00"). */
 export interface Product {
   id: string
   name: string
   description?: string | null
-  price: number
-  sale_price?: number | null
-  currency?: string
+  price: number | string | null
+  sale_price?: number | string | null
+  currency?: string | null
   image_url?: string | null
   sku?: string | null
   stock?: number | null
+  availability?: "in_stock" | "out_of_stock" | string
   is_active?: boolean
   retailer_id?: string | null
+  meta_synced_at?: string | null
+  meta_sync_error?: string | null
   created_at: string
+  updated_at?: string
 }
 
 export interface OrderItem {
-  name: string
+  id?: string
+  retailer_id?: string
+  name: string | null
   quantity: number
-  price: number
+  price: number | string
+  currency?: string | null
 }
+/** `GET /orders` row: a WhatsApp catalog order or one added by hand. */
 export interface Order {
   id: string
-  order_number?: string
-  contact?: { id: string; name: string; phone?: string } | null
+  contact_id?: string | null
+  contact_name?: string | null
+  contact_phone?: string | null
+  conversation_id?: string | null
   items?: OrderItem[]
-  total: number
-  currency?: string
+  total_amount: number | string | null
+  shipping_amount?: number | string | null
+  currency?: string | null
+  note?: string | null
+  shipping_address?: string | null
+  /** pending | processing | completed | cancelled */
   status: string
+  /** unpaid | paid | refunded */
   payment_status?: string
   payment_method?: string | null
-  source?: string
+  payment_provider?: string | null
+  payment_link_url?: string | null
+  /** whatsapp | manual (null on older WhatsApp orders) */
+  source?: string | null
+  ordered_at?: string | null
   created_at: string
 }
 
+/** A Razorpay or Creem payment request (link / QR). `amount` is in major units. */
 export interface PaymentRequest {
   id: string
-  amount: number
+  kind: "payment_link" | "qr_code"
+  amount: number | null
+  amount_received?: number
   currency?: string
+  name?: string | null
   description?: string | null
+  /** active | paid | expired | cancelled */
   status: string
+  usage?: string
+  source?: string
   short_url?: string | null
-  contact?: { id: string; name: string } | null
-  reference_id?: string | null
+  checkout_url?: string | null
+  image_url?: string | null
+  contact_id?: string | null
+  conversation_id?: string | null
+  contact?: { id: string; name: string; phone?: string | null; wa_id?: string | null } | null
   expires_at?: string | null
+  paid_at?: string | null
+  last_error?: string | null
   created_at: string
 }
 
+/** A captured payment. Razorpay rows carry *_paise, Creem rows *_cents (minor units). */
 export interface PaymentTransaction {
   id: string
-  amount: number
+  razorpay_payment_id?: string
+  creem_transaction_id?: string
+  amount_paise?: number
+  amount_cents?: number
+  refunded_amount_paise?: number
+  refunded_amount_cents?: number
   currency?: string
+  /** captured | partially_refunded | refunded | disputed */
   status: string
   method?: string | null
-  payment_id?: string | null
+  vpa?: string | null
+  payer_email?: string | null
+  payer_name?: string | null
   contact?: { id: string; name: string } | null
+  payment_request?: { id: string; kind: string; description?: string | null } | null
+  creem_payment_request?: { id: string; kind: string; description?: string | null } | null
   created_at: string
 }
 
 // ─── Connectors ──────────────────────────────────────────────────────────────
+/** GET /connectors/api/tokens row; `token` (raw value) is only present in the create response. */
 export interface ApiToken {
   id: string
   name: string
-  prefix?: string
+  /** Display hint, e.g. `wa_live_AbCd1234`. */
+  token_prefix: string
   scopes: string[]
+  status: "active" | "expired" | "revoked"
   last_used_at?: string | null
   expires_at?: string | null
+  revoked_at?: string | null
+  usage_count?: number
   created_at: string
   token?: string
 }
 
+/** GET /connectors/webhooks row. */
 export interface WebhookEndpoint {
   id: string
-  name?: string
+  name?: string | null
   url: string
-  events: string[]
-  is_active: boolean
+  status: "enabled" | "disabled"
+  event_types: string[]
+  /** HMAC-SHA256 signing secret (whsec_…). */
   secret?: string | null
-  phone_number_ids?: string[]
+  signature_header?: string
   created_at: string
+  updated_at?: string
 }
 
 export interface IntegrationStatus {
@@ -488,6 +665,8 @@ export interface Team {
   description?: string | null
   members?: { id: string; name: string; email?: string }[]
   members_count?: number
+  is_default?: boolean
+  color?: string | null
   created_at?: string
 }
 
@@ -531,29 +710,6 @@ export interface WhatsAppBusinessAccount {
   vertical?: string | null
   profile_picture_url?: string | null
   status?: string | null
-}
-
-export interface Plan {
-  id: string
-  name: string
-  description?: string | null
-  price_monthly?: number
-  price_yearly?: number
-  currency?: string
-  features?: string[]
-  limits?: Record<string, number | null>
-  is_popular?: boolean
-}
-
-export interface Subscription {
-  id: string
-  plan?: Plan | null
-  plan_id?: string
-  status: string
-  billing_cycle?: "monthly" | "yearly" | string
-  current_period_end?: string | null
-  trial_ends_at?: string | null
-  cancel_at_period_end?: boolean
 }
 
 /** initiated | ringing | answered (live) · ended | missed | rejected | failed (terminal) */
@@ -618,8 +774,11 @@ export interface KnowledgeBase {
   name: string
   description?: string | null
   entries_count?: number
+  /** Entries the AI agent reads. */
+  active_entries_count?: number
   categories?: { id: string; name: string }[]
   created_at: string
+  updated_at?: string | null
 }
 
 export interface KnowledgeEntry {
@@ -629,5 +788,7 @@ export interface KnowledgeEntry {
   answer?: string | null
   content?: string | null
   category_id?: string | null
+  /** Inactive entries are kept but the AI agent ignores them. */
+  is_active?: boolean
   created_at: string
 }

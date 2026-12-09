@@ -21,6 +21,16 @@ class ReportScheduleMath
     /** A due run later than this (scheduler was down) is skipped and re-armed instead of sent late. */
     public const LATE_GRACE_HOURS = 6;
 
+    /** [hour, minute] from "HH:MM" (falls back to SEND_HOUR:00). @return array{0:int,1:int} */
+    public static function sendAt(?string $sendTime): array
+    {
+        if ($sendTime && preg_match('/^([01]\d|2[0-3]):([0-5]\d)/', $sendTime, $m)) {
+            return [(int) $m[1], (int) $m[2]];
+        }
+
+        return [self::SEND_HOUR, 0];
+    }
+
     public static function weekdayIndex(?string $day): ?int
     {
         $i = array_search(strtolower((string) $day), self::DAYS, true);
@@ -34,15 +44,16 @@ class ReportScheduleMath
         return $dt->isoWeekYear().'-W'.$dt->isoWeek();
     }
 
-    /** Next FUTURE occurrence of $reportDay at 09:00 in $zone (returned in that zone), or null when invalid. */
-    public static function nextWeeklyDue(string $reportDay, string $zone, ?CarbonInterface $nowUtc = null): ?CarbonImmutable
+    /** Next FUTURE occurrence of $reportDay at $sendTime (default 09:00) in $zone (returned in that zone), or null when invalid. */
+    public static function nextWeeklyDue(string $reportDay, string $zone, ?CarbonInterface $nowUtc = null, ?string $sendTime = null): ?CarbonImmutable
     {
         $idx = self::weekdayIndex($reportDay);
         if (! $idx) {
             return null;
         }
         $now = CarbonImmutable::instance($nowUtc ?? now())->setTimezone(AnalyticsSupport::resolveZone($zone));
-        $candidate = $now->startOfWeek(CarbonInterface::MONDAY)->addDays($idx - 1)->setTime(self::SEND_HOUR, 0);
+        [$h, $min] = self::sendAt($sendTime);
+        $candidate = $now->startOfWeek(CarbonInterface::MONDAY)->addDays($idx - 1)->setTime($h, $min);
         if ($candidate->lessThanOrEqualTo($now)) {
             $candidate = $candidate->addWeek();
         }
@@ -60,23 +71,24 @@ class ReportScheduleMath
     }
 
     /**
-     * Next FUTURE fire time of an account report at 09:00 in $zone:
+     * Next FUTURE fire time of an account report at $sendTime (default 09:00) in $zone:
      * day → today/tomorrow, week → next $reportDay, month → the 1st of this/next month.
      */
-    public static function accountNextDue(string $repeat, ?string $reportDay, string $zone, ?CarbonInterface $nowUtc = null): CarbonImmutable
+    public static function accountNextDue(string $repeat, ?string $reportDay, string $zone, ?CarbonInterface $nowUtc = null, ?string $sendTime = null): CarbonImmutable
     {
+        [$h, $min] = self::sendAt($sendTime);
         $zone = AnalyticsSupport::resolveZone($zone);
         $now = CarbonImmutable::instance($nowUtc ?? now())->setTimezone($zone);
 
         if ($repeat === 'week') {
-            return self::nextWeeklyDue($reportDay ?: 'monday', $zone, $now) ?? $now->addDay();
+            return self::nextWeeklyDue($reportDay ?: 'monday', $zone, $now, $sendTime) ?? $now->addDay();
         }
         if ($repeat === 'day') {
-            $c = $now->setTime(self::SEND_HOUR, 0);
+            $c = $now->setTime($h, $min);
 
             return $c->lessThanOrEqualTo($now) ? $c->addDay() : $c;
         }
-        $c = $now->startOfMonth()->setTime(self::SEND_HOUR, 0);
+        $c = $now->startOfMonth()->setTime($h, $min);
 
         return $c->lessThanOrEqualTo($now) ? $c->addMonthNoOverflow() : $c;
     }

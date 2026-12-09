@@ -8,6 +8,7 @@ export function ContactsNav() {
         { label: "Segments", href: "/contacts/segments" },
         { label: "Attributes", href: "/contacts/attributes" },
         { label: "Import", href: "/contacts/import" },
+        { label: "Blocked", href: "/contacts/blocked" },
       ]}
     />
   )

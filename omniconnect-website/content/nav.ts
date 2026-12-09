@@ -6,8 +6,8 @@ import {
   Workflow,
   Code2,
   PhoneCall,
-  MousePointerClick,
-  Camera,
+  Zap,
+  CreditCard,
   LayoutGrid,
   Library,
   LineChart,
@@ -44,7 +44,7 @@ export const navItems: NavItem[] = [
         links: [
           { label: "Team Inbox", href: "/features/team-inbox", description: "Every chat, assigned and answered on time", icon: Inbox },
           { label: "WhatsApp Business Calling", href: "/features/whatsapp-business-calling", description: "Voice calls inside the same thread", icon: PhoneCall },
-          { label: "Instagram Automation", href: "/features/instagram-automation", description: "Turn comments and DMs into leads", icon: Camera },
+          { label: "Commerce & Payments", href: "/features/commerce-payments", description: "Catalogue and in-chat payments", icon: CreditCard },
         ],
       },
       {
@@ -53,7 +53,7 @@ export const navItems: NavItem[] = [
           { label: "Campaigns", href: "/features/campaigns", description: "Personalised broadcasts that get read", icon: Send },
           { label: "No-code Chatbots", href: "/features/no-code-chatbots", description: "Drag-and-drop flows with AI replies", icon: Workflow },
           { label: "WhatsApp Chatbot", href: "/features/whatsapp-chatbot", description: "An AI agent trained on your business", icon: Bot },
-          { label: "Click-to-WhatsApp Ads", href: "/features/click-to-whatsapp-ads", description: "Ad clicks that open a conversation", icon: MousePointerClick },
+          { label: "Automation & Workflows", href: "/features/automation", description: "Auto-replies, sequences and drips", icon: Zap },
         ],
       },
       {
@@ -61,7 +61,7 @@ export const navItems: NavItem[] = [
         links: [
           { label: "WhatsApp Business API", href: "/features/whatsapp-business-api", description: "Official API access, green-tick support", icon: Code2 },
           { label: "Integrations overview", href: "/integrations/overview", description: "How OmniConnect fits your stack", icon: LayoutGrid },
-          { label: "Integration library", href: "/integrations/library", description: "Shopify, HubSpot, Sheets, Razorpay and more", icon: Library },
+          { label: "Integration library", href: "/integrations/library", description: "Shopify, HubSpot, Sheets, Razorpay and AI models", icon: Library },
         ],
       },
     ],
@@ -111,7 +111,7 @@ export const navItems: NavItem[] = [
         heading: "Learn",
         links: [
           { label: "Blog", href: "/resources/blog", description: "Playbooks for WhatsApp growth", icon: BookOpen },
-          { label: "Customer stories", href: "/resources/customers", description: "How teams use OmniConnect", icon: Users },
+          { label: "Use cases", href: "/resources/customers", description: "How teams use OmniConnect", icon: Users },
           { label: "Chatbot library", href: "/resources/chatbot-library", description: "Templates you can launch today", icon: Library },
           { label: "Ebooks", href: "/resources/ebooks", description: "Free in-depth guides", icon: BookText },
           { label: "ROI calculator", href: "/roi-calculator", description: "Model your WhatsApp payback", icon: Calculator },

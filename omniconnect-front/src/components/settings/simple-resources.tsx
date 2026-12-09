@@ -1,16 +1,9 @@
 "use client"
 
-import { Ban } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { CrudSection } from "@/components/shared/crud-page"
-import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
-import { confirm } from "@/components/shared/confirm"
 import { cannedResponsesApi } from "@/api/inbox.api"
-import { blockedContactsApi, contactSourcesApi, tagsApi } from "@/api/contacts.api"
-import { useList } from "@/hooks/use-list"
-import { useMutate } from "@/hooks/use-mutate"
+import { contactSourcesApi, tagsApi } from "@/api/contacts.api"
 import { formatDate, formatNumber, hueFor } from "@/lib/utils"
 import type { CannedResponse, Tag } from "@/types/models"
 
@@ -87,51 +80,6 @@ export function ContactSourcesView() {
         columns={[
           { key: "name", header: "Source", sortable: true, cell: (s) => <span className="font-medium">{s.name}</span> },
           { key: "created_at", header: "Created", cell: (s) => <span className="text-muted">{formatDate(s.created_at)}</span> },
-        ]}
-      />
-    </>
-  )
-}
-
-export function BlockedContactsView() {
-  const list = useList(["blocked-contacts"], blockedContactsApi.list)
-  const unblock = useMutate((waId: string) => blockedContactsApi.unblock(waId), { success: "Contact unblocked", invalidate: [["blocked-contacts"]] })
-  return (
-    <>
-      <PageHeader title="Blocked contacts" description="Blocked numbers can't message you, and are skipped by campaigns." />
-      <DataTable
-        rows={list.items}
-        rowKey={(r) => r.wa_id}
-        loading={list.isLoading}
-        fetching={list.isFetching}
-        error={list.error}
-        onRetry={() => list.refetch()}
-        pagination={list.pagination}
-        onPageChange={list.setPage}
-        search={list.search}
-        onSearch={list.setSearch}
-        searchPlaceholder="Search blocked numbers"
-        empty={{ title: "No one is blocked", description: "Block a number from its conversation in the inbox.", icon: <Ban /> }}
-        columns={[
-          { key: "name", header: "Contact", cell: (r) => <span className="font-medium">{r.name || "Unknown"}</span> },
-          { key: "wa_id", header: "WhatsApp number", cell: (r) => <Badge>+{r.wa_id}</Badge> },
-          { key: "blocked_at", header: "Blocked", hideOnMobile: true, cell: (r) => <span className="text-muted">{formatDate(r.blocked_at, true)}</span> },
-          {
-            key: "act",
-            header: <span className="sr-only">Actions</span>,
-            className: "text-right",
-            cell: (r) => (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={async () => {
-                  if (await confirm({ title: `Unblock +${r.wa_id}?`, description: "They'll be able to message you again.", confirmLabel: "Unblock" })) unblock.mutate(r.wa_id)
-                }}
-              >
-                Unblock
-              </Button>
-            ),
-          },
         ]}
       />
     </>

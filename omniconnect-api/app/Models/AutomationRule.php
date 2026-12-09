@@ -39,6 +39,7 @@ class AutomationRule extends TenantModel
     public const ACTION_SEND_CATALOG = 'send-catalog';
     public const ACTION_SEND_PAYMENT_REQUEST = 'send-payment-request';
     public const ACTION_SEND_CREEM_PAYMENT_REQUEST = 'send-creem-payment-request';
+    public const ACTION_APPEND_GOOGLE_SHEET = 'append-google-sheet';
 
     public const ACTION_TYPES = [
         self::ACTION_SEND_TEMPLATE_MESSAGE,
@@ -52,6 +53,7 @@ class AutomationRule extends TenantModel
         self::ACTION_SEND_CATALOG,
         self::ACTION_SEND_PAYMENT_REQUEST,
         self::ACTION_SEND_CREEM_PAYMENT_REQUEST,
+        self::ACTION_APPEND_GOOGLE_SHEET,
     ];
 
     protected $attributes = [

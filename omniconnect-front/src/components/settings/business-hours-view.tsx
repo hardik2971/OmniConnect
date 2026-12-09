@@ -13,21 +13,15 @@ import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
 import { businessHoursApi } from "@/api/settings.api"
 import { useMutate } from "@/hooks/use-mutate"
+import { browserTimezone, canonicalTimezone, timezoneOptions } from "@/lib/timezones"
 import { cn } from "@/lib/utils"
 import type { BusinessHours, BusinessHoursDay } from "@/types/models"
 
 const DAYS: BusinessHoursDay["day"][] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
-function timezones(): string[] {
-  try {
-    return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf("timeZone")
-  } catch {
-    return ["UTC", "Asia/Kolkata", "Europe/London", "America/New_York"]
-  }
-}
-
 function normalize(data: BusinessHours | null | undefined): BusinessHours {
-  const tz = data?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
+  // The business timezone wins; the browser zone (canonicalised: Asia/Calcutta → Asia/Kolkata) only fills a gap.
+  const tz = canonicalTimezone(data?.timezone) ?? data?.timezone ?? browserTimezone()
   const days = DAYS.map((d) => {
     const found = data?.days?.find((x) => x.day === d)
     return found ?? { day: d, enabled: !["saturday", "sunday"].includes(d), start: "09:00", end: "18:00" }
@@ -42,7 +36,7 @@ function Editor({ initial }: { initial: BusinessHours }) {
     setState((s) => ({ ...s, days: s.days.map((d, j) => (j === i ? { ...d, ...patch } : d)) }))
   const copyToWeekdays = (i: number) =>
     setState((s) => ({ ...s, days: s.days.map((d, j) => (j < 5 ? { ...d, enabled: s.days[i].enabled, start: s.days[i].start, end: s.days[i].end } : d)) }))
-  const tzs = timezones()
+  const tzs = timezoneOptions(state.timezone)
 
   return (
     <div className="space-y-5">
@@ -56,8 +50,8 @@ function Editor({ initial }: { initial: BusinessHours }) {
           <Field label="Timezone" className="max-w-sm">
             <Select value={state.timezone} onChange={(e) => setState((s) => ({ ...s, timezone: e.target.value }))}>
               {tzs.map((t) => (
-                <option key={t} value={t}>
-                  {t.replace(/_/g, " ")}
+                <option key={t.value} value={t.value}>
+                  {t.label}
                 </option>
               ))}
             </Select>

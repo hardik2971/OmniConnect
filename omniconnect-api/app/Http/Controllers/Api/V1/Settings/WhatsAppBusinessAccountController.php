@@ -62,6 +62,10 @@ class WhatsAppBusinessAccountController extends Controller
             'websites.*' => 'url|max:256',
             'vertical' => ['sometimes', 'nullable', Rule::in(WabaService::VERTICALS)],
         ]);
+        // A blank industry means "leave it as is" (Meta rejects an empty vertical); other blanks clear the field.
+        if (array_key_exists('vertical', $data) && ($data['vertical'] === null || $data['vertical'] === '')) {
+            unset($data['vertical']);
+        }
         $b = $this->waba->updateProfile($this->business(), array_map(fn ($v) => $v ?? '', $data));
 
         return ApiResponse::success($this->waba->format($b), 'Profile updated');

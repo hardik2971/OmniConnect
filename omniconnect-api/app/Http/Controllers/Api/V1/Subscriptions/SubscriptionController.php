@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Subscriptions;
 
 use App\Http\Controllers\Controller;
+use App\Models\Subscription;
 use App\Services\Subscriptions\BillingException;
 use App\Services\Subscriptions\CreemBillingClient;
 use App\Services\Subscriptions\CreemBillingService;
@@ -125,11 +126,29 @@ class SubscriptionController extends Controller
     {
         $perPage = min(max((int) $request->query('per_page', $request->query('perPage', 20)), 1), 100);
 
-        return ApiResponse::paginated($this->subscriptions->payments(Tenant::idOrFail(), $perPage), 'Payment history retrieved successfully');
+        $page = $this->subscriptions->payments(Tenant::idOrFail(), $perPage);
+        $subs = Subscription::system()->withTrashed()
+            ->whereIn('id', collect($page->items())->pluck('subscription_id')->filter()->unique()->values())
+            ->get(['id', 'plan_name', 'billing_cycle', 'provider'])->keyBy('id');
+
+        // Each payment carries the plan it paid for, so the invoice list can name it.
+        return ApiResponse::paginated($page, 'Payment history retrieved successfully', fn ($p) => $p->toArray() + [
+            'plan_name' => $subs->get($p->subscription_id)?->plan_name,
+            'billing_cycle' => $subs->get($p->subscription_id)?->billing_cycle,
+            'provider' => $subs->get($p->subscription_id)?->provider,
+        ]);
     }
 
-    private function planRules(): array
+    private function planRules(?Request $request = null): array
     {
+        // "yearly" is accepted as an alias of the canonical "annual"; currency is case-insensitive.
+        if ($request?->input('billing_cycle') === 'yearly') {
+            $request->merge(['billing_cycle' => 'annual']);
+        }
+        if (is_string($request?->input('currency'))) {
+            $request->merge(['currency' => strtoupper($request->input('currency'))]);
+        }
+
         return [
             'plan_name' => ['required', Rule::in(PlanCatalog::PLAN_NAMES)],
             'billing_cycle' => ['required', Rule::in(PlanCatalog::BILLING_CYCLES)],
@@ -142,7 +161,7 @@ class SubscriptionController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $data = $request->validate($this->planRules());
+        $data = $request->validate($this->planRules($request));
         try {
             $result = $this->subscriptions->create(
                 Tenant::idOrFail(), $data['plan_name'], $data['billing_cycle'], (int) ($data['quantity'] ?? 1),
@@ -157,7 +176,7 @@ class SubscriptionController extends Controller
 
     public function change(Request $request): JsonResponse
     {
-        $data = $request->validate($this->planRules());
+        $data = $request->validate($this->planRules($request));
         try {
             $result = $this->subscriptions->change(
                 Tenant::idOrFail(), $data['plan_name'], $data['billing_cycle'], (int) ($data['quantity'] ?? 1),

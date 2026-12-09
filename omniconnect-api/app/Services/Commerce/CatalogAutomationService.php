@@ -75,7 +75,7 @@ class CatalogAutomationService
                     'category' => CommerceConstants::TEMPLATE_CATEGORY,
                     'components' => $def['components'],
                 ]);
-                $response = $res['response'] ?? [];
+                $response = $res['response'] ?? $res; // graph() returns the decoded Graph body
                 $template->forceFill([
                     'meta_template_id' => $response['id'] ?? null,
                     'status' => strtoupper($response['status'] ?? 'PENDING'),

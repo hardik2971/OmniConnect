@@ -11,6 +11,7 @@ import { AuthHeading } from "@/components/auth/auth-layout"
 import { OtpInput } from "@/components/auth/otp-input"
 import { authApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
+import { routeAfterAuth } from "@/lib/post-login"
 
 export function ForgotPasswordView() {
   const router = useRouter()
@@ -26,9 +27,9 @@ export function ForgotPasswordView() {
     if (!/\S+@\S+\.\S+/.test(email)) return toast.error("Enter a valid email address")
     setBusy(true)
     try {
-      await authApi.resetPassword({ email })
+      await authApi.requestPasswordReset({ email })
       setStep(2)
-      toast.success("Check your inbox for a 6-digit code")
+      toast.success("If an account exists for this email, we've sent it a 6-digit code")
     } catch (err) {
       toast.error(errorMessage(err))
     } finally {
@@ -39,14 +40,23 @@ export function ForgotPasswordView() {
   const reset = async (e: React.FormEvent) => {
     e.preventDefault()
     if (password.length < 8) return toast.error("Use at least 8 characters")
+    if (!/[a-z]/i.test(password) || !/\d/.test(password)) return toast.error("Use at least one letter and one number")
     if (password !== confirm) return toast.error("Passwords don't match")
     setBusy(true)
     try {
       await authApi.resetPassword({ email, otp, password, password_confirmation: confirm })
+    } catch (err) {
+      setBusy(false)
+      return toast.error(errorMessage(err))
+    }
+    // The reset signs every session out; sign straight back in with the new password.
+    try {
+      const res = await authApi.login({ email, password })
+      toast.success("Password updated")
+      router.replace(routeAfterAuth(res, null, email))
+    } catch {
       toast.success("Password updated. Sign in with your new password.")
       router.replace("/signin")
-    } catch (err) {
-      toast.error(errorMessage(err))
     } finally {
       setBusy(false)
     }

@@ -15,10 +15,25 @@ import { ChipInput } from "@/components/shared/chip-input"
 import { PageHeader } from "@/components/shared/page-header"
 import { AnimatedCounter } from "@/components/shared/animated-counter"
 import { ContactsNav } from "@/components/contacts/contacts-nav"
+import { parseXlsx } from "@/components/contacts/xlsx"
 import { parseCsv } from "@/lib/csv"
 import { errorMessage } from "@/lib/http"
-import { splitPhone } from "@/lib/phone"
 import { cn } from "@/lib/utils"
+
+/** Matches `ContactService::IMPORT_MAX_ROWS` on the API. */
+const MAX_ROWS = 10_000
+
+interface ImportCheck {
+  valid: number
+  invalid: number
+  /** Rows repeating an earlier row's number in the same file. */
+  duplicates: number
+  /** Valid rows whose number is already a contact. */
+  existing: number
+  /** Valid rows that will create a new contact. */
+  new: number
+  errors?: { row: number; message: string }[]
+}
 
 type Target = "name" | "phone" | "email" | "tags" | "source" | "ignore" | `attr:${string}`
 const STEPS = ["Upload", "Match columns", "Review", "Done"]
@@ -43,7 +58,7 @@ export function ImportView() {
   const [update, setUpdate] = useState(true)
   const [drag, setDrag] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [check, setCheck] = useState<{ valid: number; invalid: number; duplicates: number; errors?: { row: number; message: string }[] } | null>(null)
+  const [check, setCheck] = useState<ImportCheck | null>(null)
   const [result, setResult] = useState<{ created: number; updated: number; skipped: number } | null>(null)
   const tagNames = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names })
 
@@ -51,9 +66,18 @@ export function ImportView() {
   const body = useMemo(() => rows.slice(1), [rows])
 
   const load = async (f: File) => {
-    if (!/\.(csv|txt)$/i.test(f.name)) return toast.error("Upload a .csv file. Export it from Excel or Google Sheets first.")
-    const parsed = parseCsv(await f.text())
+    const isXlsx = /\.xlsx$/i.test(f.name)
+    if (!isXlsx && !/\.(csv|txt)$/i.test(f.name)) return toast.error("Upload a .csv or .xlsx file. Older .xls workbooks: save them as .xlsx or CSV first.")
+    let parsed: string[][]
+    try {
+      parsed = isXlsx ? await parseXlsx(f) : parseCsv((await f.text()).replace(/^\uFEFF/, ""))
+    } catch (e) {
+      return toast.error(errorMessage(e))
+    }
+    parsed = parsed.filter((r, i) => i === 0 || r.some((x) => (x ?? "").trim() !== ""))
     if (parsed.length < 2) return toast.error("That file has no rows below the header.")
+    if (parsed.length - 1 > MAX_ROWS)
+      return toast.error(`That file has ${(parsed.length - 1).toLocaleString()} rows. Import up to ${MAX_ROWS.toLocaleString()} rows at a time; split the file and import each part.`)
     setFile(f.name)
     setRows(parsed)
     setMap(parsed[0].map(guess))
@@ -67,13 +91,19 @@ export function ImportView() {
         const v = (r[i] ?? "").trim()
         if (!v || t === "ignore") return
         if (t === "name") c.name = v
-        else if (t === "phone") Object.assign(c, splitPhone(v, cc))
+        else if (t === "phone") {
+          // International numbers (+44…, 0044…) are split by the API; others use the default country code.
+          if (/^\s*(\+|00)/.test(v)) {
+            c.contact_no = v
+            c.country_code = undefined
+          } else c.contact_no = v.replace(/\D/g, "")
+        }
         else if (t === "email") c.email = v
         else if (t === "source") c.source = v
         else if (t === "tags") c.tags = [...(c.tags ?? []), ...v.split(/[;,|]/).map((x) => x.trim()).filter(Boolean)]
         else if (t.startsWith("attr:")) c.attributes!.push({ key: t.slice(5), value: v })
       })
-      if (!c.name) c.name = c.contact_no
+      if (!c.name) c.name = ""
       return c
     })
   }, [body, map, cc, tags])
@@ -82,7 +112,7 @@ export function ImportView() {
     if (!map.includes("phone")) return toast.error("Match one column to WhatsApp number.")
     setBusy(true)
     try {
-      setCheck(await contactsApi.importValidate({ contacts }))
+      setCheck((await contactsApi.importValidate({ contacts })) as ImportCheck)
       setStep(2)
     } catch (e) {
       toast.error(errorMessage(e))
@@ -105,7 +135,7 @@ export function ImportView() {
 
   return (
     <>
-      <PageHeader title="Import contacts" description="Upload a CSV with at least a phone number column.">
+      <PageHeader title="Import contacts" description="Upload a CSV or Excel (.xlsx) file with at least a phone number column.">
         <ContactsNav />
       </PageHeader>
 
@@ -149,11 +179,15 @@ export function ImportView() {
               <motion.span animate={drag ? { y: -6, scale: 1.08 } : { y: 0, scale: 1 }} className="flex size-14 items-center justify-center rounded-2xl bg-primary-soft text-primary">
                 <UploadCloud className="size-7" />
               </motion.span>
-              <span className="font-display text-lg font-semibold">Drop your CSV here, or click to choose</span>
+              <span className="font-display text-lg font-semibold">Drop your CSV or Excel (.xlsx) file here, or click to choose</span>
               <span className="max-w-md text-sm text-muted">
-                Include country codes (like +44) or set a default on the next step. Up to 50,000 rows per file.
+                The first row must be the column names. Include country codes (like +44) or set a default on the next step. Up to{" "}
+                {MAX_ROWS.toLocaleString()} rows per file.
               </span>
-              <input type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && load(e.target.files[0])} />
+              <input
+                type="file"
+                accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                hidden onChange={(e) => e.target.files?.[0] && load(e.target.files[0])} />
             </label>
           )}
 
@@ -225,10 +259,15 @@ export function ImportView() {
           {step === 2 && check && (
             <Card>
               <CardBody className="space-y-5">
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {[
-                    { label: "Ready to import", value: check.valid, cls: "text-success" },
-                    { label: "Already in your contacts", value: check.duplicates, cls: "text-info" },
+                    { label: "New contacts", value: check.new, cls: "text-success" },
+                    {
+                      label: update ? "Already in your contacts (will be updated)" : "Already in your contacts (left as they are)",
+                      value: check.existing,
+                      cls: "text-info",
+                    },
+                    { label: "Repeated rows in this file (skipped)", value: check.duplicates, cls: "text-warning" },
                     { label: "Can't be imported", value: check.invalid, cls: "text-danger" },
                   ].map((s) => (
                     <div key={s.label} className="rounded-xl border border-border p-4">
@@ -257,7 +296,7 @@ export function ImportView() {
                   <Button variant="ghost" onClick={() => setStep(1)}>
                     Back to matching
                   </Button>
-                  <Button loading={busy} disabled={!check.valid && !check.duplicates} onClick={run}>
+                  <Button loading={busy} disabled={!check.valid} onClick={run}>
                     Import contacts
                   </Button>
                 </div>

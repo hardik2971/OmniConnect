@@ -110,6 +110,10 @@ class BotService
         return $flow ? $this->transform($flow) : null;
     }
 
+    /**
+     * A new chatbot always starts as a Draft (is_active=false): it has no steps yet, so it can't run.
+     * Callers turn it live with PATCH /bot/flows/{id} once the graph passes liveProblems().
+     */
     public function create(array $data, ?string $userId): BotFlow
     {
         return BotFlow::create([
@@ -117,7 +121,7 @@ class BotService
             'description' => $data['description'] ?? null,
             'trigger_keywords' => $this->cleanKeywords($data['trigger_keywords'] ?? null),
             'trigger_match' => $data['trigger_match'] ?? 'exact',
-            'is_active' => $data['is_active'] ?? true,
+            'is_active' => false,
             'created_by' => $userId,
         ]);
     }
@@ -133,6 +137,59 @@ class BotService
         $flow->fill(array_intersect_key($data, array_flip(['name', 'description', 'trigger_keywords', 'trigger_match', 'is_active'])))->save();
 
         return $flow;
+    }
+
+    /**
+     * What stops the flow from going live: no steps, no start step, or a step missing the
+     * configuration the engine needs. Empty when the flow can run.
+     *
+     * @return list<string>
+     */
+    public function liveProblems(BotFlow $flow): array
+    {
+        $nodes = BotNode::where('flow_id', $flow->id)->orderBy('created_at')->get();
+        if ($nodes->isEmpty()) {
+            return ['Add at least one step and connect it to Start.'];
+        }
+        $problems = [];
+        if (! $nodes->contains(fn (BotNode $n) => $n->is_start_node)) {
+            $problems[] = 'Connect a step to Start.';
+        }
+        $filled = fn ($v) => is_array($v)
+            ? count(array_filter($v, fn ($x) => $x !== null && $x !== '' && $x !== [])) > 0
+            : trim((string) $v) !== '';
+        foreach ($nodes as $n) {
+            $missing = match ($n->node_type) {
+                'message' => ! $filled($n->content_text) && ! $n->bot_media_id && ! $filled($n->media_items) ? 'a message or media' : null,
+                'question' => ! $filled($n->content_text) ? 'the question text'
+                    : (($n->input_type === 'choice' && in_array($n->choice_source, [null, '', 'manual'], true) && ! $filled($n->choices)) ? 'answer choices' : null),
+                'condition' => ! $filled($n->conditions) ? 'at least one rule' : null,
+                'webhook' => ! $filled($n->webhook_url) ? 'a URL' : null,
+                'google_sheet' => (! $filled($n->spreadsheet_id) || ! $filled($n->sheet_name) || ! $filled($n->row_values)) ? 'a spreadsheet, sheet and columns' : null,
+                'whatsapp_flow' => ! $filled($n->whatsapp_flow_id) ? 'a WhatsApp Flow' : null,
+                'template' => ! $filled($n->template_id) ? 'a template' : null,
+                'trigger_chatbot' => ! $filled($n->trigger_flow_id) ? 'a chatbot to start' : null,
+                'assign_team' => ! $filled($n->team_ids) ? 'a team' : null,
+                'assign_user' => ! $filled($n->assigned_user_id) ? 'an agent' : null,
+                'update_chat_status' => ! $filled($n->chat_status) ? 'a status' : null,
+                'set_tags' => ! $filled($n->tags) ? 'at least one tag' : null,
+                'update_attribute' => ! $filled($n->attribute_updates) ? 'an attribute to update' : null,
+                'time_delay' => (int) $n->delay_seconds <= 0 ? 'a delay' : null,
+                'catalog' => ! $filled($n->catalog_set_ids) ? 'a product set' : null,
+                'product' => ! $filled($n->product_ids) ? 'at least one product' : null,
+                'notify_number' => ! $filled($n->notify_phone) ? 'a phone number' : null,
+                'collect_payment', 'collect_payment_creem' => $n->payment_source === 'saved'
+                    ? (! $filled($n->payment_request_id) ? 'a saved payment request' : null)
+                    : (($n->payment_amount_mode === 'variable' ? ! $filled($n->payment_amount_variable) : (float) $n->payment_amount <= 0) ? 'an amount' : null),
+                default => null,
+            };
+            if ($missing) {
+                $label = trim((string) $n->label) ?: ucfirst(str_replace(['_', '-'], ' ', (string) $n->node_type));
+                $problems[] = "The \"{$label}\" step needs {$missing}.";
+            }
+        }
+
+        return $problems;
     }
 
     /** Deletes the flow; sessions, nodes, edges and media rows cascade. Media files are removed too. */

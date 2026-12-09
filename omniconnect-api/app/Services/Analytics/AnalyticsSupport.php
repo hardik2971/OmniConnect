@@ -51,8 +51,8 @@ class AnalyticsSupport
     /** IANA zone check (reference resolveIanaZone): falls back to Asia/Kolkata. */
     public static function resolveZone(?string $zone): string
     {
-        if ($zone && in_array($zone, \DateTimeZone::listIdentifiers(), true)) {
-            return $zone;
+        if ($zone && ($canonical = \App\Support\Timezones::normalize($zone))) {
+            return $canonical;
         }
 
         return $zone === 'UTC' ? 'UTC' : self::DEFAULT_TIMEZONE;

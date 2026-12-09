@@ -43,12 +43,28 @@ class OutboundMessageService
     /** @param  array  $extra  reply_to_id, client_message_id, preview_url(bool), payload(array) */
     public function sendText(Conversation $c, string $body, ?User $sender, string $senderType = 'user', array $extra = []): Message
     {
+        // Settings › Inbox › "Sign my replies with my name": the customer sees "*Name*:" above the text.
+        $wire = self::signedBody($body, $sender, $senderType, $c->business_id);
+
         return $this->dispatch($c, [
             'type' => 'text',
             'text' => $body,
-        ], $sender, $senderType, $extra, true, function (Business $b, string $to, ?string $replyWamid) use ($body) {
-            return $this->cloud->sendText($b, $to, $body, $replyWamid);
+        ], $sender, $senderType, $extra, true, function (Business $b, string $to, ?string $replyWamid) use ($wire) {
+            return $this->cloud->sendText($b, $to, $wire, $replyWamid);
         });
+    }
+
+    /** Prefixes a team member's reply with their name when they turned on show_agent_name. */
+    public static function signedBody(string $body, ?User $sender, string $senderType, ?string $businessId = null): string
+    {
+        $businessId ??= Tenant::id();
+        if ($senderType !== 'user' || ! $sender || ! $businessId || trim((string) $sender->name) === '') {
+            return $body;
+        }
+        $on = \App\Models\TeamInboxSetting::withoutGlobalScope('business')
+            ->where('business_id', $businessId)->where('user_id', $sender->id)->value('show_agent_name');
+
+        return $on ? '*'.trim($sender->name)."*:\n".$body : $body;
     }
 
     /**

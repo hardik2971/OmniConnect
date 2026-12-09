@@ -15,7 +15,18 @@ use Illuminate\Support\Facades\Schema;
  */
 class DashboardService
 {
-    public function overview(): array
+    /** Range tabs on the home page → days covered by `messages_by_day`. */
+    public const RANGES = ['7d' => 7, '30d' => 30, '90d' => 90];
+
+    /** Normalises "7d" / "7" / 7 to a supported number of days (default 7). */
+    public static function rangeDays(mixed $range): int
+    {
+        $key = is_numeric($range) ? ((int) $range).'d' : strtolower(trim((string) $range));
+
+        return self::RANGES[$key] ?? 7;
+    }
+
+    public function overview(?string $range = null): array
     {
         $b = Tenant::idOrFail();
         $zone = AnalyticsSupport::businessZone($b);
@@ -27,7 +38,9 @@ class DashboardService
         $lastWeekStart = $nowLocal->startOfWeek(CarbonImmutable::MONDAY)->subWeek()->utc();
         $since24h = $now->subDay();
 
+        $days = self::rangeDays($range);
         $live = $this->campaignCount($b, ['sending']);
+        $openStatuses = ['open', 'pending'];
         $scheduled = $this->campaignCount($b, ['scheduled']);
 
         return [
@@ -48,7 +61,43 @@ class DashboardService
             'bot_conversations' => DB::table('conversations')->where('business_id', $b)
                 ->where('resolved_at', '>=', $this->ts($since24h))->whereNull('resolved_by')->count(),
             'contacts_added_last_24_hours' => $this->contactsBetween($b, $since24h, $now),
+            // Live inbox card: conversations still waiting on the team.
+            'open_conversations' => DB::table('conversations')->where('business_id', $b)->whereIn('status', $openStatuses)->count(),
+            'unassigned_conversations' => DB::table('conversations')->where('business_id', $b)->whereIn('status', $openStatuses)
+                ->whereNull('assignee_id')->whereNull('team_id')->count(),
+            'range' => $days.'d',
+            'messages_by_day' => $this->messagesByDay($b, $nowLocal, $days),
         ];
+    }
+
+    /**
+     * Sent (outbound) and received (inbound) messages per business-local day for the last $days days,
+     * today included; days without traffic are zero-filled so the chart has a continuous axis.
+     *
+     * @return list<array{date: string, sent: int, received: int}>
+     */
+    public function messagesByDay(string $b, CarbonImmutable $nowLocal, int $days): array
+    {
+        $from = $nowLocal->startOfDay()->subDays($days - 1);
+        $to = $nowLocal->endOfDay();
+        $bucket = AnalyticsSupport::dayBucket('created_at', $nowLocal->getOffset());
+        $rows = DB::table('messages')->where('business_id', $b)
+            ->where('created_at', '>=', AnalyticsSupport::dbFrom($from))->where('created_at', '<=', AnalyticsSupport::dbTo($to))
+            ->selectRaw("{$bucket} AS day, direction, COUNT(*) AS n")
+            ->groupByRaw("{$bucket}, direction")->get();
+
+        $out = [];
+        foreach (AnalyticsSupport::enumerateDates($from, $to) as $date) {
+            $out[$date] = ['date' => $date, 'sent' => 0, 'received' => 0];
+        }
+        foreach ($rows as $r) {
+            if (! isset($out[$r->day])) {
+                continue;
+            }
+            $out[$r->day][$r->direction === 'outbound' ? 'sent' : 'received'] += (int) $r->n;
+        }
+
+        return array_values($out);
     }
 
     /** New contacts in [from, to) — also used by the account report. */
@@ -158,7 +207,7 @@ class DashboardService
                 ->join('contacts as c', 'c.id', '=', 'conv.contact_id')
                 ->where('conv.business_id', $b)->where('conv.contact_id', $row->contact_id)
                 ->orderByDesc('m.created_at')
-                ->first(['m.id', 'm.conversation_id', 'm.direction', 'm.status', 'm.created_at', 'c.name', 'c.wa_id']);
+                ->first(['m.id', 'm.conversation_id', 'm.direction', 'm.status', 'm.type', 'm.text', 'm.created_at', 'c.name', 'c.wa_id']);
             if (! $m) {
                 continue;
             }
@@ -174,6 +223,8 @@ class DashboardService
                 'contact_phone' => $m->wa_id ? '+'.$m->wa_id : '',
                 'direction' => $m->direction,
                 'status' => $m->status ?? 'sent',
+                'type' => $m->type,
+                'text' => $m->text !== null ? mb_substr((string) $m->text, 0, 160) : null,
                 'created_at' => AnalyticsSupport::iso($m->created_at),
                 'recent_message_count' => max(1, $count),
             ];

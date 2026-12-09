@@ -1,8 +1,37 @@
 "use client"
 
 import { motion } from "framer-motion"
-import { cn, formatNumber, formatPercent } from "@/lib/utils"
+import { Badge, StatusBadge } from "@/components/ui/badge"
+import { cn, formatNumber, formatPercent, humanize } from "@/lib/utils"
 import type { Campaign } from "@/types/models"
+
+/** Status badge with the campaign wording: `sent` reads "Completed", `sending` is shown as in progress. */
+export function CampaignStatusBadge({ status }: { status: string }) {
+  if (status === "sent") return <StatusBadge status="completed" />
+  if (status === "sending")
+    return (
+      <Badge tone="primary" dot>
+        Sending
+      </Badge>
+    )
+  return <StatusBadge status={status} />
+}
+
+/** Human audience description for a campaign row. */
+export function audienceLabel(c: Campaign): string {
+  switch (c.audience_type) {
+    case "segment":
+      return c.segment?.name ? `Segment: ${c.segment.name}` : "Segment"
+    case "tags":
+      return `Tagged contacts${c.tag_ids?.length ? ` (${c.tag_ids.length} tag${c.tag_ids.length === 1 ? "" : "s"})` : ""}`
+    case "contact_list":
+      return "Hand-picked contacts"
+    case "all_contacts":
+      return "Everyone"
+    default:
+      return c.audience_type ? humanize(c.audience_type) : "—"
+  }
+}
 
 /** Delivery funnel: each stage as a bar relative to recipients. */
 export function CampaignFunnel({ c, className }: { c: Campaign; className?: string }) {
@@ -12,6 +41,7 @@ export function CampaignFunnel({ c, className }: { c: Campaign; className?: stri
     { label: "Delivered", value: c.delivered_count ?? 0, color: "bg-primary" },
     { label: "Read", value: c.read_count ?? 0, color: "bg-info" },
     { label: "Replied", value: c.replied_count ?? 0, color: "bg-accent" },
+    { label: "Clicked", value: c.website_clicks ?? 0, color: "bg-warning" },
     { label: "Failed", value: c.failed_count ?? 0, color: "bg-danger" },
   ]
   return (

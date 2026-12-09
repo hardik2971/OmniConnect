@@ -45,15 +45,20 @@ class OrderService
     private function productDetails(Business $business, array $retailerIds): array
     {
         $map = [];
-        foreach (Product::whereIn('sku', $retailerIds)->get(['sku', 'name', 'image_url']) as $p) {
-            $map[$p->sku] = ['name' => $p->name, 'image' => $p->image_url];
+        $local = Product::where(fn ($q) => $q->whereIn('retailer_id', $retailerIds)->orWhereIn('sku', $retailerIds)->orWhereIn('id', array_filter($retailerIds, fn ($r) => \Illuminate\Support\Str::isUuid($r))))
+            ->get(['id', 'sku', 'retailer_id', 'name', 'image_url']);
+        foreach ($local as $p) {
+            $map[$p->catalogRetailerId()] = ['name' => $p->name, 'image' => $p->image_url];
+            if ($p->sku) {
+                $map[$p->sku] ??= ['name' => $p->name, 'image' => $p->image_url];
+            }
         }
         if ($business->catalog_id && count($map) < count($retailerIds)) {
             try {
                 $res = app(WhatsAppCloudService::class)->graph($business, 'GET', $business->catalog_id.'/products', [
                     'fields' => 'retailer_id,name,image_url', 'limit' => 100,
                 ]);
-                foreach ($res['response']['data'] ?? [] as $row) {
+                foreach (($res['response'] ?? $res)['data'] ?? [] as $row) {
                     if (! empty($row['retailer_id']) && ! isset($map[$row['retailer_id']])) {
                         $map[$row['retailer_id']] = ['name' => $row['name'] ?? '', 'image' => $row['image_url'] ?? null];
                     }
@@ -114,6 +119,7 @@ class OrderService
                 'note' => $orderData['text'] ?? null,
                 'status' => CommerceConstants::ORDER_PENDING,
                 'payment_status' => CommerceConstants::PAYMENT_UNPAID,
+                'source' => CommerceConstants::SOURCE_WHATSAPP,
                 'wamid' => $message->wamid,
                 'ordered_at' => now(),
             ]);
@@ -191,6 +197,82 @@ class OrderService
 
             return ['sent' => false, 'message_id' => null, 'via' => null];
         }
+    }
+
+    /**
+     * Record an order the merchant adds by hand (phone / walk-in / chat). Items come from the local
+     * catalog: price = sale price if set, else price. $data: contact_id, items[{product_id, quantity}],
+     * shipping_amount?, note?, shipping_address?, status?, payment_status?, payment_method?, notify?.
+     */
+    public function createManual(array $data): array
+    {
+        $contact = Contact::find($data['contact_id']);
+        if (! $contact) {
+            return ['ok' => false, 'error' => 'Contact not found.', 'status' => 404];
+        }
+        $qty = [];
+        foreach ($data['items'] as $line) {
+            $qty[$line['product_id']] = ($qty[$line['product_id']] ?? 0) + (int) $line['quantity'];
+        }
+        $products = Product::whereIn('id', array_keys($qty))->get()->keyBy('id');
+        if ($products->count() !== count($qty)) {
+            return ['ok' => false, 'error' => 'One or more products were not found in your catalog.', 'status' => 422];
+        }
+        $storeCurrency = $this->checkoutSettings->storeCurrency();
+        $currencies = $products->map(fn (Product $p) => strtoupper($p->currency ?: $storeCurrency))->unique()->values();
+        if ($currencies->count() > 1) {
+            return ['ok' => false, 'error' => 'All items in an order must use the same currency.', 'status' => 422];
+        }
+        $currency = $currencies->first() ?? $storeCurrency;
+        $items = [];
+        foreach ($qty as $productId => $quantity) {
+            $p = $products[$productId];
+            $items[] = [
+                'retailer_id' => mb_substr($p->catalogRetailerId(), 0, 64), 'name' => $p->name,
+                'quantity' => $quantity, 'price' => $p->effectivePrice(), 'currency' => $currency,
+            ];
+        }
+        $shipping = isset($data['shipping_amount']) ? max(0, (float) $data['shipping_amount']) : 0.0;
+        $subtotal = array_reduce($items, fn ($sum, $i) => $sum + $i['price'] * $i['quantity'], 0.0);
+        $conversation = \App\Models\Conversation::where('contact_id', $contact->id)->orderByDesc('updated_at')->first();
+        $paymentStatus = $data['payment_status'] ?? CommerceConstants::PAYMENT_UNPAID;
+
+        $order = DB::transaction(function () use ($data, $contact, $conversation, $items, $subtotal, $shipping, $currency, $paymentStatus, $products, $qty) {
+            $order = Order::create([
+                'conversation_id' => $conversation?->id,
+                'contact_id' => $contact->id,
+                'contact_name' => $contact->name,
+                'contact_phone' => $contact->wa_id ?: trim(($contact->country_code ?? '').($contact->phone ?? '')) ?: null,
+                'total_amount' => round($subtotal + $shipping, 2),
+                'shipping_amount' => $shipping > 0 ? $shipping : null,
+                'currency' => $currency,
+                'note' => $data['note'] ?? null,
+                'shipping_address' => $data['shipping_address'] ?? null,
+                'status' => $data['status'] ?? CommerceConstants::ORDER_PENDING,
+                'source' => CommerceConstants::SOURCE_MANUAL,
+                'payment_status' => $paymentStatus,
+                'payment_method' => $data['payment_method'] ?? null,
+                'paid_at' => $paymentStatus === CommerceConstants::PAYMENT_PAID ? now() : null,
+                'ordered_at' => now(),
+            ]);
+            foreach ($items as $item) {
+                OrderItem::create($item + ['order_id' => $order->id]);
+            }
+            // Tracked stock goes down by what was ordered (never below zero).
+            foreach ($qty as $productId => $quantity) {
+                $p = $products[$productId];
+                if ($p->stock !== null) {
+                    $left = max(0, $p->stock - $quantity);
+                    $p->forceFill(['stock' => $left, 'availability' => $left > 0 ? 'in_stock' : 'out_of_stock'])->save();
+                }
+            }
+
+            return $order;
+        });
+
+        $sent = ! empty($data['notify']) ? $this->notify($order, 'order_placed')['sent'] : false;
+
+        return ['ok' => true, 'order' => Order::with(self::WITH)->find($order->id), 'sent' => $sent];
     }
 
     /** Mark an UNPAID order paid exactly once and notify the customer. */

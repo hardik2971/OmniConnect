@@ -1,8 +1,10 @@
 # OmniConnect — Marketing Website
 
-Public marketing site for **OmniConnect**, the WhatsApp Business platform (team inbox, campaigns,
-no-code chatbots, AI agent, WhatsApp calling, Click-to-WhatsApp ads, Instagram automation,
-commerce/payments, integrations and a public API).
+Public marketing site for **OmniConnect**, the WhatsApp Business platform built on the official
+WhatsApp Cloud API (Meta Embedded Signup): shared team inbox, WhatsApp Business calling in the browser,
+broadcast campaigns, no-code chatbots and WhatsApp Flows, keyword auto-replies and sequences, an AI agent
+(Gemini, OpenAI or Claude), catalogue and in-chat payments (Razorpay, Creem), integrations (Shopify,
+HubSpot, Google Sheets) and a public REST API with webhooks.
 
 The product app is a separate deployment. This site only links to it via `NEXT_PUBLIC_APP_URL`
 (`/signup`, `/signin`).
@@ -36,7 +38,10 @@ npm run dev          # http://localhost:3000
 | ---------------------- | ----------------------------------------------------------------------- |
 | `NEXT_PUBLIC_SITE_URL` | Canonical origin for metadata, sitemap and JSON-LD                       |
 | `NEXT_PUBLIC_APP_URL`  | OmniConnect app origin. Signup and login CTAs point here                 |
-| `LEADS_WEBHOOK_URL`    | Reserved (server-only). Future CRM/Slack forwarding for form leads. Not called yet |
+| `LEADS_WEBHOOK_URL`    | Optional, server-only. When set, every accepted contact-sales and book-demo lead is POSTed here as JSON (`{ type, id, submittedAt, source, lead, context }`) by `lib/lead-delivery.ts`, with a 4s timeout and one retry. Failures are logged with the full lead; the visitor still sees success. When unset, leads are only written to the server log |
+| `LEADS_WEBHOOK_SECRET` | Optional, server-only. Adds `X-OmniConnect-Signature: sha256=<HMAC-SHA256 of the body>` to each webhook request |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional. Set both to show Cloudflare Turnstile on lead forms and verify it server-side |
+| `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_CLARITY_ID` | Optional analytics, loaded only after the visitor accepts analytics cookies |
 
 ## Structure
 
@@ -44,14 +49,15 @@ npm run dev          # http://localhost:3000
 app/
   (marketing)/            all public pages; shared Header/Footer layout + template.tsx page transition
     page.tsx              home
-    features/             index, 8 dedicated feature pages, [slug] for the rest
+    features/             index, 6 dedicated feature pages, [slug] for the rest
     solutions/            index, marketing/sales/support, [slug] for industries
-    pricing/              plans, comparison table, Meta rates, FAQ
+    pricing/              the single Pro plan (monthly/yearly, USD/INR/EUR), what's included, Meta rates, FAQ
     integrations/         index, library (filterable), overview, [slug]
     resources/            blog (+ [slug]), customers, chatbot-library, ebooks
     roi-calculator/ about/ careers/ contact-sales/ book-a-demo/ book-demo (redirect)
     legal/[doc]/          privacy, terms, refund, cookies
-  api/contact-sales, api/book-demo   zod-validated JSON route handlers (log only)
+  api/contact-sales, api/book-demo   lead route handlers (lib/leads.ts): rate limit, honeypot + fill-time check,
+                                     zod validation, optional Turnstile, then log and forward to LEADS_WEBHOOK_URL
   sitemap.ts robots.ts opengraph-image.tsx twitter-image.tsx not-found.tsx
 components/
   ui/          Button, Container, Section, Reveal, JsonLd, icons, CheckList, MotionProvider
@@ -69,7 +75,12 @@ lib/           site config, SEO/JSON-LD builders, zod schemas, lead handler, uti
   sitemap automatically. Add a folder only if it needs a bespoke page (then list it in
   `dedicatedFeatureSlugs`).
 - **Industry**: add to `content/solutions.ts` with `kind: "industry"`.
-- **Integration / blog post / legal doc**: add to the matching file in `content/`.
+- **Integration / blog post / legal doc**: add to the matching file in `content/`. Only list
+  capabilities and integrations the OmniConnect platform actually ships.
+- **Pricing**: `content/plans.ts` mirrors `omniconnect-api/app/Services/Subscriptions/PlanCatalog.php`
+  (one plan, `pro`, monthly or yearly). Signup CTAs pass `plan=pro&cycle=monthly|yearly` via
+  `getSignupUrl()`; the app maps `yearly` to its `annual` cycle.
+- **Redirects**: legacy and retired paths are permanent redirects in `next.config.ts`.
 
 ## Design notes
 
@@ -85,4 +96,4 @@ lib/           site config, SEO/JSON-LD builders, zod schemas, lead handler, uti
 
 - Replace placeholder metrics, testimonials, contact details and social links with real ones.
 - Have counsel review `content/legal.ts`.
-- Wire `LEADS_WEBHOOK_URL` in `lib/leads.ts`, add spam protection (e.g. Turnstile) and analytics with consent.
+- Set `LEADS_WEBHOOK_URL` (and `LEADS_WEBHOOK_SECRET`) so leads reach your CRM or inbox, and configure Turnstile and analytics IDs if wanted.

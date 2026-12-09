@@ -1,6 +1,7 @@
 "use client"
 
 import { useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
@@ -20,7 +21,11 @@ import { useAuthStore } from "@/store/auth-store"
 
 const profileSchema = z.object({
   name: z.string().min(2, "Enter your full name").max(100),
-  phone: z.string().optional(),
+  phone: z
+    .string()
+    .max(20, "Use at most 20 characters")
+    .regex(/^[0-9+\-\s()]*$/,"Use digits, spaces, +, - or brackets only")
+    .optional(),
 })
 
 const passwordSchema = z
@@ -37,10 +42,13 @@ export function ProfileView() {
   const updateUser = useAuthStore((s) => s.updateUser)
   const fileRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const qc = useQueryClient()
+  // Own profile from the self-service endpoint (works for every role).
+  const me = useQuery({ queryKey: ["users", "me"], queryFn: usersApi.me })
 
   const profile = useForm<z.infer<typeof profileSchema>>({
     resolver: zodResolver(profileSchema),
-    values: { name: user?.name ?? "", phone: user?.phone ?? "" },
+    values: { name: me.data?.name ?? user?.name ?? "", phone: me.data?.phone ?? user?.phone ?? "" },
   })
   const pw = useForm<z.infer<typeof passwordSchema>>({
     resolver: zodResolver(passwordSchema),
@@ -50,8 +58,9 @@ export function ProfileView() {
   const saveProfile = profile.handleSubmit(async (v) => {
     if (!user) return
     try {
-      const updated = await usersApi.update(user.id, { name: v.name, phone: v.phone || undefined })
-      updateUser({ name: updated?.name ?? v.name, phone: updated?.phone ?? v.phone })
+      const updated = await usersApi.updateMe({ name: v.name.trim(), phone: v.phone?.trim() || null })
+      updateUser({ name: updated?.name ?? v.name, phone: updated?.phone ?? (v.phone || null) })
+      qc.setQueryData(["users", "me"], updated)
       toast.success("Profile saved")
       profile.reset(v)
     } catch (e) {
@@ -78,6 +87,7 @@ export function ProfileView() {
     try {
       const res = await usersApi.uploadPicture(file)
       updateUser({ avatar_url: res.url })
+      qc.invalidateQueries({ queryKey: ["users", "me"] })
       toast.success("Photo updated")
     } catch (e) {
       toast.error(errorMessage(e))
@@ -91,6 +101,7 @@ export function ProfileView() {
     try {
       await usersApi.removePicture()
       updateUser({ avatar_url: null, profile_picture: null })
+      qc.invalidateQueries({ queryKey: ["users", "me"] })
       toast.success("Photo removed")
     } catch (e) {
       toast.error(errorMessage(e))
@@ -150,7 +161,7 @@ export function ProfileView() {
               <Field label="Email" hint="Contact an administrator to change your sign-in email.">
                 <Input value={user?.email ?? ""} disabled />
               </Field>
-              <Field label="Phone" htmlFor="phone">
+              <Field label="Phone" htmlFor="phone" error={profile.formState.errors.phone?.message}>
                 <Input id="phone" type="tel" {...profile.register("phone")} />
               </Field>
               <div className="flex items-end justify-end sm:col-span-2">

@@ -10,7 +10,7 @@ export const site = {
   legalName: "OmniConnect Technologies Pvt. Ltd.",
   tagline: "Every WhatsApp conversation, one connected workspace",
   description:
-    "OmniConnect is the WhatsApp Business platform for growing teams: a shared inbox, broadcast campaigns, no-code chatbots, automation, WhatsApp calling, Click-to-WhatsApp ads, Instagram DMs and in-chat payments.",
+    "OmniConnect is the WhatsApp Business platform for growing teams: a shared inbox, WhatsApp calling, broadcast campaigns, no-code chatbots, AI agent replies, automation and in-chat payments on the official WhatsApp Cloud API.",
   url: SITE_URL,
   appUrl: APP_URL,
   app: {
@@ -35,8 +35,9 @@ export const site = {
 /**
  * Build a signup URL that carries the chosen plan, billing cycle and the
  * on-page location of the CTA, so the app can preselect the plan.
+ * The app sells one plan ("pro"); it maps cycle "yearly" to its "annual" cycle.
  */
-export function getSignupUrl(opts?: { plan?: string; cycle?: "monthly" | "yearly"; ref?: string }) {
+export function getSignupUrl(opts?: { plan?: "pro"; cycle?: "monthly" | "yearly"; ref?: string }) {
   const params = new URLSearchParams();
   if (opts?.plan) params.set("plan", opts.plan);
   if (opts?.cycle) params.set("cycle", opts.cycle);

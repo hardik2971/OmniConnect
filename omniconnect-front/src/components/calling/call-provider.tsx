@@ -65,6 +65,10 @@ interface CallManager {
   busy: boolean
   ended: EndedCall | null
   canAnswer: boolean
+  /** Settings › Notifications › "Available to take calls": new inbound calls ring here only when on. */
+  available: boolean
+  /** Settings › Notifications › "Ringtone for incoming calls". */
+  callSound: boolean
   canCall: boolean
   startCall: (input: StartCallInput) => Promise<void>
   accept: (id?: string) => Promise<void>
@@ -126,6 +130,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const perms = useQuery({ queryKey: ["calls", "permissions"], queryFn: callingApi.permissions, enabled: !!token, staleTime: 5 * 60_000 })
   const canAnswer = !!perms.data?.can_answer_calls
+  // Missing flags (older API) mean "on", matching the API defaults.
+  const available = perms.data?.available_to_take_calls !== false
+  const callSound = perms.data?.call_sound !== false
+  /** Only members who can answer and are available are rung for new inbound calls. */
+  const ringsHere = canAnswer && available
   const canCall = !!perms.data?.can_make_calls
 
   const [active, setActive] = useState<ActiveCall | null>(null)
@@ -257,7 +266,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       }
 
       // A new inbound call ringing.
-      if (call.direction !== "inbound" || call.status !== "ringing" || !canAnswer) return
+      if (call.direction !== "inbound" || call.status !== "ringing" || !ringsHere) return
       if (doneIdsRef.current.has(call.id)) return
       const ringing = fromServer(call)
       if (Date.now() - ringing.startedAtMs > STALE_RING_MS) return
@@ -268,7 +277,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setEnded(null)
       commitActive(ringing)
     },
-    [applyAnswerSdp, canAnswer, commitActive, commitWaiting, finishLocal, myId, teardownPeer],
+    [applyAnswerSdp, ringsHere, commitActive, commitWaiting, finishLocal, myId, teardownPeer],
   )
 
   // ── Realtime ──────────────────────────────────────────────────────────────
@@ -310,7 +319,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   // Without realtime, new inbound calls are discovered by polling the ringing list.
   useEffect(() => {
-    if (REALTIME_ENABLED || !canAnswer || !token) return
+    if (REALTIME_ENABLED || !ringsHere || !token) return
     let stopped = false
     const tick = async () => {
       try {
@@ -326,7 +335,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       stopped = true
       clearInterval(timer)
     }
-  }, [canAnswer, token, handleServerCall])
+  }, [ringsHere, token, handleServerCall])
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
@@ -622,6 +631,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       busy,
       ended,
       canAnswer,
+      available,
+      callSound,
       canCall,
       startCall,
       accept,
@@ -636,7 +647,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       connectionState,
       dismissEnded,
     }),
-    [active, waiting, busy, ended, canAnswer, canCall, startCall, accept, answerCall, decline, hangUp, muted, toggleMute, onHold, toggleHold, remoteStream, connectionState, dismissEnded],
+    [active, waiting, busy, ended, canAnswer, available, callSound, canCall, startCall, accept, answerCall, decline, hangUp, muted, toggleMute, onHold, toggleHold, remoteStream, connectionState, dismissEnded],
   )
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>

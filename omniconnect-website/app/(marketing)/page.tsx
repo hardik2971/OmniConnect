@@ -6,7 +6,7 @@ import { getSignupUrl } from "@/lib/site";
 import { features, getFeature } from "@/content/features";
 import { teamSolutions, industrySolutions } from "@/content/solutions";
 import { integrations } from "@/content/integrations";
-import { plans } from "@/content/plans";
+import { planOffers } from "@/content/plans";
 import { homeStats, journey, homeFaqs } from "@/content/home";
 import { ButtonLink } from "@/components/ui/button";
 import { Container } from "@/components/ui/container";
@@ -17,9 +17,8 @@ import { DoubleTick } from "@/components/ui/icons";
 import { HeroChat } from "@/components/visuals/hero-chat";
 import { FlowBuilder } from "@/components/visuals/flow-builder";
 import { LogoMarquee } from "@/components/visuals/logo-marquee";
-import { StatCounter } from "@/components/visuals/stat-counter";
 import { PricingCards } from "@/components/marketing/pricing-cards";
-import { Testimonials } from "@/components/marketing/testimonials";
+import { UseCases } from "@/components/marketing/use-cases";
 import { Faq } from "@/components/marketing/faq";
 import { CtaBand } from "@/components/marketing/cta-band";
 import { IntegrationTile } from "@/components/marketing/integration-tile";
@@ -35,8 +34,8 @@ const bento = [
   { slug: "campaigns", span: "" },
   { slug: "whatsapp-chatbot", span: "" },
   { slug: "whatsapp-business-calling", span: "" },
-  { slug: "click-to-whatsapp-ads", span: "" },
-  { slug: "instagram-automation", span: "" },
+  { slug: "no-code-chatbots", span: "" },
+  { slug: "analytics", span: "" },
   { slug: "commerce-payments", span: "" },
   { slug: "whatsapp-business-api", span: "lg:col-span-2" },
   { slug: "automation", span: "" },
@@ -45,7 +44,7 @@ const bento = [
 export default function HomePage() {
   return (
     <>
-      <JsonLd data={softwareLd(plans.filter((p) => p.monthly).map((p) => ({ name: p.name, price: p.monthly! })))} />
+      <JsonLd data={softwareLd(planOffers)} />
 
       {/* Hero */}
       <section className="lagoon grain overflow-hidden pt-32 sm:pt-40">
@@ -59,8 +58,8 @@ export default function HomePage() {
               Sell, support and grow in the chat your customers already open.
             </h1>
             <p className="animate-page-in mt-7 max-w-xl text-lg leading-relaxed text-white/75 [animation-delay:160ms] sm:text-xl">
-              OmniConnect brings your WhatsApp number, Instagram DMs and voice calls into one shared inbox, then adds
-              campaigns, no-code chatbots, AI and in-chat payments on top.
+              OmniConnect brings your WhatsApp chats and voice calls into one shared inbox, then adds campaigns,
+              no-code chatbots, AI agents and in-chat payments on top.
             </p>
             <div className="animate-page-in mt-9 flex flex-wrap gap-3 [animation-delay:240ms]">
               <ButtonLink href={getSignupUrl({ ref: "home-hero" })} size="lg">
@@ -92,11 +91,9 @@ export default function HomePage() {
         <Container>
           <dl className="grid gap-px overflow-hidden bg-line sm:grid-cols-2 lg:grid-cols-4">
             {homeStats.map((s) => (
-              <div key={s.label} className="flex flex-col-reverse justify-end bg-white px-2 py-12 sm:px-8">
-                <dt className="mt-3 max-w-[16rem] text-muted">{s.label}</dt>
-                <dd>
-                  <StatCounter value={s.value} suffix={s.suffix} className="font-display text-5xl font-semibold tracking-tight sm:text-6xl" />
-                </dd>
+              <div key={s.label} className="bg-white px-2 py-12 sm:px-8">
+                <dt className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{s.value}</dt>
+                <dd className="mt-3 max-w-[16rem] text-muted">{s.label}</dd>
               </div>
             ))}
           </dl>
@@ -107,7 +104,7 @@ export default function HomePage() {
       <Section>
         <SectionHeader
           title="One platform for the whole conversation"
-          lead="From the first ad click to the fifth repeat order, every step happens in the same thread, with the same customer record."
+          lead="From the first message to the fifth repeat order, every step happens in the same thread, with the same customer record."
         />
         <ol className="relative mt-16 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           <span aria-hidden className="absolute top-6 right-8 left-8 hidden h-px bg-gradient-to-r from-brand-300 via-volt-400 to-brand-300 lg:block" />
@@ -138,7 +135,7 @@ export default function HomePage() {
               title="Draw the conversation. OmniConnect runs it."
               lead="Drag blocks onto a canvas, connect them with conditions and API calls, and publish. Hand off to a person or the AI agent at any step."
             />
-            <CheckList className="mt-8" items={["30+ templates for leads, bookings and orders", "Native WhatsApp Flows forms", "Drop-off analytics on every block"]} />
+            <CheckList className="mt-8" items={["Templates for leads, bookings and orders", "Native WhatsApp Flows forms", "Run counts for every chatbot"]} />
             <ButtonLink href="/features/no-code-chatbots" variant="outline" className="mt-9">
               Explore the flow builder
             </ButtonLink>
@@ -195,10 +192,7 @@ export default function HomePage() {
                 <s.icon className="size-6 text-brand-600" aria-hidden />
                 <h3 className="mt-6 text-2xl font-semibold">For {s.name.toLowerCase()}</h3>
                 <p className="mt-2 flex-1 leading-relaxed text-muted">{s.blurb}</p>
-                <p className="mt-6 font-display text-4xl font-semibold">
-                  {s.outcomes[0].value}
-                  {s.outcomes[0].suffix}
-                </p>
+                <p className="mt-6 font-display text-2xl font-semibold">{s.outcomes[0].value}</p>
                 <p className="text-sm text-muted">{s.outcomes[0].label}</p>
               </Link>
             </Reveal>
@@ -214,26 +208,26 @@ export default function HomePage() {
         </div>
       </Section>
 
-      {/* Testimonials */}
+      {/* Use cases */}
       <Section>
-        <SectionHeader title="Teams that moved their customers to WhatsApp" />
+        <SectionHeader title="What teams use OmniConnect for" />
         <div className="mt-12">
-          <Testimonials />
+          <UseCases />
         </div>
         <Link href="/resources/customers" className="mt-8 inline-flex min-h-10 items-center font-semibold text-brand-600 underline-offset-4 hover:underline">
-          Read customer stories
+          See more use cases
         </Link>
       </Section>
 
       {/* Pricing */}
       <Section id="pricing" tone="white">
-        <SectionHeader align="center" title="Simple plans that grow with you" lead="Start free for 14 days. Meta's messaging charges are passed through at cost." />
+        <SectionHeader align="center" title="One plan with every feature" lead="Start free for 14 days, no card required. Meta bills its messaging charges to you directly, with no markup." />
         <div className="mt-12">
           <PricingCards refName="home-pricing" />
         </div>
         <p className="mt-10 text-center">
           <Link href="/pricing#compare" className="inline-flex min-h-10 items-center font-semibold text-brand-600 underline-offset-4 hover:underline">
-            Compare every feature by plan
+            See everything included
           </Link>
         </p>
       </Section>
@@ -241,7 +235,7 @@ export default function HomePage() {
       {/* Integrations */}
       <Section tone="mint">
         <div className="flex flex-wrap items-end justify-between gap-6">
-          <SectionHeader title="Connects to the tools you already run on" lead="Shopify, HubSpot, Google Sheets, Razorpay and more, plus a REST API and webhooks for everything else." />
+          <SectionHeader title="Connects to the tools you already run on" lead="Shopify, HubSpot, Google Sheets, Razorpay, Creem and your choice of Gemini, OpenAI or Claude, plus a REST API and webhooks for everything else." />
           <ButtonLink href="/integrations" variant="outline">
             Browse integrations
           </ButtonLink>

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Schedule;
 
 // ── Inbox & messaging ─────────────────────────────────────────────
 Schedule::command('inbox:expire-windows')->everyMinute()->withoutOverlapping()->runInBackground();
+Schedule::command('inbox:auto-resolve')->everyFifteenMinutes()->withoutOverlapping();
 
 // ── Growth, commerce & reporting ──────────────────────────────────
 // Campaigns, drips & sequences

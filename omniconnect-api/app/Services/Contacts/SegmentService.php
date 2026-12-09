@@ -17,11 +17,17 @@ use Illuminate\Validation\ValidationException;
  * created_at, last_message_at, attribute (with key) or "attribute.<key>" / "attributes.<key>".
  * Operators: equals, not_equals, contains, not_contains, starts_with, ends_with, is_empty, is_not_empty,
  * in, not_in, before, after, between, greater_than, less_than, has_any, has_all, has_none.
+ * Builder aliases (stored as sent): has → has_any, not_has → has_none, is_set → is_not_empty, is_not_set → is_empty.
+ * Attribute fields may also be written "attribute:<key>".
  */
 class SegmentService
 {
     public const OPERATORS = ['equals', 'not_equals', 'contains', 'not_contains', 'starts_with', 'ends_with', 'is_empty', 'is_not_empty',
-        'in', 'not_in', 'before', 'after', 'between', 'greater_than', 'less_than', 'has_any', 'has_all', 'has_none'];
+        'in', 'not_in', 'before', 'after', 'between', 'greater_than', 'less_than', 'has_any', 'has_all', 'has_none',
+        'has', 'not_has', 'is_set', 'is_not_set'];
+
+    /** Builder-friendly operator names → the canonical operator they mean. */
+    public const OPERATOR_ALIASES = ['has' => 'has_any', 'not_has' => 'has_none', 'is_set' => 'is_not_empty', 'is_not_set' => 'is_empty'];
 
     /** Normalises the many accepted "rules" shapes into [match, filters]. */
     public function normaliseRules(mixed $rules, ?string $match = null): array
@@ -114,11 +120,12 @@ class SegmentService
     {
         $field = (string) ($row['field'] ?? $row['attribute'] ?? '');
         $op = (string) ($row['operator'] ?? $row['operation'] ?? 'equals');
+        $op = self::OPERATOR_ALIASES[$op] ?? $op;
         $value = $row['value'] ?? null;
         $valueless = in_array($op, ['is_empty', 'is_not_empty'], true);
 
         $attrKey = null;
-        if (preg_match('/^attributes?\.(.+)$/', $field, $m)) {
+        if (preg_match('/^attributes?[.:](.+)$/', $field, $m)) {
             $attrKey = $m[1];
             $field = 'attribute';
         } elseif (in_array($field, ['attribute', 'attributes'], true)) {

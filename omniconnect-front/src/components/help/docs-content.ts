@@ -52,7 +52,7 @@ export const DOCS: DocArticle[] = [
           "A member can hold several roles; they get the combined access.",
         ],
       },
-      { heading: "Invite someone", body: ["Open Settings, then Members, and choose Invite member.", "They receive an email link to set a password and join the workspace."] },
+      { heading: "Invite someone", body: ["Open Settings, then Members, and choose Invite member.", "They receive an email link to join the workspace. New people set a password; anyone who already has an OmniConnect account just accepts."] },
     ],
   },
   {
@@ -122,7 +122,7 @@ export const DOCS: DocArticle[] = [
       },
       {
         heading: "Limits",
-        body: ["Meta caps how many new people you can message per day based on your number's tier and quality rating. The campaign page shows how much of today's limit is left."],
+        body: ["Meta caps how many new people you can message per day based on your number's tier and quality rating. The Campaigns page shows how many new contacts you can still reach today."],
       },
     ],
   },
@@ -181,7 +181,7 @@ export const DOCS: DocArticle[] = [
       {
         heading: "Setup",
         body: [
-          "Add products or connect your Meta catalog, then connect a payment provider in Integrations.",
+          "Add products or connect your Meta catalog, then connect Razorpay or Creem under Connectors, then Integrations.",
           "Turn on order automations to send confirmations and shipping updates automatically.",
         ],
       },
@@ -212,8 +212,8 @@ export const DOCS: DocArticle[] = [
     slug: "billing",
     module: "Account",
     title: "Plans and billing",
-    summary: "Change plan, update payment details and download invoices.",
+    summary: "Your plan, billing cycle, payment details and invoices.",
     link: { label: "Open billing", href: "/billing/your-plan" },
-    sections: [{ heading: "Good to know", body: ["Upgrades take effect immediately and are prorated. Downgrades apply at the next renewal.", "WhatsApp conversation fees from Meta are separate from your plan."] }],
+    sections: [{ heading: "Good to know", body: ["OmniConnect has one plan, Pro, billed monthly or yearly. The 14-day trial includes every feature.", "Switching between monthly and yearly takes effect when the current billing period ends; nothing is prorated.", "Invoices for every payment are under Billing, then Charges.", "WhatsApp conversation fees from Meta are separate from your plan and billed by Meta to your WhatsApp Business Account."] }],
   },
 ]

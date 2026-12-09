@@ -6,6 +6,9 @@ use Illuminate\Support\Facades\Route;
 // Called by the merchant's own Razorpay account (no app auth; X-Razorpay-Signature verified against
 // the webhook secret they saved when connecting).
 Route::post('connectors/razorpay/webhook', [RazorpayConnectorController::class, 'webhook']);
+// The buyer's /pay/complete page after a payment link (no session).
+Route::get('connectors/razorpay/requests/{id}/public-status', [RazorpayConnectorController::class, 'publicStatus'])
+    ->whereUuid('id')->middleware('throttle:30,1');
 
 Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('connectors/razorpay')->group(function () {
     Route::get('status', [RazorpayConnectorController::class, 'status']);

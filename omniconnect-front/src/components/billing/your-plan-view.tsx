@@ -15,35 +15,48 @@ import { EmptyState, ErrorState } from "@/components/shared/states"
 import { Stagger, StaggerItem } from "@/components/shared/motion"
 import { confirm } from "@/components/shared/confirm"
 import { BillingNav } from "@/components/billing/billing-nav"
-import { subscriptionsApi } from "@/api/billing.api"
+import { cycleLabel, planTitle } from "@/components/billing/labels"
+import { formatMinor, planPrice, subscriptionsApi, type PaymentMethod } from "@/api/billing.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
-import { formatCurrency, formatDate, formatNumber, humanize } from "@/lib/utils"
+import { formatDate, formatNumber, humanize } from "@/lib/utils"
+
+const PROVIDER_LABEL: Record<string, string> = { razorpay: "Razorpay", creem: "Creem", shopify: "Shopify" }
+
+async function openCreemPortal() {
+  try {
+    const { url } = await subscriptionsApi.portal()
+    window.open(url, "_blank", "noopener")
+  } catch (e) {
+    toast.error(errorMessage(e))
+  }
+}
 
 function PlanHero() {
   const current = useQuery({ queryKey: ["subscription", "current"], queryFn: subscriptionsApi.current })
-  const cancel = useMutate(() => subscriptionsApi.cancel(), { success: "Your plan will end at the close of this billing period", invalidate: [["subscription"]] })
-  const cancelChange = useMutate(() => subscriptionsApi.cancelChange(), { success: "Scheduled plan change cancelled", invalidate: [["subscription"]] })
-
-  const portal = async () => {
-    try {
-      const { url } = await subscriptionsApi.portal()
-      window.open(url, "_blank", "noopener")
-    } catch (e) {
-      toast.error(errorMessage(e))
-    }
-  }
+  const access = useQuery({ queryKey: ["subscription", "access"], queryFn: subscriptionsApi.access })
+  const plans = useQuery({ queryKey: ["plans"], queryFn: subscriptionsApi.plans })
+  const cancel = useMutate(() => subscriptionsApi.cancel({ cancel_at_cycle_end: true }), {
+    success: "Your plan will end at the close of this billing period",
+    invalidate: [["subscription"]],
+  })
+  const cancelChange = useMutate(() => subscriptionsApi.cancelChange(), { success: "Plan change discarded", invalidate: [["subscription"]] })
 
   if (current.isLoading) return <Skeleton className="h-48 rounded-[var(--radius-lg)]" />
   if (current.error) return <ErrorState error={current.error} onRetry={() => current.refetch()} />
   const sub = current.data
-  if (!sub)
+  if (!sub) {
+    const a = access.data
     return (
       <Card>
         <EmptyState
           icon={<Sparkles />}
-          title="You're not on a paid plan"
-          description="Choose a plan to keep sending campaigns and replying from the inbox."
+          title={a?.is_trial ? `You're on a free trial: ${a.trial_days_left} day${a.trial_days_left === 1 ? "" : "s"} left` : "You're not on a paid plan"}
+          description={
+            a?.is_trial
+              ? `Your trial ends on ${formatDate(a.trial_ends_at)}. Choose a plan to keep sending campaigns and replying from the inbox after that.`
+              : "Choose a plan to keep sending campaigns and replying from the inbox."
+          }
           action={
             <Link href="/billing/switch-plan" className={buttonClass("primary", "md")}>
               See plans
@@ -52,63 +65,106 @@ function PlanHero() {
         />
       </Card>
     )
+  }
 
-  const scheduled = (sub as typeof sub & { scheduled_change?: { plan_name?: string; effective_at?: string } | null }).scheduled_change
-  const price = sub.billing_cycle === "yearly" ? sub.plan?.price_yearly : sub.plan?.price_monthly
+  const plan = plans.data?.find((p) => p.plan_name === sub.plan_name && p.billing_cycle === sub.billing_cycle)
+  const price = plan ? planPrice(plan, sub.currency) : null
+  const scheduled = sub.scheduled_change
+  const pending = sub.pending_change
+  const live = sub.status === "active" || sub.status === "authenticated"
   return (
     <Card className="overflow-hidden">
       <div className="lagoon-pattern relative p-6 text-white">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={sub.status} className="bg-white/15 text-white" />
-              {sub.cancel_at_period_end && <Badge tone="warning">Ends {formatDate(sub.current_period_end)}</Badge>}
-              {scheduled && <Badge tone="accent">Switching to {scheduled.plan_name ?? "a new plan"} on {formatDate(scheduled.effective_at)}</Badge>}
+              {sub.cancel_at_cycle_end && <Badge tone="warning">Ends {formatDate(sub.current_end)}</Badge>}
+              {scheduled && (
+                <Badge tone="accent">
+                  Switching to {cycleLabel(scheduled.billing_cycle)} on {formatDate(scheduled.starts_at)}
+                </Badge>
+              )}
             </div>
             <motion.h2 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-3 text-[32px] font-semibold leading-none">
-              {sub.plan?.name ?? "Your plan"}
+              {planTitle(sub.plan_name)} {cycleLabel(sub.billing_cycle)}
             </motion.h2>
             <p className="mt-2 text-sm text-lagoon-fg/80">
-              {price !== undefined ? `${formatCurrency(price, sub.plan?.currency ?? "USD")} per ${sub.billing_cycle === "yearly" ? "year" : "month"}` : humanize(sub.billing_cycle)}
-              {sub.trial_ends_at && `, trial ends ${formatDate(sub.trial_ends_at)}`}
+              {price !== null ? `${formatMinor(price, sub.currency)} per ${sub.billing_cycle === "annual" ? "year" : "month"}` : cycleLabel(sub.billing_cycle)}
+              {sub.currency === "INR" && price !== null ? " plus GST" : ""}
+              {` · Billed through ${PROVIDER_LABEL[sub.provider] ?? humanize(sub.provider)}`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/billing/switch-plan" className={buttonClass("primary", "md")}>
-              Change plan
-            </Link>
-            <Button variant="secondary" onClick={portal}>
-              <ExternalLink /> Manage payment
-            </Button>
+            {sub.provider !== "shopify" && (
+              <Link href="/billing/switch-plan" className={buttonClass("primary", "md")}>
+                Change plan
+              </Link>
+            )}
+            {sub.provider === "creem" && (
+              <Button variant="secondary" onClick={openCreemPortal}>
+                <ExternalLink /> Manage payment
+              </Button>
+            )}
           </div>
         </div>
       </div>
-      <CardBody className="flex flex-wrap items-center gap-x-8 gap-y-3 text-sm">
-        <span className="flex items-center gap-2 text-muted">
-          <CalendarClock className="size-4" />
-          {sub.cancel_at_period_end ? "Access until" : "Renews on"} <span className="font-medium text-fg">{formatDate(sub.current_period_end)}</span>
-        </span>
-        <div className="ml-auto flex gap-2">
-          {scheduled ? (
-            <Button variant="ghost" size="sm" loading={cancelChange.isPending} onClick={() => cancelChange.mutate(undefined)}>
-              Cancel scheduled change
-            </Button>
-          ) : null}
-          {!sub.cancel_at_period_end && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-danger"
-              loading={cancel.isPending}
-              onClick={async () => {
-                if (await confirm({ title: "Cancel your subscription?", description: "You keep access until the end of the current billing period.", danger: true, confirmLabel: "Cancel plan" }))
-                  cancel.mutate(undefined)
-              }}
-            >
-              Cancel plan
-            </Button>
+      <CardBody className="space-y-3 text-sm">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+          <span className="flex items-center gap-2 text-muted">
+            <CalendarClock className="size-4" />
+            {sub.cancel_at_cycle_end ? "Access until" : "Current period"}{" "}
+            <span className="font-medium text-fg">
+              {sub.current_start && !sub.cancel_at_cycle_end ? `${formatDate(sub.current_start)} – ` : ""}
+              {formatDate(sub.current_end)}
+            </span>
+          </span>
+          {!sub.cancel_at_cycle_end && sub.charge_at && (
+            <span className="text-muted">
+              Next charge <span className="font-medium text-fg">{formatDate(sub.charge_at)}</span>
+            </span>
           )}
+          <div className="ml-auto flex gap-2">
+            {live && !sub.cancel_at_cycle_end && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-danger"
+                loading={cancel.isPending}
+                onClick={async () => {
+                  if (await confirm({ title: "Cancel your subscription?", description: `You keep access until ${formatDate(sub.current_end)}, the end of the current billing period.`, danger: true, confirmLabel: "Cancel plan" }))
+                    cancel.mutate(undefined)
+                }}
+              >
+                Cancel plan
+              </Button>
+            )}
+          </div>
         </div>
+        {scheduled && (
+          <p className="rounded-lg bg-surface-2 p-3 text-muted">
+            Your plan switches to <span className="font-medium text-fg">{cycleLabel(scheduled.billing_cycle)}</span> on {formatDate(scheduled.starts_at)}, when the current period
+            ends. Nothing is prorated.
+          </p>
+        )}
+        {pending && (
+          <div className="flex flex-col gap-2 rounded-lg bg-warning-soft p-3 sm:flex-row sm:items-center">
+            <p className="flex-1">
+              Your switch to {planTitle(pending.plan_name)} {cycleLabel(pending.billing_cycle)} is waiting for payment authorisation. It starts on {formatDate(sub.current_end)} once
+              authorised.
+            </p>
+            <div className="flex gap-2">
+              {pending.short_url && (
+                <a href={pending.short_url} className={buttonClass("primary", "sm")}>
+                  Complete payment
+                </a>
+              )}
+              <Button variant="ghost" size="sm" loading={cancelChange.isPending} onClick={() => cancelChange.mutate(undefined)}>
+                Discard
+              </Button>
+            </div>
+          </div>
+        )}
       </CardBody>
     </Card>
   )
@@ -119,7 +175,7 @@ function UsageCard() {
   const entries = Object.entries(usage.data ?? {})
   return (
     <Card>
-      <CardHeader title="Usage this period" description="Resets when your plan renews." />
+      <CardHeader title="Usage this period" description="Monthly counters reset at the start of each month." />
       <CardBody>
         {usage.isLoading ? (
           <Skeleton className="h-32" />
@@ -139,7 +195,7 @@ function UsageCard() {
                       <span className="font-medium text-fg">{formatNumber(v.used)}</span> / {v.limit === null ? "Unlimited" : formatNumber(v.limit)}
                     </span>
                   </div>
-                  <Progress value={v.limit === null ? 4 : pct} tone={pct >= 90 ? "danger" : pct >= 75 ? "warning" : "primary"} />
+                  <Progress value={v.limit === null ? 4 : v.limit === 0 ? 100 : pct} tone={v.limit === 0 || pct >= 90 ? "danger" : pct >= 75 ? "warning" : "primary"} />
                 </StaggerItem>
               )
             })}
@@ -152,7 +208,8 @@ function UsageCard() {
 
 function EntitlementsCard() {
   const ent = useQuery({ queryKey: ["subscription", "entitlements"], queryFn: subscriptionsApi.entitlements })
-  const entries = Object.entries(ent.data ?? {})
+  const features = Object.entries(ent.data?.features ?? {})
+  const limits = Object.entries(ent.data?.limits ?? {})
   return (
     <Card>
       <CardHeader title="Included in your plan" />
@@ -161,61 +218,81 @@ function EntitlementsCard() {
           <Skeleton className="h-32" />
         ) : ent.error ? (
           <ErrorState error={ent.error} onRetry={() => ent.refetch()} />
-        ) : entries.length === 0 ? (
+        ) : features.length + limits.length === 0 ? (
           <EmptyState compact title="No features listed" />
         ) : (
-          <ul className="grid gap-2 text-sm sm:grid-cols-2">
-            {entries.map(([k, v]) => (
-              <li key={k} className="flex items-center gap-2">
-                {v === false ? <X className="size-4 text-muted" /> : <Check className="size-4 text-primary" />}
-                <span className={v === false ? "text-muted line-through" : ""}>{humanize(k)}</span>
-                {typeof v === "number" && <span className="ml-auto tabular-nums text-muted">{formatNumber(v)}</span>}
-                {v === null && <span className="ml-auto text-muted">Unlimited</span>}
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-4">
+            {limits.length > 0 && (
+              <ul className="grid gap-2 text-sm sm:grid-cols-2">
+                {limits.map(([k, v]) => (
+                  <li key={k} className="flex items-center gap-2">
+                    <span className="text-muted">{humanize(k)}</span>
+                    <span className="ml-auto tabular-nums font-medium">{v === null ? "Unlimited" : formatNumber(v)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {features.length > 0 && (
+              <ul className="grid gap-2 border-t border-border pt-4 text-sm sm:grid-cols-2">
+                {features.map(([k, v]) => (
+                  <li key={k} className="flex items-center gap-2">
+                    {v ? <Check className="size-4 text-primary" /> : <X className="size-4 text-muted" />}
+                    <span className={v ? "" : "text-muted line-through"}>{humanize(k)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </CardBody>
     </Card>
   )
 }
 
+function describeMethod(pm: PaymentMethod): { title: string; detail?: string } {
+  if (pm.card) return { title: `${humanize(pm.card.network ?? "Card")} ending ${pm.card.last4 ?? "••••"}`, detail: pm.card.type ? `${humanize(pm.card.type)} card` : undefined }
+  if (pm.upi?.vpa) return { title: "UPI", detail: pm.upi.vpa }
+  if (pm.bank) return { title: "Netbanking", detail: pm.bank }
+  if (pm.wallet) return { title: "Wallet", detail: humanize(pm.wallet) }
+  return { title: pm.method === "upi" ? "UPI" : humanize(pm.method ?? "Card") }
+}
+
 function PaymentMethodCard() {
   const pm = useQuery({ queryKey: ["subscription", "payment-method"], queryFn: subscriptionsApi.paymentMethod })
-  const portal = async () => {
-    try {
-      const { url } = await subscriptionsApi.portal()
-      window.open(url, "_blank", "noopener")
-    } catch (e) {
-      toast.error(errorMessage(e))
-    }
-  }
+  const current = useQuery({ queryKey: ["subscription", "current"], queryFn: subscriptionsApi.current })
+  const creem = current.data?.provider === "creem"
+  const method = pm.data ? describeMethod(pm.data) : null
   return (
     <Card>
-      <CardHeader title="Payment method" action={<Button variant="ghost" size="sm" onClick={portal}>Update</Button>} />
+      <CardHeader
+        title="Payment method"
+        action={
+          creem ? (
+            <Button variant="ghost" size="sm" onClick={openCreemPortal}>
+              Update
+            </Button>
+          ) : undefined
+        }
+      />
       <CardBody>
         {pm.isLoading ? (
           <Skeleton className="h-16" />
         ) : pm.error ? (
           <ErrorState error={pm.error} onRetry={() => pm.refetch()} />
-        ) : pm.data ? (
+        ) : method ? (
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-14 items-center justify-center rounded-lg bg-gradient-to-br from-lagoon to-lagoon-2 text-white">
               <CreditCard className="size-5" />
             </span>
             <div className="text-sm">
-              <p className="font-medium">
-                {humanize(pm.data.brand ?? pm.data.type ?? "Card")} ending {pm.data.last4 ?? "••••"}
-              </p>
-              {pm.data.exp_month && (
-                <p className="text-muted">
-                  Expires {String(pm.data.exp_month).padStart(2, "0")}/{pm.data.exp_year}
-                </p>
-              )}
+              <p className="font-medium">{method.title}</p>
+              {method.detail && <p className="text-muted">{method.detail}</p>}
             </div>
           </div>
         ) : (
-          <p className="text-sm text-muted">No payment method on file.</p>
+          <p className="text-sm text-muted">
+            {creem ? "Your card is kept by Creem. Use Update to view or change it." : "No payment method on file yet. It appears here after your first payment."}
+          </p>
         )}
       </CardBody>
     </Card>

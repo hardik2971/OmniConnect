@@ -27,6 +27,30 @@ class OrderController extends Controller
         );
     }
 
+    /** POST /orders — add an order by hand: a contact, catalog items with quantities, shipping, notes, status. */
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'contact_id' => ['required', 'uuid'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+            'items.*.product_id' => ['required', 'uuid'],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'shipping_amount' => ['nullable', 'numeric', 'min:0', 'max:'.CommerceConstants::PRODUCT_PRICE_MAX],
+            'shipping_address' => ['nullable', 'string', 'max:1000'],
+            'note' => ['nullable', 'string', 'max:2000'],
+            'status' => ['nullable', Rule::in(CommerceConstants::ORDER_STATUSES)],
+            'payment_status' => ['nullable', Rule::in([CommerceConstants::PAYMENT_UNPAID, CommerceConstants::PAYMENT_PAID])],
+            'payment_method' => ['nullable', Rule::in([CommerceConstants::METHOD_ONLINE, CommerceConstants::METHOD_COD])],
+            'notify' => ['nullable', 'boolean'],
+        ]);
+        $result = $this->orders->createManual($data);
+        if (! $result['ok']) {
+            return $this->fail($result, 'Failed to create the order.');
+        }
+
+        return ApiResponse::created($result['order'], $result['sent'] ? 'Order created and the customer was notified.' : 'Order created.');
+    }
+
     /** POST /orders/export — every order matching the filters; `format=csv` adds a CSV string. */
     public function export(Request $request): JsonResponse
     {

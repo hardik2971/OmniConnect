@@ -22,9 +22,16 @@ export function BillingCallbackView() {
     if (ran.current) return
     ran.current = true
     const body = Object.fromEntries(params.entries())
-    const provider = body.provider ?? (body.checkout_id || body.request_id ? "creem" : "default")
-    const verify = provider === "creem" ? subscriptionsApi.verifyCreem : subscriptionsApi.verifyPayment
-    verify(body)
+    // Creem returns ?checkout_id&order_id&customer_id&subscription_id&product_id&request_id&signature,
+    // Razorpay ?razorpay_payment_id&razorpay_subscription_id&razorpay_signature, the Shopify add-on ?shopify_addon_id.
+    const verify: () => Promise<unknown> = body.shopify_addon_id
+      ? () => subscriptionsApi.verifyShopifyAddon(body.shopify_addon_id)
+      : body.razorpay_payment_id
+        ? () => subscriptionsApi.verifyPayment(body)
+        : body.subscription_id || body.checkout_id || body.request_id
+          ? () => subscriptionsApi.verifyCreem(body)
+          : () => Promise.reject(new Error("This page was opened without payment details."))
+    verify()
       .then(() => {
         qc.invalidateQueries({ queryKey: ["subscription"] })
         setState({ kind: "ok" })

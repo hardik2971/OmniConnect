@@ -59,12 +59,12 @@ export const websiteLd = () => ({
   url: site.url,
 });
 
-export const softwareLd = (offers?: { name: string; price: number }[]) => ({
+export const softwareLd = (offers?: { name: string; price: number; currency: string }[]) => ({
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   name: site.name,
   applicationCategory: "BusinessApplication",
-  operatingSystem: "Web, Android, iOS",
+  operatingSystem: "Web",
   description: site.description,
   url: site.url,
   ...(offers && {
@@ -72,7 +72,7 @@ export const softwareLd = (offers?: { name: string; price: number }[]) => ({
       "@type": "Offer",
       name: o.name,
       price: o.price,
-      priceCurrency: "INR",
+      priceCurrency: o.currency,
     })),
   }),
 });

@@ -13,5 +13,5 @@ export const metadata: Metadata = buildMetadata({
 });
 
 export default function SalesSolutionPage() {
-  return <SolutionPage solution={solution} visual={<FeatureVisualView visual="ctwa" />} />;
+  return <SolutionPage solution={solution} visual={<FeatureVisualView visual="calling" />} />;
 }

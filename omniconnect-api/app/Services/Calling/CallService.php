@@ -9,6 +9,7 @@ use App\Models\BusinessUser;
 use App\Models\Call;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\NotificationPreference;
 use App\Models\User;
 use App\Services\Contacts\ContactService;
 use App\Services\Inbox\ConversationService;
@@ -17,6 +18,7 @@ use App\Services\Notifications\NotificationService;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use App\Support\Phone;
 use App\Support\Realtime;
+use App\Support\Tenant;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -140,13 +142,35 @@ class CallService
     public function permissions(User $user): array
     {
         $calls = $user->hasAnyRole(['operator']);
+        // The member's own call settings (Settings › Notifications): whether new inbound calls ring them, and the ringtone.
+        $pref = ($businessId = Tenant::id())
+            ? NotificationPreference::withoutGlobalScopes()->where('business_id', $businessId)->where('user_id', $user->id)->first()
+            : null;
 
         return [
             'can_view_calls' => $calls || $user->hasAnyRole(['dashboard_viewer']),
             'can_make_calls' => $calls,
             'can_answer_calls' => $calls,
             'can_manage_settings' => $user->hasAnyRole([]),
+            'available_to_take_calls' => $pref?->available_to_take_calls ?? true,
+            'call_sound' => $pref?->call_sound ?? true,
         ];
+    }
+
+    /**
+     * Members rung for a new inbound call: active, accepted members who can answer calls (owner, administrator,
+     * operator) and have not turned off "Available to take calls". No preference row means available.
+     *
+     * @return list<string>
+     */
+    public function availableAgentIds(string $businessId): array
+    {
+        $members = BusinessUser::where('business_id', $businessId)->where('is_active', true)->whereNotNull('accepted_at')->get()
+            ->filter(fn ($m) => array_intersect((array) $m->roles, ['owner', 'administrator', 'operator']))->pluck('user_id')->values();
+        $unavailable = NotificationPreference::withoutGlobalScopes()->where('business_id', $businessId)
+            ->whereIn('user_id', $members->all())->where('available_to_take_calls', false)->pluck('user_id')->all();
+
+        return $members->reject(fn ($id) => in_array($id, $unavailable, true))->values()->all();
     }
 
     public function readiness(Business $b): array
@@ -531,12 +555,10 @@ class CallService
 
     private function notifyIncoming(Business $b, Call $call, Contact $contact): void
     {
-        $targets = $call->user_id ? [$call->user_id]
-            : BusinessUser::where('business_id', $b->id)->where('is_active', true)->whereNotNull('accepted_at')->get()
-                ->filter(fn ($m) => array_intersect((array) $m->roles, ['owner', 'administrator', 'operator']))->pluck('user_id')->values()->all();
+        $targets = $call->user_id ? [$call->user_id] : $this->availableAgentIds($b->id);
         if ($targets) {
             app(NotificationService::class)->notify($b->id, $targets, 'call', 'Incoming WhatsApp call', $contact->name ?: '+'.$contact->wa_id,
-                ['conversation_id' => $call->conversation_id, 'call_id' => $call->id, 'link' => '/inbox?conversation='.$call->conversation_id]);
+                ['conversation_id' => $call->conversation_id, 'call_id' => $call->id, 'link' => '/inbox?c='.$call->conversation_id]);
         }
     }
 }

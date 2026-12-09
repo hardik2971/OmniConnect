@@ -11,7 +11,7 @@ const visuals: Record<string, FeatureVisual> = {
   ecommerce: "commerce",
   education: "flow",
   healthcare: "automation",
-  "real-estate": "ctwa",
+  "real-estate": "ai-agent",
   "financial-services": "analytics",
   travel: "inbox",
 };

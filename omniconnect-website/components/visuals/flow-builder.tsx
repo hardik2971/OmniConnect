@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Bot, MousePointerClick, ShoppingBag, UserCheck, CheckCircle2, MessageSquareText } from "lucide-react";
+import { Bot, KeyRound, ShoppingBag, UserCheck, CheckCircle2, MessageSquareText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -21,12 +21,12 @@ type Node = {
 };
 
 const nodes: Node[] = [
-  { id: "trigger", x: 11, y: 30, title: "Ad click", body: "Summer sale, Reels", icon: MousePointerClick, tone: "trigger" },
+  { id: "trigger", x: 11, y: 30, title: "Keyword", body: "\"SALE\" or \"order\"", icon: KeyRound, tone: "trigger" },
   { id: "ask", x: 37, y: 30, title: "Ask", body: "What brings you here?", icon: MessageSquareText, tone: "message", chips: ["Shop", "My order"] },
   { id: "catalog", x: 64, y: 12, title: "Send catalogue", body: "8 products, in stock", icon: ShoppingBag, tone: "action" },
   { id: "ai", x: 64, y: 48, title: "AI agent", body: "Look up order status", icon: Bot, tone: "ai" },
   { id: "assign", x: 89, y: 12, title: "Assign to sales", body: "Round-robin", icon: UserCheck, tone: "end" },
-  { id: "resolved", x: 89, y: 48, title: "Resolved", body: "CSAT sent", icon: CheckCircle2, tone: "end" },
+  { id: "resolved", x: 89, y: 48, title: "Resolved", body: "Chat closed", icon: CheckCircle2, tone: "end" },
 ];
 
 const edges = [
@@ -49,7 +49,7 @@ export function FlowBuilder({ className }: { className?: string }) {
   return (
     <div
       role="img"
-      aria-label="A chatbot flow: an ad click asks what the visitor needs, then either sends the catalogue and assigns sales, or lets the AI agent resolve an order question."
+      aria-label="A chatbot flow: a keyword trigger asks what the customer needs, then either sends the catalogue and assigns sales, or lets the AI agent resolve an order question."
       className={cn(
         "relative aspect-[5/3] w-full overflow-hidden rounded-[1.75rem] border border-line bg-white",
         "[background-image:radial-gradient(circle,rgb(12_29_25/0.12)_1px,transparent_1px)] [background-size:22px_22px]",

@@ -177,7 +177,8 @@ class ShopifyAddonService
         $addon->save();
 
         try {
-            $returnUrl = ShopifyConfig::frontendUrl().'/billing/callback?'.http_build_query(['shopify_addon_id' => $addon->id]);
+            // Back to the Shopify store page, which verifies the charge (Commerce → Shopify store).
+            $returnUrl = ShopifyConfig::frontendUrl().'/commerce/shopify?'.http_build_query(['shopify_addon_id' => $addon->id]);
             $json = $this->shopify->graphql($shop, $token, ShopifyConfig::APP_SUBSCRIPTION_CREATE, [
                 'name' => ShopifyConfig::ADDON_NAME,
                 'returnUrl' => $returnUrl,

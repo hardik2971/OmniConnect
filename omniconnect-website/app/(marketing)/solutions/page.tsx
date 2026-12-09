@@ -48,7 +48,6 @@ export default function SolutionsPage() {
                     <li key={o.label}>
                       <span className="font-semibold">
                         {o.value}
-                        {o.suffix}
                       </span>{" "}
                       <span className={i === 0 ? "text-white/65" : "text-muted"}>{o.label}</span>
                     </li>

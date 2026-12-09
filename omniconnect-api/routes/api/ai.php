@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 
 // Reference: ai.routes (auth only, no role gate).
 Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('ai')->group(function () {
+    Route::get('status', [AiController::class, 'status']);
     Route::post('generate-image', [AiController::class, 'generateImage']);
     Route::post('campaign-copy', [AiController::class, 'campaignCopy']);
     Route::post('compliance-check', [AiController::class, 'complianceCheck']);

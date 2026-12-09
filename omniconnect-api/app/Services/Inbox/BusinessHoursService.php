@@ -6,6 +6,7 @@ use App\Models\Business;
 use App\Models\BusinessHours;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Support\Timezones;
 use Illuminate\Support\Carbon;
 
 /**
@@ -72,10 +73,7 @@ class BusinessHoursService
             $out[] = $byDay[$day] ?? ['day' => $day, 'enabled' => ! in_array($day, ['saturday', 'sunday'], true), 'start' => '09:00', 'end' => '18:00'];
         }
 
-        $timezone = (string) ($data['timezone'] ?? $tz);
-        if (! in_array($timezone, timezone_identifiers_list(), true)) {
-            $timezone = $tz;
-        }
+        $timezone = Timezones::normalize((string) ($data['timezone'] ?? $tz)) ?? Timezones::normalize($tz) ?? 'UTC';
 
         return ['timezone' => $timezone, 'enabled' => (bool) ($data['enabled'] ?? false), 'days' => $out];
     }

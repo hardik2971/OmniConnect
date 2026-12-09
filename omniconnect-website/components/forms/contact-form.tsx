@@ -8,7 +8,7 @@ import { FormSuccess } from "./form-success";
 import { useLeadGuard } from "./lead-guard";
 import { track } from "@/lib/analytics";
 
-const interests = ["Team inbox", "Campaigns", "Chatbots and AI", "WhatsApp calling", "Click-to-WhatsApp ads", "Enterprise plan", "API and integrations", "Something else"];
+const interests = ["Team inbox", "Campaigns", "Chatbots and AI", "WhatsApp calling", "Payments and commerce", "Team rollout", "API and integrations", "Something else"];
 
 export function ContactForm() {
   const [errors, setErrors] = useState<Record<string, string>>({});

@@ -313,6 +313,9 @@ class ShopifyIntegrationTest extends GrowthTestCase
         $start = $this->postJson('/api/v1/connectors/shopify/addon', [], $this->authHeaders())
             ->assertOk()->assertJsonPath('data.confirmation_url', 'https://acme-store.myshopify.com/admin/charges/9/confirm');
         $addonId = $start->json('data.addon_id');
+        // Approval returns the merchant to the Shopify store page, which verifies the charge.
+        Http::assertSent(fn ($r) => str_contains($r->data()['query'] ?? '', 'appSubscriptionCreate')
+            && (((array) ($r->data()['variables'] ?? []))['returnUrl'] ?? null) === 'https://app.example.test/commerce/shopify?shopify_addon_id='.$addonId);
         $this->assertSame('pending', ShopifyAddonSubscription::withoutGlobalScopes()->find($addonId)->status);
 
         $this->postJson('/api/v1/connectors/shopify/addon/verify', ['addon_id' => $addonId], $this->authHeaders())

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { UserMinus, UserPlus, Users } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Sheet } from "@/components/ui/dialog"
 import { Select } from "@/components/ui/input"
@@ -78,6 +79,8 @@ function MembersSheet({ team, onClose }: { team: Team | null; onClose: () => voi
 
 export function TeamsView() {
   const [open, setOpen] = useState<Team | null>(null)
+  const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names })
+  const memberOptions = (Array.isArray(users.data) ? users.data : []).map((u) => ({ value: u.id, label: u.name || u.email || u.id }))
   return (
     <>
       <PageHeader title="Teams" description="Group members so conversations can be routed to the right people." />
@@ -86,9 +89,18 @@ export function TeamsView() {
         api={teamsApi}
         entity="Team"
         fields={[
-          { name: "name", label: "Team name", required: true },
-          { name: "description", label: "Description", type: "textarea" },
+          { name: "name", label: "Team name", required: true, max: 100 },
+          { name: "description", label: "Description", type: "textarea", max: 255 },
+          {
+            name: "user_ids",
+            label: "Members",
+            type: "multiselect",
+            options: memberOptions,
+            hint: memberOptions.length ? "Chats routed to this team reach these people." : "Invite people under Settings › Team first.",
+          },
         ]}
+        toForm={(t) => ({ name: t.name, description: t.description ?? "", user_ids: (t.members ?? []).map((m) => m.id) })}
+        toBody={(v) => ({ name: v.name, description: v.description ?? null, user_ids: Array.isArray(v.user_ids) ? v.user_ids : [] })}
         onRowClick={setOpen}
         rowActions={(t) => [{ label: "Manage members", icon: <Users />, onSelect: () => setOpen(t) }]}
         columns={[
@@ -98,7 +110,10 @@ export function TeamsView() {
             sortable: true,
             cell: (t) => (
               <div>
-                <p className="font-medium">{t.name}</p>
+                <p className="flex items-center gap-2 font-medium">
+                  {t.name}
+                  {t.is_default && <Badge tone="primary">Default</Badge>}
+                </p>
                 {t.description && <p className="line-clamp-1 text-xs text-muted">{t.description}</p>}
               </div>
             ),

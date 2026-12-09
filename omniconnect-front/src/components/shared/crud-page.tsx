@@ -84,6 +84,7 @@ export function CrudSection<T extends { id: string }>({
           cell: (row) => (
             <div onClick={(e) => e.stopPropagation()}>
               <Menu
+                portal
                 trigger={(p) => (
                   <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${lower}`} {...p}>
                     <MoreHorizontal />

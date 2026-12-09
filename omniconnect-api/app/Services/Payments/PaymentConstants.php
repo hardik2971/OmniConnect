@@ -74,6 +74,9 @@ final class PaymentConstants
 
     public const USAGES = [self::USAGE_SINGLE, self::USAGE_MULTIPLE];
 
+    /** Buyer receipt page on the front end (FRONTEND_URL), shared by both providers. */
+    public const PAYMENT_COMPLETE_PATH = '/pay/complete';
+
     public const STATUS_ACTIVE = 'active';
 
     public const STATUS_PAID = 'paid';

@@ -18,6 +18,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('ca
         Route::patch('{id}', [CampaignController::class, 'update'])->whereUuid('id');
         Route::post('{id}/schedule', [CampaignController::class, 'schedule'])->whereUuid('id');
         Route::post('{id}/send-now', [CampaignController::class, 'sendNow'])->whereUuid('id');
+        Route::post('{id}/unschedule', [CampaignController::class, 'unschedule'])->whereUuid('id');
         Route::post('{id}/recipients/resend-failed', [CampaignController::class, 'resendFailed'])->whereUuid('id');
         Route::post('{id}/recipients/{contactId}/resend', [CampaignController::class, 'resendRecipient'])->whereUuid('id')->whereUuid('contactId');
         Route::delete('{id}', [CampaignController::class, 'destroy'])->whereUuid('id');

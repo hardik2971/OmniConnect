@@ -30,8 +30,8 @@ export const metadata: Metadata = {
     "WhatsApp team inbox",
     "WhatsApp chatbot",
     "WhatsApp marketing",
-    "Click to WhatsApp ads",
-    "Instagram automation",
+    "WhatsApp Business calling",
+    "WhatsApp broadcast",
     "WhatsApp CRM",
   ],
   openGraph: {

@@ -23,6 +23,29 @@ class AiController extends Controller
 {
     private const NOT_CONFIGURED = 'AI is not configured on the server.';
 
+    /**
+     * Which AI features this server can run, so the UI hides or explains AI actions instead of
+     * surfacing a 501. Text features (copy, compliance, flows, agent, summaries) share one provider.
+     */
+    public function status(): JsonResponse
+    {
+        $text = AiAgentService::isConfigured();
+
+        return ApiResponse::success([
+            'configured' => $text,
+            'image_configured' => AiImageService::isConfigured(),
+            'features' => [
+                'campaign_copy' => $text,
+                'compliance_check' => $text,
+                'generate_flow' => $text,
+                'agent' => $text,
+                'suggest_reply' => $text,
+                'conversation_summary' => $text,
+                'generate_image' => AiImageService::isConfigured(),
+            ],
+        ], 'AI status retrieved.');
+    }
+
     public function generateImage(Request $request, AiImageService $images): JsonResponse
     {
         $data = $request->validate(['prompt' => ['required', 'string', 'max:2000', 'regex:/\S/']]);
@@ -82,7 +105,11 @@ class AiController extends Controller
 
     public function getKnowledge(AiAgentService $agent): JsonResponse
     {
-        return ApiResponse::success(['available' => AiAgentService::isConfigured(), 'knowledge' => $agent->getKnowledge()], 'Knowledge retrieved.');
+        return ApiResponse::success([
+            'available' => AiAgentService::isConfigured(),
+            'knowledge' => $agent->getKnowledge(),
+            'knowledge_base_entries' => $agent->activeEntryCount(),
+        ], 'Knowledge retrieved.');
     }
 
     public function saveKnowledge(Request $request, AiAgentService $agent): JsonResponse

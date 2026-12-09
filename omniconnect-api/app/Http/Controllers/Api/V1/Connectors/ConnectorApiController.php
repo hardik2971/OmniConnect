@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Connectors;
 
 use App\Http\Controllers\Controller;
+use App\Models\ConnectorApiToken;
 use App\Services\Connectors\ConnectorApiLimitService;
 use App\Services\Connectors\ConnectorApiLogService;
 use App\Services\Connectors\ConnectorScopes;
@@ -27,9 +28,21 @@ class ConnectorApiController extends Controller
         return ApiResponse::success(ConnectorScopes::groups(), 'Connector scopes fetched successfully.');
     }
 
-    public function tokens(): JsonResponse
+    /**
+     * Paginated tokens (`data` is still the array of token rows, now with `pagination`), filtered by
+     * `status` = active (default) | expired | revoked | all, plus `counts` per status.
+     */
+    public function tokens(Request $request): JsonResponse
     {
-        return ApiResponse::success($this->tokens->list(), 'API tokens fetched successfully.');
+        $request->validate([
+            'status' => ['nullable', Rule::in(ConnectorTokenService::STATUSES)],
+            'search' => ['nullable', 'string', 'max:255'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+        $res = ApiResponse::paginated($this->tokens->paginate($request->query()), 'API tokens fetched successfully.');
+
+        return $res->setData($res->getData(true) + ['counts' => $this->tokens->statusCounts()]);
     }
 
     public function store(Request $request): JsonResponse
@@ -64,10 +77,16 @@ class ConnectorApiController extends Controller
             'token_id' => ['nullable', 'uuid'],
             'from_date' => ['nullable', 'date'],
             'to_date' => ['nullable', 'date'],
+            'search' => ['nullable', 'string', 'max:512'],
         ]);
 
-        return ApiResponse::paginated($this->logs->paginate($request->query()), 'API logs fetched successfully.',
-            fn ($log) => $this->logs->sanitize($log));
+        $page = $this->logs->paginate($request->query());
+        $names = ConnectorApiToken::query()
+            ->whereIn('id', collect($page->items())->pluck('connector_api_token_id')->filter()->unique()->values()->all())
+            ->pluck('name', 'id');
+
+        return ApiResponse::paginated($page, 'API logs fetched successfully.',
+            fn ($log) => $this->logs->sanitize($log) + ['token_name' => $names[$log->connector_api_token_id] ?? null]);
     }
 
     public function usage(): JsonResponse

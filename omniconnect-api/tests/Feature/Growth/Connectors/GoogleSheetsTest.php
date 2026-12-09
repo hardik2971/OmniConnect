@@ -41,9 +41,17 @@ class GoogleSheetsTest extends GrowthTestCase
 
         $this->getJson('/api/v1/connectors/google/access-token', $this->authHeaders())->assertOk()->assertJsonPath('data.access_token', 'ya29');
         $this->postJson('/api/v1/connectors/google/sheets/metadata', ['spreadsheet' => 'https://docs.google.com/spreadsheets/d/abc123/edit'], $this->authHeaders())
-            ->assertOk()->assertJsonPath('data.title', 'Leads');
+            ->assertOk()->assertJsonPath('data.title', 'Leads')
+            ->assertJsonPath('data.spreadsheet_id', 'abc123')
+            ->assertJsonPath('data.tabs.0.title', 'Sheet1');
         $this->postJson('/api/v1/connectors/google/sheets/read', ['spreadsheet' => 'abc123', 'range' => 'Sheet1!A1:B2'], $this->authHeaders())
             ->assertOk()->assertJsonPath('data.values.0.1', 'b');
+        // The Integrations screen previews a picked tab with an A1-quoted range.
+        $this->postJson('/api/v1/connectors/google/sheets/read', ['spreadsheet' => 'abc123', 'range' => "'Sheet1'!A1:Z10"], $this->authHeaders())
+            ->assertOk()->assertJsonStructure(['data' => ['range', 'values']]);
+        // The key is `spreadsheet` (not `spreadsheet_id`).
+        $this->postJson('/api/v1/connectors/google/sheets/metadata', ['spreadsheet_id' => 'abc123'], $this->authHeaders())
+            ->assertStatus(422);
         $this->postJson('/api/v1/connectors/google/sheets/append', ['spreadsheet' => 'abc123', 'range' => 'Sheet1', 'values' => [['x', 'y']]], $this->authHeaders())
             ->assertOk()->assertJsonPath('data.updated_rows', 1);
         $this->postJson('/api/v1/connectors/google/disconnect', [], $this->authHeaders())->assertOk();

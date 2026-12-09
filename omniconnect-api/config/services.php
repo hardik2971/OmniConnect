@@ -23,6 +23,9 @@ return [
         'flow_json_version' => env('META_FLOW_JSON_VERSION', '7.3'),
     ],
 
+    // Sign-up e-mail verification code: true|false; empty = on only when a real mailer is configured.
+    'auth' => ['signup_email_otp' => env('SIGNUP_EMAIL_OTP')],
+
     // AI provider for every AI feature: anthropic | openai (empty = whichever key is set, Anthropic first).
     'ai' => ['provider' => env('AI_PROVIDER')],
 

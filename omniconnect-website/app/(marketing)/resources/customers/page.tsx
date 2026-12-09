@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { buildMetadata } from "@/lib/seo";
-import { customerStories } from "@/content/resources";
+import { industryUseCases } from "@/content/resources";
 import { PageHero } from "@/components/marketing/page-hero";
-import { Testimonials } from "@/components/marketing/testimonials";
+import { UseCases } from "@/components/marketing/use-cases";
 import { CtaBand } from "@/components/marketing/cta-band";
 import { Monogram } from "@/components/marketing/integration-tile";
 import { Section, SectionHeader } from "@/components/ui/section";
@@ -10,8 +10,8 @@ import { Reveal } from "@/components/ui/reveal";
 import { LogoMarquee } from "@/components/visuals/logo-marquee";
 
 export const metadata: Metadata = buildMetadata({
-  title: "Customer stories",
-  description: "How D2C brands, real-estate developers, clinics, schools and hotels grow and support customers on WhatsApp with OmniConnect.",
+  title: "Use cases",
+  description: "How D2C brands, real-estate teams, clinics, schools and hotels can sell and support customers on WhatsApp with OmniConnect.",
   path: "/resources/customers",
 });
 
@@ -20,53 +20,46 @@ export default function CustomersPage() {
     <>
       <PageHero
         compact
-        crumbs={[{ name: "Customer stories", path: "/resources/customers" }]}
-        title="Results from teams who moved their customers to WhatsApp"
-        subtitle="Real numbers from businesses running sales, marketing and support on OmniConnect."
+        crumbs={[{ name: "Use cases", path: "/resources/customers" }]}
+        title="How teams use OmniConnect on WhatsApp"
+        subtitle="Common plays by industry, and the parts of OmniConnect each one is built with."
       />
       <Section>
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {customerStories.map((c, i) => (
-            <Reveal key={c.company} delay={(i % 3) * 0.06}>
+          {industryUseCases.map((c, i) => (
+            <Reveal key={c.industry} delay={(i % 3) * 0.06}>
               <article className="bubble flex h-full flex-col border border-line bg-white p-7">
                 <div className="flex items-center gap-3">
-                  <Monogram name={c.company} color={c.color} />
-                  <div>
-                    <h2 className="text-lg font-semibold">{c.company}</h2>
-                    <p className="text-sm text-muted">{c.industry}</p>
-                  </div>
+                  <Monogram name={c.industry} color={c.color} className="uppercase" />
+                  <h2 className="text-lg font-semibold">{c.industry}</h2>
                 </div>
                 <h3 className="mt-6 text-2xl leading-tight font-semibold">{c.headline}</h3>
-                <p className="mt-3 leading-relaxed text-muted">{c.summary}</p>
-                <dl className="mt-6 grid grid-cols-2 gap-3">
-                  {c.metrics.map((m) => (
-                    <div key={m.label} className="flex flex-col-reverse rounded-2xl bg-brand-50 p-4">
-                      <dt className="text-sm text-muted">{m.label}</dt>
-                      <dd className="font-display text-2xl font-semibold">{m.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <blockquote className="mt-6 border-l-2 border-volt-500 pl-4 text-ink/85">
-                  &ldquo;{c.quote}&rdquo;
-                  <footer className="mt-2 text-sm text-muted">
-                    {c.person}, {c.role}
-                  </footer>
-                </blockquote>
+                <p className="mt-3 flex-1 leading-relaxed text-muted">{c.summary}</p>
+                <div className="mt-6">
+                  <p className="text-sm text-muted">Built with</p>
+                  <ul className="mt-2 flex flex-wrap gap-2">
+                    {c.builtWith.map((b) => (
+                      <li key={b} className="rounded-full bg-brand-50 px-3 py-1 text-sm font-medium text-brand-600">
+                        {b}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </article>
             </Reveal>
           ))}
         </div>
       </Section>
       <Section tone="white">
-        <SectionHeader title="In their words" />
+        <SectionHeader title="By team" />
         <div className="mt-12">
-          <Testimonials />
+          <UseCases />
         </div>
       </Section>
       <section className="bg-paper py-14">
-        <LogoMarquee label="Their WhatsApp connects to" />
+        <LogoMarquee label="Connects to the tools you already use" />
       </section>
-      <CtaBand refName="customers-cta" title="Write the next story with us." />
+      <CtaBand refName="customers-cta" title="Put these plays to work for your team." />
     </>
   );
 }

@@ -26,7 +26,7 @@ const script: { step: Step; wait: number }[] = [
 const chats = [
   { name: "Priya Sharma", preview: "Indigo please", time: "now", unread: 2, active: true, color: "bg-brand-400" },
   { name: "Rahul K.", preview: "Is COD available?", time: "2m", unread: 1, color: "bg-volt-400" },
-  { name: "Meera (Instagram)", preview: "Price for the sand one?", time: "6m", color: "bg-[#f0a6ca]" },
+  { name: "Meera J.", preview: "Price for the sand one?", time: "6m", color: "bg-[#f0a6ca]" },
   { name: "Vikram S.", preview: "Thanks, received it!", time: "1h", color: "bg-tick" },
 ];
 

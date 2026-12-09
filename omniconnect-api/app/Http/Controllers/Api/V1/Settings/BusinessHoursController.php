@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Inbox\BusinessHoursService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
+use App\Support\Timezones;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -25,8 +26,9 @@ class BusinessHoursController extends Controller
 
     public function update(Request $request): JsonResponse
     {
+        // Browsers report legacy IANA links (Asia/Calcutta); accept them and store the canonical name.
         $data = $request->validate([
-            'timezone' => 'required|timezone',
+            'timezone' => ['required', 'string', 'max:64', Timezones::rule()],
             'enabled' => 'nullable|boolean',
             'days' => 'required|array|min:1|max:7',
             'days.*.day' => ['required', Rule::in(BusinessHoursService::DAYS)],
@@ -35,6 +37,7 @@ class BusinessHoursController extends Controller
             'days.*.end' => ['required', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
             'away_message' => 'nullable|string|max:1024',
         ]);
+        $data['timezone'] = Timezones::normalize($data['timezone']);
         $saved = $this->hours->save(Tenant::idOrFail(), $data);
         $saved['is_open_now'] = $this->hours->isWithinWorkingHours($saved);
 

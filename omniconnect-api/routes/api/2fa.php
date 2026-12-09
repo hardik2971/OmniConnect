@@ -12,5 +12,6 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('2f
         Route::post('setup-totp', [TwoFactorController::class, 'setupTotp']);
         Route::post('verify-totp', [TwoFactorController::class, 'verifyTotp']);
         Route::post('disable', [TwoFactorController::class, 'disable']);
+        Route::post('recovery-codes', [TwoFactorController::class, 'regenerateRecoveryCodes']);
     });
 });

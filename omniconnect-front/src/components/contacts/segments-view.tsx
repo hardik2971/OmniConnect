@@ -1,9 +1,10 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
-import { Eye, Plus, Trash2, Users, X } from "lucide-react"
+import { Eye, Megaphone, Plus, Trash2, Users, X } from "lucide-react"
 import { toast } from "sonner"
 import { attributeKeysApi, segmentsApi, tagsApi } from "@/api/contacts.api"
 import { Button } from "@/components/ui/button"
@@ -39,6 +40,7 @@ const OPERATORS: Record<string, { value: string; label: string }[]> = {
     { value: "not_equals", label: "is not" },
     { value: "contains", label: "contains" },
     { value: "is_set", label: "has any value" },
+    { value: "is_not_set", label: "has no value" },
   ],
   tag: [
     { value: "has", label: "has tag" },
@@ -58,10 +60,27 @@ function kindOf(field: string) {
   return "text"
 }
 
+/** The API stores `{match, filters:[{field, operator, value, key?}]}`; the builder edits `conditions`. */
 function parseRules(r: unknown): Rules {
-  const v = r as Partial<Rules> | null
-  return { match: v?.match === "any" ? "any" : "all", conditions: Array.isArray(v?.conditions) ? v!.conditions! : [] }
+  const v = r as { match?: string; conditions?: unknown; filters?: unknown } | null
+  const rows = Array.isArray(v?.conditions) ? v.conditions : Array.isArray(v?.filters) ? v.filters : []
+  const conditions = (rows as Record<string, unknown>[]).map((row) => {
+    let field = String(row.field ?? "")
+    if ((field === "attribute" || field === "attributes") && row.key) field = `attribute:${String(row.key)}`
+    else field = field.replace(/^attributes?\./, "attribute:")
+    if (field === "tags") field = "tag"
+    const kind = kindOf(field)
+    let operator = String(row.operator ?? "equals")
+    if (kind === "tag") operator = ["not_has", "has_none", "not_in", "not_equals"].includes(operator) ? "not_has" : "has"
+    else if (operator === "is_not_empty") operator = "is_set"
+    else if (operator === "is_empty") operator = "is_not_set"
+    const raw = Array.isArray(row.value) ? row.value[0] : row.value
+    return { field, operator, value: raw === undefined || raw === null ? "" : String(raw) }
+  })
+  return { match: v?.match === "any" ? "any" : "all", conditions }
 }
+
+const isValueless = (op: string) => op === "is_set" || op === "is_not_set"
 
 function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () => void; segment: Segment | null }) {
   const [name, setName] = useState("")
@@ -111,6 +130,8 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
     ...(Array.isArray(attrs.data) ? attrs.data : []).map((a) => ({ value: `attribute:${a}`, label: a })),
   ]
 
+  const incomplete = rules.conditions.some((c) => !isValueless(c.operator) && !c.value)
+
   const setCond = (i: number, patch: Partial<Condition>) =>
     setRules((r) => ({ ...r, conditions: r.conditions.map((c, j) => (j === i ? { ...c, ...patch } : c)) }))
 
@@ -126,7 +147,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => save.mutate(undefined)} loading={save.isPending} disabled={!name.trim() || rules.conditions.length === 0}>
+          <Button onClick={() => save.mutate(undefined)} loading={save.isPending} disabled={!name.trim() || rules.conditions.length === 0 || incomplete}>
             {segment ? "Save segment" : "Create segment"}
           </Button>
         </>
@@ -170,7 +191,10 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
                     <Select
                       aria-label="Field"
                       value={c.field}
-                      onChange={(e) => setCond(i, { field: e.target.value, operator: OPERATORS[kindOf(e.target.value)][0].value, value: "" })}
+                      onChange={(e) => {
+                        const k = kindOf(e.target.value)
+                        setCond(i, { field: e.target.value, operator: OPERATORS[k][0].value, value: k === "bool" ? "true" : "" })
+                      }}
                     >
                       {fieldOptions.map((o) => (
                         <option key={o.value} value={o.value}>
@@ -199,7 +223,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
                         <option value="true">Subscribed</option>
                         <option value="false">Opted out</option>
                       </Select>
-                    ) : c.operator === "is_set" ? (
+                    ) : isValueless(c.operator) ? (
                       <span />
                     ) : (
                       <Input aria-label="Value" type={kind === "date" ? "date" : "text"} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })} />
@@ -228,7 +252,9 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
         </div>
         <div className="flex items-center justify-between rounded-xl bg-primary-soft/50 px-4 py-3">
           <span className="text-sm">
-            {count === null ? (
+            {incomplete ? (
+              "Fill in every rule to preview who matches."
+            ) : count === null ? (
               "Preview how many contacts match."
             ) : (
               <>
@@ -239,7 +265,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
               </>
             )}
           </span>
-          <Button variant="outline" size="sm" loading={previewing} onClick={preview}>
+          <Button variant="outline" size="sm" loading={previewing} onClick={preview} disabled={incomplete}>
             <Eye /> Preview
           </Button>
         </div>
@@ -283,6 +309,7 @@ function SegmentContacts({ segment, onClose }: { segment: Segment | null; onClos
 }
 
 export function SegmentsView() {
+  const router = useRouter()
   const [dialog, setDialog] = useState<{ open: boolean; segment: Segment | null }>({ open: false, segment: null })
   const [viewing, setViewing] = useState<Segment | null>(null)
   return (
@@ -306,6 +333,7 @@ export function SegmentsView() {
         rowActions={(r) => [
           { label: "View contacts", icon: <Users />, onSelect: () => setViewing(r) },
           { label: "Edit rules", icon: <Eye />, onSelect: () => setDialog({ open: true, segment: r }) },
+          { label: "Send a campaign", icon: <Megaphone />, onSelect: () => router.push(`/campaigns/new?segment_id=${encodeURIComponent(r.id)}`) },
         ]}
         empty={{ title: "No segments yet", description: "Group contacts by tags or attributes, then target them in a campaign." }}
         columns={[

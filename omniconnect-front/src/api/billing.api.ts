@@ -1,62 +1,182 @@
 import { http } from "@/lib/http"
 import type { ListParams } from "@/types/api"
-import type { Plan, Subscription } from "@/types/models"
 
-export interface BillingDetails {
-  company_name?: string
-  email?: string
-  tax_id?: string
-  address_line1?: string
-  address_line2?: string
-  city?: string
-  state?: string
-  postal_code?: string
-  country?: string
+/** Invoice address (PUT /billing/details body and `billing_info` on GET). */
+export interface BillingInfo {
+  company_name: string
+  address_line1: string
+  address_line2?: string | null
+  address_line3?: string | null
+  city: string
+  zip: string
+  state: string
+  country: string
+  /** GSTIN; required when the country is India. */
+  tax_id?: string | null
 }
 
-export interface Charge {
-  id: string
-  description?: string
-  type?: string
+export type BillingProvider = "razorpay" | "creem" | "shopify"
+
+export interface BillingDetailsResponse {
+  billing_info: (BillingInfo & { id?: string; updated_at?: string }) | null
+  contact: { name?: string | null; email?: string | null; phone_number?: string | null }
+  /** Razorpay bills in INR (India); Creem bills in USD or EUR (everywhere else). */
+  checkout_provider: BillingProvider
+  checkout_currency: string | null
+}
+
+/** Volumes and cost for one bucket (cost in `currency` units, null when Meta didn't report it). */
+export interface MetaChargeRow {
+  cost: number | null
+  volume: number
+  paid_volume: number
+  free_volume: number
+}
+
+export interface MetaCharges {
+  source: "meta" | "estimate"
+  meta_error: string | null
+  currency: string | null
+  cost_available: boolean
+  timezone: string
+  from_date: string
+  to_date: string
+  totals: MetaChargeRow
+  by_category: (MetaChargeRow & { category: string })[]
+  by_country: (MetaChargeRow & { country: string })[]
+  daily: (MetaChargeRow & { date: string; cost_by_category: Record<string, number>; volume_by_category: Record<string, number> })[]
+}
+
+export type BillingCycle = "monthly" | "annual"
+
+/** GET /subscriptions/plans row: one per (plan_name, billing_cycle). INR in paise, USD/EUR in cents. */
+export interface SubscriptionPlan {
+  plan_name: string
+  billing_cycle: BillingCycle
+  display_name: string
+  /** INR, paise, pre-tax (Razorpay). */
   amount: number
-  currency?: string
-  status?: string
+  amount_usd_cents: number | null
+  amount_eur_cents: number | null
+  total_count: number
+  razorpay_plan_id: string | null
+  creem_product_id_usd: string | null
+  creem_product_id_eur: string | null
+  feature_highlights: { label: string; description?: string }[] | null
+  entitlements?: Entitlements | null
+}
+
+export interface SubscriptionPaymentRow {
+  id: string
+  subscription_id: string
+  /** Smallest currency unit (paise / cents). */
+  amount: number
+  currency: string
+  status: "paid" | "failed" | "refunded" | string
+  payment_date: string | null
+  failure_reason?: string | null
+  plan_name?: string | null
+  billing_cycle?: BillingCycle | null
+  provider?: BillingProvider | null
   created_at: string
 }
 
-export interface SubscriptionPayment {
+export interface CurrentSubscription {
   id: string
-  amount: number
-  currency?: string
+  plan_name: string
+  billing_cycle: BillingCycle
   status: string
-  plan_name?: string
-  invoice_number?: string
-  paid_at?: string | null
+  provider: BillingProvider
+  currency: string
+  current_start: string | null
+  current_end: string | null
+  charge_at: string | null
+  cancel_at_cycle_end: boolean
+  scheduled_billing_cycle: BillingCycle | null
+  quantity: number
+  paid_count: number
+  remaining_count: number
+  total_count: number
   created_at: string
+  payments: SubscriptionPaymentRow[]
+  pending_change: { id: string; plan_name: string; billing_cycle: BillingCycle; provider: BillingProvider; short_url: string | null; created_at: string | null } | null
+  scheduled_change: { id: string; billing_cycle: BillingCycle; starts_at: string | null } | null
+}
+
+export interface AccessStatus {
+  has_access: boolean
+  status: "subscribed" | "trial" | "expired"
+  is_trial: boolean
+  trial_ends_at: string | null
+  trial_days_left: number
+  has_active_subscription: boolean
+  plan_name: string | null
+  plan_display_name: string | null
+}
+
+export interface Entitlements {
+  limits: Record<string, number | null>
+  features: Record<string, boolean>
+  chatbot_node_types?: string[]
+}
+
+export interface PaymentMethod {
+  method: string | null
+  card?: { network?: string | null; last4?: string | null; type?: string | null }
+  upi?: { vpa?: string | null }
+  bank?: string
+  wallet?: string
+}
+
+/** POST /subscriptions and /subscriptions/change body. */
+export interface PlanChoiceBody {
+  plan_name: string
+  billing_cycle: BillingCycle
+  currency?: "USD" | "EUR"
+}
+
+/** Checkout result: Razorpay (short_url + razorpay_key_id), Creem (short_url = checkout page), or a scheduled Creem cycle switch (short_url null). */
+export interface CheckoutResult {
+  subscription: { id: string; razorpay_subscription_id?: string | null; provider?: BillingProvider; status?: string }
+  short_url: string | null
+  razorpay_key_id?: string | null
 }
 
 export const billingApi = {
-  details: () => http.get<BillingDetails>("/billing/details"),
-  updateDetails: (body: BillingDetails) => http.put<BillingDetails>("/billing/details", body),
-  charges: (params?: ListParams) => http.list<Charge>("/billing/charges", params),
+  details: () => http.get<BillingDetailsResponse>("/billing/details"),
+  updateDetails: (body: BillingInfo) => http.put<BillingInfo>("/billing/details", body),
+  charges: (params: { from_date: string; to_date: string }) => http.get<MetaCharges>("/billing/charges", params),
 }
 
 export const subscriptionsApi = {
-  plans: () => http.get<Plan[]>("/subscriptions/plans"),
-  access: () => http.get<{ has_access: boolean; reason?: string; trial_ends_at?: string | null }>("/subscriptions/access"),
-  entitlements: () => http.get<Record<string, number | boolean | null>>("/subscriptions/entitlements"),
-  current: () => http.get<Subscription | null>("/subscriptions/current"),
+  plans: () => http.get<SubscriptionPlan[]>("/subscriptions/plans"),
+  access: () => http.get<AccessStatus>("/subscriptions/access"),
+  entitlements: () => http.get<Entitlements>("/subscriptions/entitlements"),
+  current: () => http.get<CurrentSubscription | null>("/subscriptions/current"),
   usage: () => http.get<Record<string, { used: number; limit: number | null }>>("/subscriptions/usage"),
-  paymentMethod: () => http.get<{ brand?: string; last4?: string; exp_month?: number; exp_year?: number; type?: string } | null>("/subscriptions/payment-method"),
-  payments: (params?: ListParams) => http.list<SubscriptionPayment>("/subscriptions/payments", params),
-  subscribe: (body: { plan_id: string; billing_cycle: "monthly" | "yearly" }) =>
-    http.post<{ checkout_url?: string; subscription?: Subscription }>("/subscriptions", body),
-  change: (body: { plan_id: string; billing_cycle: "monthly" | "yearly" }) =>
-    http.post<{ checkout_url?: string; subscription?: Subscription }>("/subscriptions/change", body),
+  paymentMethod: () => http.get<PaymentMethod | null>("/subscriptions/payment-method"),
+  payments: (params?: ListParams) => http.list<SubscriptionPaymentRow>("/subscriptions/payments", params),
+  subscribe: (body: PlanChoiceBody) => http.post<CheckoutResult>("/subscriptions", body),
+  change: (body: PlanChoiceBody) => http.post<CheckoutResult>("/subscriptions/change", body),
   cancelChange: () => http.post("/subscriptions/change/cancel"),
-  cancel: (body?: { reason?: string }) => http.post("/subscriptions/cancel", body),
+  cancel: (body?: { cancel_at_cycle_end?: boolean }) => http.post("/subscriptions/cancel", body),
   portal: () => http.get<{ url: string }>("/subscriptions/creem-portal"),
   invoiceUrl: (paymentId: string) => http.get<{ url: string }>(`/subscriptions/payments/${paymentId}/invoice-url`),
-  verifyPayment: (body: Record<string, string>) => http.post<Subscription>("/subscriptions/verify-payment", body),
-  verifyCreem: (body: Record<string, string>) => http.post<Subscription>("/subscriptions/verify-creem-payment", body),
+  /** Our own invoice rendered as HTML (works for every provider). */
+  invoiceHtml: (paymentId: string) => http.blob(`/subscriptions/payments/${paymentId}/invoice`, { format: "html" }),
+  verifyPayment: (body: Record<string, string>) => http.post<{ verified: boolean; starts_at: string | null }>("/subscriptions/verify-payment", body),
+  verifyCreem: (body: Record<string, string>) => http.post<{ verified: boolean }>("/subscriptions/verify-creem-payment", body),
+  verifyShopifyAddon: (addonId: string) => http.post<{ id: string; status: string }>("/connectors/shopify/addon/verify", { addon_id: addonId }),
+}
+
+/** Amount in the smallest unit (paise / cents) → display string. */
+export function formatMinor(amount: number | null | undefined, currency: string) {
+  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format((amount ?? 0) / 100)
+}
+
+/** The plan price in the currency the business is billed in. */
+export function planPrice(plan: SubscriptionPlan, currency: string): number | null {
+  if (currency === "INR") return plan.amount
+  if (currency === "EUR") return plan.amount_eur_cents
+  return plan.amount_usd_cents
 }

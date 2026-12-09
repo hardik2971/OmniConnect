@@ -6,13 +6,14 @@ import { motion, useSpring, useTransform } from "framer-motion";
 import { getSignupUrl } from "@/lib/site";
 import { buttonClass } from "@/components/ui/button";
 import { formatINR } from "@/lib/utils";
+import { plan } from "@/content/plans";
 
 /** Model assumptions, shown to the user below the results. */
 const ASSUMPTIONS = {
   conversionLift: 0.25, // relative lift from faster, conversational follow-up
   aiDeflection: 0.4, // share of support chats resolved without an agent
   agentTimeFreed: 0.3, // share of agent cost freed by deflection + automation
-  planCost: 4999, // Growth plan, monthly billing
+  planCost: plan.prices.INR.monthly, // Pro plan, monthly billing in India
   metaCostPerLead: 2.5, // ≈ template messages per lead per month, at marketing rates
 };
 
@@ -120,7 +121,7 @@ export function RoiCalculator() {
           About <span className="mx-1 font-semibold text-white">{roi.toFixed(1)}x</span> return on spend
         </p>
         <div className="mt-auto flex flex-wrap gap-3 pt-10">
-          <Link href={getSignupUrl({ plan: "growth", ref: "roi-calculator" })} className={buttonClass("light", "md")}>
+          <Link href={getSignupUrl({ plan: plan.id, cycle: "monthly", ref: "roi-calculator" })} className={buttonClass("light", "md")}>
             Start free trial
           </Link>
           <Link href="/book-a-demo" className={buttonClass("outline-light", "md")}>
@@ -131,7 +132,7 @@ export function RoiCalculator() {
 
       <p className="text-sm leading-relaxed text-muted lg:col-span-2">
         Assumptions: a {ASSUMPTIONS.conversionLift * 100}% relative lift in conversion from instant WhatsApp replies and follow-ups;{" "}
-        {ASSUMPTIONS.aiDeflection * 100}% of support chats resolved by AI, freeing about {ASSUMPTIONS.agentTimeFreed * 100}% of agent time; Growth plan at
+        {ASSUMPTIONS.aiDeflection * 100}% of support chats resolved by AI, freeing about {ASSUMPTIONS.agentTimeFreed * 100}% of agent time; the {plan.name} plan at
         ₹{formatINR(ASSUMPTIONS.planCost)} a month plus about ₹{ASSUMPTIONS.metaCostPerLead} of Meta charges per lead. These are estimates based on customer
         medians, not a guarantee.
       </p>

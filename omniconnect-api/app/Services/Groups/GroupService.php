@@ -142,7 +142,12 @@ class GroupService
 
     public function create(Business $b, string $subject, ?string $description, array $participants, User $actor): Group
     {
-        $participants = array_values(array_unique(array_filter(array_map(fn ($p) => Phone::parse((string) $p)['wa_id'], $participants))));
+        $parsed = array_map(fn ($p) => ['raw' => (string) $p, 'phone' => Phone::parse((string) $p)], $participants);
+        $invalid = array_values(array_map(fn ($x) => $x['raw'], array_filter($parsed, fn ($x) => ! $x['phone']['valid'])));
+        if ($invalid) {
+            throw ValidationException::withMessages(['participants' => 'Add the country code to: '.implode(', ', array_slice($invalid, 0, 5)).(count($invalid) > 5 ? '…' : '').' (for example +919876543210).']);
+        }
+        $participants = array_values(array_unique(array_map(fn ($x) => $x['phone']['wa_id'], $parsed)));
         if (count($participants) > self::MAX_GROUP_CUSTOMERS) {
             throw ValidationException::withMessages(['participants' => 'A group can be created with at most '.self::MAX_GROUP_CUSTOMERS.' customers.']);
         }

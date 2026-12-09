@@ -108,13 +108,16 @@ class MemberService
         if ($m->accepted_at) {
             throw ValidationException::withMessages(['user' => 'This member has already joined.']);
         }
+        if (! $m->is_active) {
+            throw ValidationException::withMessages(['user' => 'This invitation was revoked. Re-enable the member first.']);
+        }
         $m->update(['invitation_token' => Str::random(48), 'invitation_expires_at' => now()->addDays(self::INVITATION_DAYS)]);
         $this->sendInvitationMail($business, $m->fresh(['user']), $inviter, false);
     }
 
     public function invitationUrl(string $token): string
     {
-        return rtrim((string) config('services.frontend_url'), '/').'/invitation?token='.urlencode($token);
+        return rtrim((string) config('services.frontend_url'), '/').'/accept-invite?token='.urlencode($token);
     }
 
     public function updateRoles(Business $business, BusinessUser $m, array $roles, User $actor): BusinessUser
@@ -188,7 +191,7 @@ class MemberService
                 config('app.name').' — your password was reset',
                 'Your password was reset',
                 "An administrator of {$business->name} reset your password.\n\nTemporary password: {$password}\n\nSign in and change it from your profile.",
-                rtrim((string) config('services.frontend_url'), '/').'/login',
+                rtrim((string) config('services.frontend_url'), '/').'/signin',
                 'Sign in',
             ));
         } catch (\Throwable $e) {
@@ -228,7 +231,7 @@ class MemberService
                     "You were added to {$business->name}",
                     "Welcome to {$business->name}",
                     "{$inviter->name} added you to {$business->name} on ".config('app.name').'. Sign in with the password they shared with you.',
-                    rtrim((string) config('services.frontend_url'), '/').'/login',
+                    rtrim((string) config('services.frontend_url'), '/').'/signin',
                     'Sign in',
                 ));
 

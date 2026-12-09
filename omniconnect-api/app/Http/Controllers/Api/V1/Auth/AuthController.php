@@ -36,6 +36,8 @@ class AuthController extends Controller
         if (! empty($data['otp'])) {
             $this->otp->verify($data['email'], 'email_verification', $data['otp']);
             $data['is_email_verified'] = true;
+        } elseif (AuthService::signupOtpRequired()) {
+            throw ValidationException::withMessages(['otp' => 'Enter the 6-digit code we sent to your email.']);
         }
 
         [$user, $business] = $this->auth->register($data);
@@ -86,13 +88,21 @@ class AuthController extends Controller
         $data = $request->validate([
             'challenge' => 'required_without:challenge_token|nullable|string',
             'challenge_token' => 'required_without:challenge|nullable|string',
-            'code' => 'required|string|max:10',
+            'code' => 'required_without:recovery_code|nullable|string|max:20',
+            'recovery_code' => 'required_without:code|nullable|string|max:20',
         ]);
         $challenge = $this->readChallenge($data['challenge'] ?? $data['challenge_token']);
         $user = User::findOrFail($challenge['user_id']);
         $business = Business::findOrFail($challenge['business_id']);
+        $twoFactor = app(\App\Services\TwoFactorService::class);
+        $recovery = $data['recovery_code'] ?? (($twoFactor->looksLikeRecoveryCode($data['code'] ?? null)) ? $data['code'] : null);
 
-        if ($business->two_factor_method === 'totp') {
+        if ($recovery !== null) {
+            // Single-use recovery code (issued when 2FA was turned on).
+            if (! $twoFactor->consumeRecoveryCode($business, $recovery)) {
+                throw ValidationException::withMessages(['code' => 'That recovery code is not valid or was already used.']);
+            }
+        } elseif ($business->two_factor_method === 'totp') {
             if (! app(\App\Services\TwoFactorService::class)->verifyTotp((string) $business->two_factor_secret, $data['code'])) {
                 throw ValidationException::withMessages(['code' => 'The code is incorrect.']);
             }
@@ -131,6 +141,12 @@ class AuthController extends Controller
         return ApiResponse::success($this->auth->issueToken($user, $data['business_id'], $request) + [
             'accounts' => $this->auth->accounts($user),
         ], 'Business switched');
+    }
+
+    /** Public: server capabilities the sign-up and app screens adapt to (no auth). */
+    public function config(): JsonResponse
+    {
+        return ApiResponse::success(AuthService::features());
     }
 
     public function me(Request $request): JsonResponse

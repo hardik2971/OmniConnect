@@ -2,10 +2,22 @@ import { http } from "@/lib/http"
 import type { ListParams } from "@/types/api"
 import type { Call, InitiateCallResult } from "@/types/models"
 
+export interface CallPermissions {
+  can_view_calls: boolean
+  can_make_calls: boolean
+  can_answer_calls: boolean
+  can_manage_settings: boolean
+  /** New inbound calls ring this member only when true. */
+  available_to_take_calls?: boolean
+  /** Play the ringtone for incoming calls. */
+  call_sound?: boolean
+}
+
 export const callingApi = {
   settings: () => http.get<Record<string, unknown>>("/calling/settings"),
   updateSettings: (body: Record<string, unknown>) => http.patch("/calling/settings", body),
-  permissions: () => http.get<Record<string, boolean>>("/calling/permissions"),
+  /** Role-based call permissions plus the caller's own call settings (from notification preferences). */
+  permissions: () => http.get<CallPermissions>("/calling/permissions"),
   readiness: () => http.get<{ ready: boolean; checks?: { key: string; label: string; ok: boolean; hint?: string }[] }>("/calling/readiness"),
   calls: (params?: ListParams & { direction?: string; status?: string }) => http.list<Call>("/calling/calls", params),
   call: (id: string) => http.get<Call>(`/calling/calls/${id}`),

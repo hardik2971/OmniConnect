@@ -78,7 +78,7 @@ export const legalDocs: LegalDoc[] = [
       {
         heading: "Fees",
         paragraphs: [
-          "Subscription fees are billed in advance for the chosen cycle. Meta's messaging charges are billed separately from your prepaid wallet. Taxes are added where applicable.",
+          "Subscription fees are billed in advance for the chosen cycle. Meta's messaging charges are billed by Meta to your WhatsApp Business Account and are not part of your subscription. Taxes are added where applicable.",
         ],
       },
       {
@@ -100,11 +100,11 @@ export const legalDocs: LegalDoc[] = [
   {
     slug: "refund",
     title: "Refund Policy",
-    summary: "When subscription fees and wallet balances can be refunded.",
+    summary: "When subscription fees can be refunded.",
     sections: [
       {
         heading: "Free trial",
-        paragraphs: ["Every self-serve plan starts with a 14-day free trial, so you can evaluate OmniConnect before paying anything."],
+        paragraphs: ["Every workspace starts with a 14-day free trial, with no card required, so you can evaluate OmniConnect before paying anything."],
       },
       {
         heading: "Subscriptions",
@@ -113,8 +113,8 @@ export const legalDocs: LegalDoc[] = [
         ],
       },
       {
-        heading: "Messaging wallet",
-        paragraphs: ["Unused wallet balance is refundable when you close your account, minus any charges already incurred with Meta."],
+        heading: "Meta messaging charges",
+        paragraphs: ["Meta bills messaging charges directly to your WhatsApp Business Account. OmniConnect does not collect them, so refunds for them are handled by Meta."],
       },
       {
         heading: "How to request a refund",

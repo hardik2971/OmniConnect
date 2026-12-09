@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Eye, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { Eye, MoreHorizontal, Pencil, Plus, RefreshCw, Send, Trash2 } from "lucide-react"
 import { messageTemplatesApi } from "@/api/templates.api"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Badge, StatusBadge } from "@/components/ui/badge"
@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { confirm } from "@/components/shared/confirm"
 import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
 import { WhatsAppPreview } from "@/components/templates/whatsapp-preview"
+import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { timeAgo } from "@/lib/utils"
@@ -33,15 +34,20 @@ export function YourTemplatesView() {
     invalidate: [["templates"]],
   })
   const remove = useMutate((id: string) => messageTemplatesApi.remove(id), { success: "Template deleted", invalidate: [["templates"]] })
+  const submit = useMutate((id: string) => messageTemplatesApi.update(id, { submit: true, allow_category_change: true }), {
+    success: "Template submitted to Meta for review",
+    invalidate: [["templates"]],
+  })
+  const connected = useWhatsAppConnected()
 
   return (
     <>
       <PageHeader
         title="Your templates"
-        description="Templates you've submitted to Meta. Only approved ones can be used in campaigns."
+        description="Drafts and templates you've submitted to Meta. Only approved ones can be used in campaigns."
         actions={
           <>
-            <Button variant="outline" loading={sync.isPending} onClick={() => sync.mutate(undefined)}>
+            <Button variant="outline" loading={sync.isPending} disabled={connected === false} onClick={() => sync.mutate(undefined)}>
               <RefreshCw /> Sync from Meta
             </Button>
             <Link href="/campaigns/templates/new" className={buttonClass("primary")}>
@@ -52,6 +58,7 @@ export function YourTemplatesView() {
       >
         <CampaignsNav />
       </PageHeader>
+      {connected === false && <ConnectWhatsAppNotice className="mb-4" />}
       <DataTable<MessageTemplate>
         rows={list.items}
         rowKey={(r) => r.id}
@@ -69,6 +76,7 @@ export function YourTemplatesView() {
           <>
             <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36" aria-label="Status">
               <option value="">Any status</option>
+              <option value="DRAFT">Draft</option>
               <option value="APPROVED">Approved</option>
               <option value="PENDING">Pending</option>
               <option value="REJECTED">Rejected</option>
@@ -130,11 +138,24 @@ export function YourTemplatesView() {
                     { label: "Preview", icon: <Eye />, onSelect: () => setPreview(r) },
                     { label: "Edit", icon: <Pencil />, onSelect: () => router.push(`/campaigns/templates/new?id=${r.id}`) },
                     {
+                      label: "Submit for review",
+                      icon: <Send />,
+                      hidden: r.status !== "DRAFT" || !!r.meta_template_id || connected !== true,
+                      onSelect: () => submit.mutate(r.id),
+                    },
+                    {
                       label: "Delete",
                       icon: <Trash2 />,
                       danger: true,
                       onSelect: async () => {
-                        if (await confirm({ title: `Delete ${r.name}?`, description: "It's also deleted from your WhatsApp Business account.", danger: true, confirmLabel: "Delete" }))
+                        if (
+                          await confirm({
+                            title: `Delete ${r.name}?`,
+                            description: r.meta_template_id ? "It's also deleted from your WhatsApp Business account." : "This draft was never sent to Meta.",
+                            danger: true,
+                            confirmLabel: "Delete",
+                          })
+                        )
                           remove.mutate(r.id)
                       },
                     },

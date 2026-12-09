@@ -195,7 +195,8 @@ class BotMessageService
         try {
             if ($kind === 'set') {
                 $res = $this->whatsApp->graph($business, 'GET', '/'.$ids[0].'/products', ['fields' => 'retailer_id', 'limit' => 30]);
-                foreach ($res['response']['data'] ?? [] as $p) {
+                $body = $res['response'] ?? $res; // graph() returns the decoded Graph body
+                foreach ($body['data'] ?? [] as $p) {
                     if (! empty($p['retailer_id'])) {
                         $retailerIds[] = (string) $p['retailer_id'];
                     }
@@ -203,8 +204,9 @@ class BotMessageService
             } else {
                 foreach (array_slice($ids, 0, 30) as $productId) {
                     $res = $this->whatsApp->graph($business, 'GET', '/'.$productId, ['fields' => 'retailer_id']);
-                    if (! empty($res['response']['retailer_id'])) {
-                        $retailerIds[] = (string) $res['response']['retailer_id'];
+                    $body = $res['response'] ?? $res; // graph() returns the decoded Graph body
+                    if (! empty($body['retailer_id'])) {
+                        $retailerIds[] = (string) $body['retailer_id'];
                     }
                 }
             }

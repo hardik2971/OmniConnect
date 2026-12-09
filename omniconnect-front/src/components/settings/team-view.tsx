@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Crown, KeyRound, LogOut } from "lucide-react"
+import { Crown, KeyRound, LogOut, Mail, UserCheck, UserX } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
 import { Badge, StatusBadge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -23,7 +23,7 @@ const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[
 
 const inviteFields: FieldDef[] = [
   { name: "name", label: "Full name", required: true },
-  { name: "email", label: "Email", type: "email", required: true },
+  { name: "email", label: "Email", type: "email", required: true, hint: "Where the invitation goes. It can't be changed later." },
   { name: "phone", label: "Phone", type: "tel" },
   { name: "roles", label: "Roles", type: "multiselect", options: roleOptions, required: true, hint: "Administrators can open every part of the workspace." },
 ]
@@ -83,6 +83,11 @@ export function TeamView() {
   const [transfer, setTransfer] = useState(false)
   const reset = useMutate((id: string) => usersApi.resetPassword(id), { success: "Password reset email sent" })
   const logout = useMutate((id: string) => usersApi.logoutSessions(id), { success: "Signed out of all devices" })
+  const resend = useMutate((id: string) => usersApi.resendInvitation(id), { success: "Invitation sent again", invalidate: [["users"]] })
+  const setActive = useMutate((v: { id: string; active: boolean }) => usersApi.update(v.id, { is_active: v.active }), {
+    success: "Member updated",
+    invalidate: [["users"]],
+  })
 
   return (
     <>
@@ -105,6 +110,12 @@ export function TeamView() {
         fields={inviteFields}
         formSize="lg"
         toForm={(u) => ({ name: u.name, email: u.email, phone: u.phone ?? "", roles: u.roles ?? [] })}
+        toBody={(v) => ({
+          name: typeof v.name === "string" ? v.name.trim() : v.name,
+          email: v.email,
+          phone: typeof v.phone === "string" && v.phone.trim() ? v.phone.trim() : null,
+          roles: Array.isArray(v.roles) ? v.roles : [],
+        })}
         columns={[
           {
             key: "name",
@@ -115,7 +126,7 @@ export function TeamView() {
                 <Avatar name={u.name} src={u.avatar_url} size={34} />
                 <div className="min-w-0">
                   <p className="truncate font-medium">
-                    {u.name} {u.id === me?.id && <span className="text-xs font-normal text-muted">(you)</span>}
+                    {u.name || u.email} {u.id === me?.id && <span className="text-xs font-normal text-muted">(you)</span>}
                   </p>
                   <p className="truncate text-xs text-muted">{u.email}</p>
                 </div>
@@ -136,13 +147,34 @@ export function TeamView() {
             ),
           },
           { key: "status", header: "Status", hideOnMobile: true, cell: (u) => <StatusBadge status={u.status ?? "active"} /> },
+          {
+            key: "teams",
+            header: "Teams",
+            hideOnMobile: true,
+            cell: (u) => <span className="text-muted">{(Array.isArray(u.teams) ? u.teams : []).map((t) => t.name).join(", ") || "—"}</span>,
+          },
           { key: "last_login_at", header: "Last active", hideOnMobile: true, cell: (u) => <span className="text-muted">{u.last_login_at ? timeAgo(u.last_login_at) : "Never"}</span> },
         ]}
         rowActions={(u) => [
-          { label: "Send password reset", icon: <KeyRound />, onSelect: () => reset.mutate(u.id), hidden: u.id === me?.id },
+          { label: "Resend invitation", icon: <Mail />, onSelect: () => resend.mutate(u.id), hidden: u.status !== "invited" },
+          { label: "Send password reset", icon: <KeyRound />, onSelect: () => reset.mutate(u.id), hidden: u.id === me?.id || u.status === "invited" },
+          {
+            label: u.status === "disabled" ? "Enable access" : "Disable access",
+            icon: u.status === "disabled" ? <UserCheck /> : <UserX />,
+            hidden: u.id === me?.id || !!u.is_owner,
+            onSelect: async () => {
+              const enable = u.status === "disabled"
+              if (
+                enable ||
+                (await confirm({ title: `Disable ${u.name}?`, description: "They are signed out and can't open this workspace until you enable them again.", danger: true, confirmLabel: "Disable" }))
+              )
+                setActive.mutate({ id: u.id, active: enable })
+            },
+          },
           {
             label: "Sign out everywhere",
             icon: <LogOut />,
+            hidden: u.id === me?.id,
             onSelect: async () => {
               if (await confirm({ title: `Sign ${u.name} out of every device?`, confirmLabel: "Sign out" })) logout.mutate(u.id)
             },

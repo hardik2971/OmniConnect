@@ -11,6 +11,7 @@ import { ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
 import { groupsApi } from "@/api/groups.api"
 import { useMutate } from "@/hooks/use-mutate"
+import { errorMessage } from "@/lib/http"
 import { timeAgo } from "@/lib/utils"
 
 /** Participants, invite link and join requests for one group. */
@@ -35,7 +36,7 @@ export function GroupPanel({ groupId }: { groupId: string }) {
         {invite.isLoading ? (
           <Skeleton className="h-10" />
         ) : invite.error ? (
-          <p className="text-sm text-muted">Invite links aren&apos;t available for this group.</p>
+          <p className="text-sm text-muted">{errorMessage(invite.error) || "Invite links aren't available for this group."}</p>
         ) : (
           <div className="space-y-2">
             <code className="block break-all rounded-lg bg-surface-2 px-3 py-2 text-xs">{invite.data?.link}</code>
@@ -105,6 +106,7 @@ export function GroupPanel({ groupId }: { groupId: string }) {
                   {p.name && <p className="text-[11px] text-muted">+{p.wa_id}</p>}
                 </div>
                 {p.is_admin && <Badge tone="primary">Admin</Badge>}
+                {p.status === "pending" && <Badge tone="warning">Invited</Badge>}
                 <Button
                   variant="ghost"
                   size="icon-sm"

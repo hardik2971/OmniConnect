@@ -41,8 +41,8 @@ function GroupList({ selected, onSelect, onCreate }: { selected: string | null; 
             <Button variant="ghost" size="icon-sm" aria-label="Sync groups from WhatsApp" loading={sync.isPending} onClick={() => sync.mutate(undefined)}>
               {!sync.isPending && <RefreshCw />}
             </Button>
-            <Button size="icon-sm" aria-label="New group" onClick={onCreate}>
-              <Plus />
+            <Button size="sm" aria-label="New group" onClick={onCreate}>
+              <Plus /> New group
             </Button>
           </div>
         </div>
@@ -319,7 +319,7 @@ export function GroupsView() {
           { name: "name", label: "Group name", required: true, max: 100 },
           { name: "description", label: "Description", type: "textarea" },
           ...(dialog === "create"
-            ? [{ name: "participants", label: "Participants", type: "chips" as const, placeholder: "+15550102030 then Enter", hint: "Phone numbers with country code. You can also share the invite link later." }]
+            ? [{ name: "participants", label: "Participants", type: "chips" as const, placeholder: "+15550102030 then Enter", hint: "Numbers with their country code, like +919876543210. They are invited once WhatsApp creates the group; you can also share the invite link from Group info." }]
             : []),
         ]}
         onSubmit={async (v) => {
@@ -332,7 +332,8 @@ export function GroupsView() {
               const g = await groupsApi.create({
                 name: String(v.name),
                 description: (v.description as string) || undefined,
-                participants: ((v.participants as string[]) ?? []).map((p) => p.replace(/[^\d]/g, "")),
+                // Keep the leading + so the API can read the country code.
+                participants: ((v.participants as string[]) ?? []).map((p) => p.trim().replace(/[^\d+]/g, "")).filter(Boolean),
               })
               if (g?.id) setSelected(g)
               toast.success("Group created")

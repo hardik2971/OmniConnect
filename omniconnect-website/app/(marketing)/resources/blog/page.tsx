@@ -8,7 +8,7 @@ import { Section } from "@/components/ui/section";
 
 export const metadata: Metadata = buildMetadata({
   title: "Blog",
-  description: "Playbooks, product guides and customer stories on WhatsApp marketing, sales, support and automation from the OmniConnect team.",
+  description: "Playbooks and product guides on WhatsApp marketing, sales, support and automation from the OmniConnect team.",
   path: "/resources/blog",
 });
 

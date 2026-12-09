@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
 import { BookOpen, Bot, MoreHorizontal, Pencil, Plus, Send, Sparkles, Trash2, X } from "lucide-react"
@@ -10,34 +10,53 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card"
 import { Input, Textarea } from "@/components/ui/input"
 import { Menu } from "@/components/ui/menu"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
 import { Tabs } from "@/components/ui/tabs"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
-import { ResourceFormDialog } from "@/components/shared/resource-form"
+import { ResourceFormDialog, type FieldDef } from "@/components/shared/resource-form"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
-import { knowledgeBaseApi } from "@/api/knowledge-base.api"
+import { knowledgeBaseApi, type KnowledgeEntryBody } from "@/api/knowledge-base.api"
 import { aiApi } from "@/api/automations.api"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
+import { AI_NOT_CONFIGURED, isAiUnavailable, useAiStatus } from "@/hooks/use-ai-status"
 import { errorMessage } from "@/lib/http"
 import { cn, formatDate, formatNumber } from "@/lib/utils"
 import type { KnowledgeBase, KnowledgeEntry } from "@/types/models"
 
-const kbFields = [
-  { name: "name", label: "Name", required: true },
-  { name: "description", label: "Description", type: "textarea" as const },
+/** "1 entry", "3 entries". */
+function countLabel(n: number | null | undefined, one: string, many: string) {
+  const v = n ?? 0
+  return `${formatNumber(v)} ${v === 1 ? one : many}`
+}
+
+const kbFields: FieldDef[] = [
+  { name: "name", label: "Name", required: true, max: 255 },
+  { name: "description", label: "Description", type: "textarea", max: 2000 },
 ]
-const entryFieldsFor = (cats: { id: string; name: string }[]) => [
-  { name: "question", label: "Question", required: true, placeholder: "How long does delivery take?" },
-  { name: "answer", label: "Answer", type: "textarea" as const, required: true },
-  { name: "category_id", label: "Category", type: "select" as const, options: cats.map((c) => ({ value: c.id, label: c.name })), placeholder: "No category" },
+const entryFieldsFor = (cats: { id: string; name: string }[]): FieldDef[] => [
+  { name: "question", label: "Question", required: true, max: 255, placeholder: "How long does delivery take?" },
+  { name: "answer", label: "Answer", type: "textarea", required: true, max: 20000 },
+  { name: "category_id", label: "Category", type: "select", options: cats.map((c) => ({ value: c.id, label: c.name })), placeholder: "No category" },
+  { name: "is_active", label: "The AI agent uses this answer", type: "switch", defaultValue: true },
 ]
+
+/** Form values → the entry payload the API accepts. */
+function entryBody(v: Record<string, unknown>) {
+  return {
+    question: String(v.question ?? "").trim(),
+    answer: String(v.answer ?? "").trim(),
+    category_id: (v.category_id as string | null) || null,
+    is_active: v.is_active !== false,
+  } satisfies KnowledgeEntryBody
+}
 
 function Entries({ kb }: { kb: KnowledgeBase }) {
   const qc = useQueryClient()
   const detail = useQuery({ queryKey: ["knowledge-bases", kb.id], queryFn: () => knowledgeBaseApi.get(kb.id) })
-  const cats = detail.data?.categories ?? kb.categories ?? []
+  const cats = useMemo(() => detail.data?.categories ?? kb.categories ?? [], [detail.data?.categories, kb.categories])
   const [category, setCategory] = useState<string>("")
   const [newCat, setNewCat] = useState("")
   const [editing, setEditing] = useState<KnowledgeEntry | null>(null)
@@ -49,7 +68,20 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
   const addCat = useMutate((name: string) => knowledgeBaseApi.addCategory(kb.id, { name }), { success: "Category added", invalidate: inv, onSuccess: () => setNewCat("") })
   const delCat = useMutate((id: string) => knowledgeBaseApi.removeCategory(id), { success: "Category removed", invalidate: inv })
   const delEntry = useMutate((id: string) => knowledgeBaseApi.removeEntry(id), { success: "Entry deleted", invalidate: inv })
-  const fields = entryFieldsFor(cats)
+  const toggleEntry = useMutate((e: KnowledgeEntry) => knowledgeBaseApi.updateEntry(e.id, { is_active: e.is_active === false }), {
+    success: (e) => (e.is_active === false ? "The AI agent will skip this entry" : "The AI agent will use this entry"),
+    invalidate: [...inv, ["ai-knowledge"]],
+  })
+  // Stable references: the form dialog resets whenever its fields or initial values change.
+  const fields = useMemo(() => entryFieldsFor(cats), [cats])
+  const createInitial = useMemo(() => ({ category_id: category, is_active: true }), [category])
+  const editInitial = useMemo(
+    () =>
+      editing
+        ? { question: editing.question ?? editing.title ?? "", answer: editing.answer ?? editing.content ?? "", category_id: editing.category_id ?? "", is_active: editing.is_active !== false }
+        : null,
+    [editing],
+  )
 
   return (
     <div className="space-y-4">
@@ -130,7 +162,25 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
           ),
         }}
         columns={[
-          { key: "q", header: "Question", cell: (e) => <span className="font-medium">{e.question ?? e.title}</span> },
+          {
+            key: "active",
+            header: "AI",
+            className: "w-16",
+            cell: (e) => (
+              <span onClick={(ev) => ev.stopPropagation()}>
+                <Switch
+                  checked={e.is_active !== false}
+                  onCheckedChange={() => toggleEntry.mutate(e)}
+                  label={e.is_active === false ? "Let the AI agent use this entry" : "Stop the AI agent using this entry"}
+                />
+              </span>
+            ),
+          },
+          {
+            key: "q",
+            header: "Question",
+            cell: (e) => <span className={cn("font-medium", e.is_active === false && "text-muted")}>{e.question ?? e.title}</span>,
+          },
           { key: "a", header: "Answer", cell: (e) => <p className="line-clamp-2 max-w-lg text-muted">{e.answer ?? e.content}</p> },
           {
             key: "cat",
@@ -165,12 +215,13 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
         title="New entry"
         size="lg"
         fields={fields}
-        initial={{ category_id: category }}
+        initial={createInitial}
         submitLabel="Add entry"
         onSubmit={async (v) => {
           try {
-            await knowledgeBaseApi.addEntry(kb.id, v as { question: string; answer: string; category_id?: string | null })
+            await knowledgeBaseApi.addEntry(kb.id, entryBody(v))
             qc.invalidateQueries({ queryKey: ["knowledge-bases"] })
+            qc.invalidateQueries({ queryKey: ["ai-knowledge"] })
             toast.success("Entry added")
           } catch (e) {
             toast.error(errorMessage(e))
@@ -184,11 +235,12 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
         title="Edit entry"
         size="lg"
         fields={fields}
-        initial={editing ? { question: editing.question ?? editing.title ?? "", answer: editing.answer ?? editing.content ?? "", category_id: editing.category_id ?? "" } : null}
+        initial={editInitial}
         onSubmit={async (v) => {
           try {
-            await knowledgeBaseApi.updateEntry(editing!.id, v as Partial<KnowledgeEntry>)
+            await knowledgeBaseApi.updateEntry(editing!.id, entryBody(v))
             qc.invalidateQueries({ queryKey: ["knowledge-bases"] })
+            qc.invalidateQueries({ queryKey: ["ai-knowledge"] })
             toast.success("Entry saved")
           } catch (e) {
             toast.error(errorMessage(e))
@@ -208,6 +260,7 @@ function KnowledgeBases() {
   const remove = useMutate((id: string) => knowledgeBaseApi.remove(id), { success: "Knowledge base deleted", invalidate: [["knowledge-bases"]] })
   const items = list.data?.items ?? []
   const selected = items.find((k) => k.id === selectedId) ?? items[0]
+  const dialogInitial = useMemo(() => (dialog?.kb ? { name: dialog.kb.name, description: dialog.kb.description ?? "" } : null), [dialog])
 
   if (list.isLoading) return <Skeleton className="h-96 rounded-[var(--radius-lg)]" />
   if (list.error) return <ErrorState error={list.error} onRetry={() => list.refetch()} />
@@ -245,7 +298,9 @@ function KnowledgeBases() {
                 >
                   <button className="min-w-0 flex-1 text-left" onClick={() => setSelectedId(kb.id)}>
                     <p className="truncate font-medium">{kb.name}</p>
-                    <p className="text-xs text-muted">{formatNumber(kb.entries_count ?? 0)} entries, updated {formatDate(kb.created_at)}</p>
+                    <p className="text-xs text-muted">
+                      {countLabel(kb.entries_count, "entry", "entries")}, updated {formatDate(kb.updated_at ?? kb.created_at)}
+                    </p>
                   </button>
                   <Menu
                     trigger={(p) => (
@@ -285,7 +340,7 @@ function KnowledgeBases() {
         onClose={() => setDialog(null)}
         title={dialog?.mode === "edit" ? "Edit knowledge base" : "New knowledge base"}
         fields={kbFields}
-        initial={dialog?.kb ? { name: dialog.kb.name, description: dialog.kb.description ?? "" } : null}
+        initial={dialogInitial}
         submitLabel={dialog?.mode === "edit" ? "Save" : "Create"}
         onSubmit={async (v) => {
           try {
@@ -331,7 +386,7 @@ function AgentKnowledgeEditor({ initial }: { initial: string }) {
           >
             Clear
           </Button>
-          <Button loading={save.isPending} disabled={text === initial} onClick={() => save.mutate(text)}>
+          <Button loading={save.isPending} disabled={text === initial || !text.trim()} onClick={() => save.mutate(text)}>
             Save knowledge
           </Button>
         </div>
@@ -342,20 +397,35 @@ function AgentKnowledgeEditor({ initial }: { initial: string }) {
 
 function AiAgent() {
   const k = useQuery({ queryKey: ["ai-knowledge"], queryFn: aiApi.knowledge })
+  const ai = useAiStatus()
   const [question, setQuestion] = useState("")
   const [thread, setThread] = useState<{ q: string; a: string }[]>([])
   const [busy, setBusy] = useState(false)
+  const entries = k.data?.knowledge_base_entries ?? 0
   const ask = async (e: React.FormEvent) => {
     e.preventDefault()
     const q = question.trim()
     if (!q) return
     setBusy(true)
     try {
-      const res = await aiApi.ask({ question: q })
+      // The last few turns give the agent context for follow-up questions.
+      const history = thread.slice(-4).flatMap((t) => [
+        { role: "user" as const, content: t.q },
+        { role: "assistant" as const, content: t.a },
+      ])
+      const res = await aiApi.ask({ question: q, history })
+      if (!res.available) {
+        toast.info(AI_NOT_CONFIGURED)
+        return
+      }
+      if (!res.hasKnowledge) {
+        toast.info("Add knowledge base entries or notes first. The agent only answers from what you give it.")
+        return
+      }
       setThread((t) => [...t, { q, a: res.answer }])
       setQuestion("")
     } catch (err) {
-      toast.error(errorMessage(err))
+      toast.error(isAiUnavailable(err) ? AI_NOT_CONFIGURED : errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -370,12 +440,29 @@ function AiAgent() {
           ) : k.error ? (
             <ErrorState error={k.error} onRetry={() => k.refetch()} />
           ) : (
-            <AgentKnowledgeEditor key={k.dataUpdatedAt} initial={k.data?.content ?? ""} />
+            <>
+              <p className="mb-3 rounded-lg bg-surface-2/60 px-3 py-2 text-[13px] text-muted">
+                {entries > 0
+                  ? `The agent also reads ${countLabel(entries, "active knowledge base entry", "active knowledge base entries")}.`
+                  : "No active knowledge base entries yet. Add some on the Knowledge bases tab so the agent can answer common questions."}
+              </p>
+              <AgentKnowledgeEditor key={k.dataUpdatedAt} initial={k.data?.knowledge?.content ?? ""} />
+            </>
           )}
         </CardBody>
       </Card>
       <Card className="flex flex-col">
         <CardHeader title="Try it" description="Ask what a customer might, and see how the agent answers." />
+        {k.isSuccess && (!ai.configured || k.data.available === false) ? (
+          <CardBody className="flex flex-1 flex-col">
+            <EmptyState
+              compact
+              icon={<Bot />}
+              title="AI isn't configured"
+              description="An administrator needs to connect an AI provider before the agent can answer. Your notes and knowledge base entries are saved and ready."
+            />
+          </CardBody>
+        ) : (
         <CardBody className="flex flex-1 flex-col gap-3">
           <div className="chat-wall scrollbar-thin flex min-h-[260px] flex-1 flex-col gap-2 overflow-y-auto rounded-xl p-3">
             {thread.length === 0 && !busy && (
@@ -417,6 +504,7 @@ function AiAgent() {
             </Button>
           </form>
         </CardBody>
+        )}
       </Card>
     </div>
   )

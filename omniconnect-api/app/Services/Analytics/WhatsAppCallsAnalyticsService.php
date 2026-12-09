@@ -276,7 +276,7 @@ class WhatsAppCallsAnalyticsService
             'answered_at' => AnalyticsSupport::iso($r->answered_at),
             'ended_at' => AnalyticsSupport::iso($r->ended_at),
             'duration' => AnalyticsSupport::formatDuration((int) ($r->duration_seconds ?? 0)),
-            'conversation_link' => $r->conversation_id ? "{$frontend}/inbox?conversation={$r->conversation_id}" : '',
+            'conversation_link' => $r->conversation_id ? "{$frontend}/inbox?c={$r->conversation_id}" : '',
             'recording_url' => '',
             'summary' => '',
         ], $rows);

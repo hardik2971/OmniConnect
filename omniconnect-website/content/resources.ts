@@ -1,86 +1,60 @@
 import type { LucideIcon } from "lucide-react";
 import { ShoppingBag, CalendarCheck, PackageSearch, UserPlus, HelpCircle, Star, RefreshCcw, CreditCard, GraduationCap } from "lucide-react";
 
-/* ---------- Customer stories ---------- */
+/* ---------- Use cases by industry ---------- */
 
-export type CustomerStory = {
-  company: string;
+/** Illustrative ways teams use OmniConnect. Generic: no named customers, quotes or invented results. */
+export type IndustryUseCase = {
   industry: string;
   headline: string;
   summary: string;
-  metrics: { value: string; label: string }[];
-  quote: string;
-  person: string;
-  role: string;
+  /** Product areas the play is built with. */
+  builtWith: string[];
   /** Monogram tile colour. */
   color: string;
 };
 
-export const customerStories: CustomerStory[] = [
+export const industryUseCases: IndustryUseCase[] = [
   {
-    company: "Loomcraft",
-    industry: "D2C fashion",
-    headline: "Moved 40% of COD orders to prepaid",
-    summary: "A COD confirmation flow with a one-tap UPI option cut refused deliveries and improved cash flow.",
-    metrics: [{ value: "40%", label: "COD to prepaid" }, { value: "52%", label: "fewer refused parcels" }],
-    quote: "Four in ten COD customers pay upfront when it is one tap away.",
-    person: "Kabir Anand",
-    role: "Founder",
+    industry: "E-commerce & D2C",
+    headline: "Confirm COD orders and offer a pay-now option",
+    summary: "A confirmation flow asks customers to confirm each cash-on-delivery order and offers a payment link or UPI QR code to pay upfront.",
+    builtWith: ["Automation", "Commerce and payments", "Shopify"],
     color: "#0b8a68",
   },
   {
-    company: "Northwind Realty",
     industry: "Real estate",
-    headline: "45% more site visits from the same ad budget",
-    summary: "Click-to-WhatsApp ads with a qualifying flow replaced landing pages and phone tag.",
-    metrics: [{ value: "45%", label: "more site visits" }, { value: "< 1 min", label: "first reply" }],
-    quote: "We reply to every lead in under a minute, even on Sunday nights.",
-    person: "Rohan Mehta",
-    role: "VP Sales",
+    headline: "Reply to every property enquiry straight away",
+    summary: "An instant qualifying flow shares brochures, asks budget and timeline, and assigns interested buyers to the right agent.",
+    builtWith: ["No-code chatbots", "Team inbox"],
     color: "#6d4aff",
   },
   {
-    company: "Bloom Pharmacy",
     industry: "Healthcare retail",
-    headline: "68% of support chats resolved by AI",
-    summary: "An AI agent trained on product and policy content now answers most questions instantly.",
-    metrics: [{ value: "68%", label: "AI resolution" }, { value: "4.8/5", label: "CSAT" }],
-    quote: "Our team finally has time for the conversations that need a pharmacist.",
-    person: "Farah Siddiqui",
-    role: "CX Lead",
+    headline: "Let an AI agent take routine product and policy questions",
+    summary: "An AI agent answers from your own product and policy content and hands anything complex to the team, with notes and history attached.",
+    builtWith: ["AI agent", "Team inbox"],
     color: "#0c5246",
   },
   {
-    company: "Skyline Academy",
     industry: "Education",
-    headline: "2.4x more counselling sessions booked",
-    summary: "A course-finder bot qualifies enquiries overnight and books counsellor slots automatically.",
-    metrics: [{ value: "2.4x", label: "sessions booked" }, { value: "22%", label: "higher enrolment" }],
-    quote: "Counsellors now speak only with applicants who are ready.",
-    person: "Meera Iyer",
-    role: "Admissions Director",
+    headline: "Qualify course enquiries around the clock",
+    summary: "A course-finder bot asks a few questions after hours, and follow-up sequences keep applicants engaged until a counsellor picks up.",
+    builtWith: ["No-code chatbots", "Follow-up sequences"],
     color: "#2fc596",
   },
   {
-    company: "Kesar & Co.",
-    industry: "Gourmet foods",
-    headline: "Sold out a launch in four hours",
-    summary: "Segmented WhatsApp broadcasts replaced email for product drops and festive campaigns.",
-    metrics: [{ value: "94%", label: "open rate" }, { value: "6x", label: "campaign ROI" }],
-    quote: "The segment builder does what our old CRM couldn't.",
-    person: "Ananya Rao",
-    role: "Head of Growth",
+    industry: "Food & retail",
+    headline: "Announce launches to the right segments",
+    summary: "Segmented broadcasts with approved templates carry product drops and festive offers, and replies land in the shared inbox.",
+    builtWith: ["Campaigns", "Contacts and segments"],
     color: "#5534f0",
   },
   {
-    company: "Coastline Resorts",
     industry: "Hospitality",
-    headline: "Twice the guest requests, same team",
-    summary: "A concierge inbox routes requests from cabs to late check-out to the right desk.",
-    metrics: [{ value: "2x", label: "requests handled" }, { value: "30%", label: "more upsell revenue" }],
-    quote: "Guests message us for everything now, and nothing gets lost.",
-    person: "Vikram Shetty",
-    role: "General Manager",
+    headline: "Run a concierge desk from one inbox",
+    summary: "Guest requests, from cabs to late check-out, are assigned to the right desk, with canned responses for the questions that come up every day.",
+    builtWith: ["Team inbox", "Canned responses"],
     color: "#083c35",
   },
 ];
@@ -97,7 +71,7 @@ export type ChatbotTemplate = {
 
 export const chatbotTemplates: ChatbotTemplate[] = [
   { name: "Lead qualification", category: "Sales", description: "Ask budget, timeline and need with buttons, score the lead and route hot ones to sales.", blocks: 9, icon: UserPlus },
-  { name: "Appointment booking", category: "Support", description: "Show available slots, confirm the booking and send a reminder the day before.", blocks: 11, icon: CalendarCheck },
+  { name: "Appointment requests", category: "Support", description: "Collect a preferred date and time in a WhatsApp Flows form and route the request to your team.", blocks: 11, icon: CalendarCheck },
   { name: "Order tracking", category: "Commerce", description: "Look up an order by phone or order ID and return live shipping status.", blocks: 6, icon: PackageSearch },
   { name: "Product finder", category: "Commerce", description: "Recommend products from your catalogue based on a few quick questions.", blocks: 12, icon: ShoppingBag },
   { name: "FAQ assistant", category: "Support", description: "Answer common questions from a menu, with handoff to an agent at any point.", blocks: 8, icon: HelpCircle },
@@ -113,9 +87,9 @@ export type Ebook = { title: string; description: string; pages: number; topic: 
 
 export const ebooks: Ebook[] = [
   { title: "The WhatsApp Marketing Handbook", description: "Opt-in strategies, template copy that gets approved, and a 30-day campaign calendar.", pages: 42, topic: "Marketing", color: "#0b8a68" },
-  { title: "Conversational Commerce in India", description: "Cart recovery, COD conversion and in-chat payments, with benchmarks from 200 brands.", pages: 36, topic: "Commerce", color: "#6d4aff" },
-  { title: "Designing Chatbots People Like", description: "Flow patterns, button copy and handoff rules from thousands of live bots.", pages: 28, topic: "Automation", color: "#0c5246" },
-  { title: "Support Teams on WhatsApp", description: "SLAs, staffing models and AI deflection targets for growing support teams.", pages: 31, topic: "Support", color: "#2fc596" },
+  { title: "Conversational Commerce in India", description: "Cart recovery, COD conversion and in-chat payments, with practical playbooks for each.", pages: 36, topic: "Commerce", color: "#6d4aff" },
+  { title: "Designing Chatbots People Like", description: "Flow patterns, button copy and handoff rules that keep conversations moving.", pages: 28, topic: "Automation", color: "#0c5246" },
+  { title: "Support Teams on WhatsApp", description: "Response-time targets, staffing models and AI deflection for growing support teams.", pages: 31, topic: "Support", color: "#2fc596" },
 ];
 
 /* ---------- Careers ---------- */
@@ -148,6 +122,6 @@ export const companyValues = [
 export const milestones = [
   { year: "2023", text: "Started as a shared inbox for three D2C brands in Bengaluru." },
   { year: "2024", text: "Became a Meta Business Partner and launched the no-code flow builder." },
-  { year: "2025", text: "Added the AI agent, Instagram automation and Razorpay payments." },
-  { year: "2026", text: "Launched WhatsApp Business Calling and crossed 3,000 businesses." },
+  { year: "2025", text: "Added the AI agent, WhatsApp Flows and Razorpay payments." },
+  { year: "2026", text: "Launched WhatsApp Business Calling." },
 ];

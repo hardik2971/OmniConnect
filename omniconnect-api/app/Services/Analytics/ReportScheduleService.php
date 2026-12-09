@@ -7,6 +7,7 @@ use App\Models\CallReportSchedule;
 use App\Models\InboxReportSchedule;
 use App\Models\User;
 use App\Support\Tenant;
+use App\Support\Timezones;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -25,12 +26,23 @@ class ReportScheduleService
         return $kind === 'calls' ? CallReportSchedule::class : InboxReportSchedule::class;
     }
 
-    /** Accept "Monday" as well as "monday". */
+    /** Accept "Monday" as well as "monday", "9:30"/"09:30:00" as "09:30", and legacy timezone links (Asia/Calcutta). */
     public static function normalizeDay(\Illuminate\Http\Request $request): void
     {
         if (is_string($request->input('report_day'))) {
             $request->merge(['report_day' => strtolower(trim($request->input('report_day')))]);
         }
+        if (is_string($request->input('send_time')) && preg_match('/^(\d{1,2}):(\d{2})(:\d{2})?$/', trim($request->input('send_time')), $m)) {
+            $request->merge(['send_time' => str_pad($m[1], 2, '0', STR_PAD_LEFT).':'.$m[2]]);
+        }
+        if (is_string($request->input('timezone')) && ($tz = Timezones::normalize($request->input('timezone')))) {
+            $request->merge(['timezone' => $tz]);
+        }
+    }
+
+    private static function sendTimeRule(): array
+    {
+        return ['sometimes', 'nullable', 'string', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'];
     }
 
     public static function weeklyRules(bool $create): array
@@ -41,7 +53,8 @@ class ReportScheduleService
             'recipients' => [$req, 'array', 'min:1'],
             'recipients.*' => ['required', 'email:rfc', 'max:255'],
             'report_day' => [$req, 'string', Rule::in(ReportScheduleMath::DAYS)],
-            'timezone' => ['sometimes', 'nullable', 'string', 'max:100', 'timezone:all'],
+            'timezone' => ['sometimes', 'nullable', 'string', 'max:100', Timezones::rule()],
+            'send_time' => self::sendTimeRule(),
             'is_active' => ['sometimes', 'boolean'],
         ];
     }
@@ -59,7 +72,8 @@ class ReportScheduleService
             'created_by' => $actor?->id,
             'recipients' => array_values($data['recipients']),
             'report_day' => strtolower($data['report_day']),
-            'timezone' => ($data['timezone'] ?? null) ?: AnalyticsSupport::businessZone(),
+            'timezone' => Timezones::normalize($data['timezone'] ?? null) ?? AnalyticsSupport::businessZone(),
+            'send_time' => ($data['send_time'] ?? null) ?: '09:00',
             'is_active' => $data['is_active'] ?? true,
         ]);
         if ($schedule->is_active) {
@@ -81,8 +95,13 @@ class ReportScheduleService
             $schedule->report_day = strtolower($data['report_day']);
         }
         if (! empty($data['timezone'])) {
-            $timing = $timing || $data['timezone'] !== $schedule->timezone;
-            $schedule->timezone = $data['timezone'];
+            $tz = Timezones::normalize($data['timezone']) ?? $data['timezone'];
+            $timing = $timing || $tz !== $schedule->timezone;
+            $schedule->timezone = $tz;
+        }
+        if (! empty($data['send_time'])) {
+            $timing = $timing || $data['send_time'] !== $schedule->send_time;
+            $schedule->send_time = $data['send_time'];
         }
         $activated = false;
         if (array_key_exists('is_active', $data)) {
@@ -101,10 +120,10 @@ class ReportScheduleService
         return $schedule;
     }
 
-    /** Stamp the next future run (report_day @ 09:00 in the schedule timezone). */
+    /** Stamp the next future run (report_day @ send_time, default 09:00, in the schedule timezone). */
     public function armWeekly(Model $schedule, $nowUtc = null): void
     {
-        $next = ReportScheduleMath::nextWeeklyDue($schedule->report_day, $schedule->timezone ?: AnalyticsSupport::DEFAULT_TIMEZONE, $nowUtc);
+        $next = ReportScheduleMath::nextWeeklyDue($schedule->report_day, $schedule->timezone ?: AnalyticsSupport::DEFAULT_TIMEZONE, $nowUtc, $schedule->send_time);
         $schedule->forceFill([
             'next_run_at' => $next?->utc(),
             'arm_token' => $next ? (string) \Illuminate\Support\Str::uuid() : null,
@@ -122,8 +141,16 @@ class ReportScheduleService
             'report_day' => ['sometimes', 'nullable', 'string', Rule::in(ReportScheduleMath::DAYS)],
             'recipients' => [$req, 'array', 'min:1'],
             'recipients.*' => ['required', 'email:rfc', 'max:255'],
+            'send_time' => self::sendTimeRule(),
+            'timezone' => ['sometimes', 'nullable', 'string', 'max:100', Timezones::rule()],
             'is_active' => ['sometimes', 'boolean'],
         ];
+    }
+
+    /** The zone an account schedule fires in: its own, else the business timezone. */
+    public static function accountZone(AccountReportSchedule $schedule): string
+    {
+        return $schedule->timezone ? AnalyticsSupport::resolveZone($schedule->timezone) : AnalyticsSupport::businessZone($schedule->business_id);
     }
 
     public function listAccount()
@@ -137,13 +164,18 @@ class ReportScheduleService
         $day = $repeat === 'week' ? strtolower($data['report_day'] ?? 'monday') : null;
         $this->assertSlotAvailable($repeat, $day);
 
+        $timezone = Timezones::normalize($data['timezone'] ?? null);
+        $sendTime = ($data['send_time'] ?? null) ?: '09:00';
+
         return AccountReportSchedule::create([
             'created_by' => $actor?->id,
             'repeat_every' => $repeat,
             'report_day' => $day,
             'recipients' => array_values($data['recipients']),
+            'send_time' => $sendTime,
+            'timezone' => $timezone,
             'is_active' => $data['is_active'] ?? true,
-            'next_sent_at' => ReportScheduleMath::accountNextDue($repeat, $day, AnalyticsSupport::businessZone())->utc(),
+            'next_sent_at' => ReportScheduleMath::accountNextDue($repeat, $day, $timezone ?? AnalyticsSupport::businessZone(), null, $sendTime)->utc(),
         ]);
     }
 
@@ -155,13 +187,16 @@ class ReportScheduleService
             $this->assertSlotAvailable($repeat, $day, $schedule->id);
         }
 
-        $schedule->update([
+        $schedule->fill([
             'repeat_every' => $repeat,
             'report_day' => $day,
             'recipients' => isset($data['recipients']) ? array_values($data['recipients']) : $schedule->recipients,
+            'send_time' => ($data['send_time'] ?? null) ?: ($schedule->send_time ?: '09:00'),
+            'timezone' => array_key_exists('timezone', $data) ? Timezones::normalize($data['timezone']) : $schedule->timezone,
             'is_active' => $data['is_active'] ?? $schedule->is_active,
-            'next_sent_at' => ReportScheduleMath::accountNextDue($repeat, $day, AnalyticsSupport::businessZone($schedule->business_id))->utc(),
         ]);
+        $schedule->next_sent_at = ReportScheduleMath::accountNextDue($repeat, $day, self::accountZone($schedule), null, $schedule->send_time)->utc();
+        $schedule->save();
 
         return $schedule;
     }

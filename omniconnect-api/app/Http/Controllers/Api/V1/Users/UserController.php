@@ -62,6 +62,41 @@ class UserController extends Controller
         return ApiResponse::success($rows);
     }
 
+    /** GET /users/me — the signed-in member's own profile (any role). */
+    public function me(Request $request): JsonResponse
+    {
+        return ApiResponse::success($this->members->format($this->membership($request->user()->id), $this->business()));
+    }
+
+    /**
+     * PATCH /users/me {name?, phone?, country_code?} — any role edits their own profile.
+     * Password: PUT /auth/change-password; photo: POST/DELETE /users/profile-picture.
+     */
+    public function updateMe(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => 'sometimes|string|min:2|max:255',
+            'phone' => ['sometimes', 'nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]*$/'],
+            'country_code' => 'sometimes|nullable|string|max:10',
+        ]);
+        $user = $request->user();
+        $patch = [];
+        if (array_key_exists('name', $data)) {
+            $patch['name'] = trim($data['name']);
+        }
+        if (array_key_exists('phone', $data)) {
+            $patch['phone_number'] = $data['phone'] !== null && trim($data['phone']) !== '' ? trim($data['phone']) : null;
+        }
+        if (array_key_exists('country_code', $data)) {
+            $patch['country_code'] = $data['country_code'] ?: null;
+        }
+        if ($patch) {
+            $user->update($patch);
+        }
+
+        return ApiResponse::success($this->members->format($this->membership($user->id), $this->business()), 'Profile saved');
+    }
+
     public function show(string $id): JsonResponse
     {
         return ApiResponse::success($this->members->format($this->membership($id), $this->business()));
@@ -98,8 +133,13 @@ class UserController extends Controller
         ]);
         $business = $this->business();
         $m = $this->membership($id);
+        // The edit dialog re-sends unchanged fields; only real changes are applied (and checked).
         if (isset($data['roles'])) {
-            $this->members->updateRoles($business, $m, $data['roles'], $request->user());
+            $current = (array) ($m->roles ?? []);
+            $next = (array) $data['roles'];
+            if (array_diff($next, $current) || array_diff($current, $next)) {
+                $this->members->updateRoles($business, $m, $data['roles'], $request->user());
+            }
         }
         if (array_key_exists('is_active', $data)) {
             if ($business->owner_user_id === $m->user_id || $m->user_id === $request->user()->id) {
@@ -115,7 +155,8 @@ class UserController extends Controller
             }
         }
         // Profile fields only for users who belong to this business alone (they are global to the account).
-        $profile = array_filter(['name' => $data['name'] ?? null, 'phone_number' => $data['phone'] ?? null], fn ($v) => $v !== null);
+        $profile = array_filter(['name' => isset($data['name']) ? trim($data['name']) : null, 'phone_number' => $data['phone'] ?? null], fn ($v) => $v !== null);
+        $profile = array_filter($profile, fn ($v, $k) => (string) $m->user?->{$k} !== (string) $v, ARRAY_FILTER_USE_BOTH);
         if ($profile) {
             if (BusinessUser::where('user_id', $m->user_id)->where('business_id', '!=', $business->id)->exists() && $m->user_id !== $request->user()->id) {
                 throw ValidationException::withMessages(['name' => 'This user belongs to other businesses; only they can edit their profile.']);
@@ -141,6 +182,16 @@ class UserController extends Controller
         $this->members->resetPassword($this->business(), $this->membership($id));
 
         return ApiResponse::success(null, 'A temporary password was emailed to the user.');
+    }
+
+    /** POST /users/{id}/resend-invitation — new token + e-mail for a pending invite. */
+    public function resendInvitation(Request $request, string $id): JsonResponse
+    {
+        $business = $this->business();
+        $m = $this->membership($id);
+        $this->members->resendInvitation($business, $m, $request->user());
+
+        return ApiResponse::success($this->members->format($m->fresh(['user']), $business), 'Invitation sent');
     }
 
     public function logoutSessions(string $id): JsonResponse

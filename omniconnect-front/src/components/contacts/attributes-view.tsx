@@ -48,7 +48,13 @@ export function AttributesView() {
         fields={[
           { name: "name", label: "Name", required: true, placeholder: "city", max: 255 },
           { name: "type", label: "Type", type: "select", options: TYPES, defaultValue: "text" },
-          { name: "options", label: "Dropdown options", type: "chips", hint: "Only used when the type is Dropdown." },
+          {
+            name: "options",
+            label: "Dropdown options",
+            type: "chips",
+            hint: "The choices people can pick from. Press Enter after each.",
+            showWhen: (v) => v.type === "dropdown",
+          },
         ]}
         toBody={(v) => ({ ...v, options: v.type === "dropdown" ? v.options : [] })}
         columns={[

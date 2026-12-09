@@ -1,8 +1,12 @@
 "use client"
 
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { DollarSign, ShoppingCart, Undo2, Users } from "lucide-react"
-import { StatusBadge } from "@/components/ui/badge"
+import { Banknote, ExternalLink, ShoppingCart, Undo2, Wallet } from "lucide-react"
+import { Badge, StatusBadge } from "@/components/ui/badge"
+import { buttonClass } from "@/components/ui/button"
+import { Select } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { StatCard } from "@/components/shared/stat-card"
@@ -10,27 +14,42 @@ import { CommerceNav } from "@/components/commerce/commerce-nav"
 import { ShopifyConnectionCard, useShopifyStatus } from "@/components/commerce/shopify-shared"
 import { shopifyApi, type ShopifyOrder } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
-import { formatCurrency, formatDate } from "@/lib/utils"
+import { formatCurrency, formatDate, humanize, timeAgo } from "@/lib/utils"
+
+const COD_STATUSES = ["pending", "confirmed", "cancelled"]
 
 export function ShopifyOrdersView() {
   const status = useShopifyStatus()
   const connected = !!status.data?.connected
+  const [cod, setCod] = useState("")
   const stats = useQuery({ queryKey: ["shopify", "stats"], queryFn: shopifyApi.stats, enabled: connected })
-  const list = useList<ShopifyOrder>(["shopify", "orders"], (p) => shopifyApi.orders(p), { enabled: connected })
-  const s = stats.data ?? {}
+  const list = useList<ShopifyOrder>(["shopify", "orders"], (p) => shopifyApi.orders(p), { enabled: connected, filters: { cod_status: cod || undefined } })
+  const s = stats.data
+  // Store figures are in the shop's currency (from the stats, else the connected shop).
+  const currency = (s?.currency || status.data?.currency || "USD").toUpperCase()
 
   return (
     <>
       <PageHeader title="Shopify orders" description="Orders from your Shopify store, with the WhatsApp updates sent for each." />
       <CommerceNav />
-      <ShopifyConnectionCard />
-      {connected && (
+      {status.isLoading ? (
+        <Skeleton className="h-32" />
+      ) : !connected ? (
+        <ShopifyConnectionCard description="Connect your Shopify store to sync its orders and send order updates on WhatsApp." />
+      ) : (
         <>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="Orders" value={s.orders ?? s.total_orders} loading={stats.isLoading} icon={<ShoppingCart />} />
-            <StatCard label="Revenue" value={s.revenue ?? s.total_revenue} format={(n) => formatCurrency(n)} loading={stats.isLoading} icon={<DollarSign />} tone="accent" />
-            <StatCard label="Messages sent" value={s.messages_sent ?? s.notifications_sent} loading={stats.isLoading} icon={<Users />} tone="info" />
-            <StatCard label="Carts recovered" value={s.recovered_carts ?? s.carts_recovered} loading={stats.isLoading} icon={<Undo2 />} tone="warning" />
+            <StatCard label="Orders" value={s?.orders.total} loading={stats.isLoading} icon={<ShoppingCart />} />
+            <StatCard label="Revenue" value={s?.revenue} format={(n) => formatCurrency(n, currency)} loading={stats.isLoading} icon={<Wallet />} tone="accent" />
+            <StatCard
+              label="COD awaiting confirmation"
+              value={s?.orders.cod_pending}
+              hint={s ? `${s.orders.cod_confirmed} confirmed · ${s.orders.cod_cancelled} cancelled` : undefined}
+              loading={stats.isLoading}
+              icon={<Banknote />}
+              tone="warning"
+            />
+            <StatCard label="Carts recovered" value={s?.carts.recovered} hint={s ? `of ${s.carts.total} abandoned` : undefined} loading={stats.isLoading} icon={<Undo2 />} tone="info" />
           </div>
           <DataTable<ShopifyOrder>
             rows={list.items}
@@ -43,10 +62,25 @@ export function ShopifyOrdersView() {
             onPageChange={list.setPage}
             search={list.search}
             onSearch={list.setSearch}
-            searchPlaceholder="Search orders"
+            searchPlaceholder="Search by order number, customer or phone"
+            toolbar={
+              <Select aria-label="Cash on delivery" value={cod} onChange={(e) => { setCod(e.target.value); list.setPage(1) }} className="h-9 w-44">
+                <option value="">All orders</option>
+                {COD_STATUSES.map((c) => <option key={c} value={c}>COD {humanize(c).toLowerCase()}</option>)}
+              </Select>
+            }
             empty={{ title: "No Shopify orders yet", description: "New store orders sync here automatically." }}
             columns={[
-              { key: "order", header: "Order", cell: (o) => <span className="font-medium">{o.name ?? `#${o.order_number ?? o.id}`}</span> },
+              {
+                key: "order",
+                header: "Order",
+                cell: (o) => (
+                  <div>
+                    <p className="font-medium">#{o.order_number ?? o.id.slice(0, 8)}</p>
+                    {typeof o.item_count === "number" && <p className="text-xs text-muted">{o.item_count} item{o.item_count === 1 ? "" : "s"}</p>}
+                  </div>
+                ),
+              },
               {
                 key: "customer",
                 header: "Customer",
@@ -57,10 +91,40 @@ export function ShopifyOrdersView() {
                   </div>
                 ),
               },
-              { key: "total", header: "Total", cell: (o) => <span className="tabular-nums">{formatCurrency(Number(o.total_price), o.currency)}</span> },
-              { key: "payment", header: "Payment", cell: (o) => <StatusBadge status={o.financial_status ?? "pending"} /> },
+              { key: "total", header: "Total", cell: (o) => <span className="tabular-nums">{formatCurrency(Number(o.total_price ?? 0), (o.currency || currency).toUpperCase())}</span> },
+              {
+                key: "payment",
+                header: "Payment",
+                cell: (o) => (
+                  <div className="flex flex-col items-start gap-1">
+                    <StatusBadge status={o.financial_status ?? "pending"} />
+                    {o.is_cod && <Badge>COD {o.cod_status ? humanize(o.cod_status).toLowerCase() : ""}</Badge>}
+                  </div>
+                ),
+              },
               { key: "fulfillment", header: "Fulfillment", hideOnMobile: true, cell: (o) => <StatusBadge status={o.fulfillment_status ?? "unfulfilled"} /> },
+              {
+                key: "whatsapp",
+                header: "WhatsApp",
+                hideOnMobile: true,
+                cell: (o) => (
+                  <span className="text-xs text-muted">
+                    {o.shipment_sent_at ? `Shipping update ${timeAgo(o.shipment_sent_at)}` : o.confirmation_sent_at ? `Confirmation ${timeAgo(o.confirmation_sent_at)}` : "No message yet"}
+                  </span>
+                ),
+              },
               { key: "date", header: "Placed", hideOnMobile: true, cell: (o) => <span className="text-muted">{formatDate(o.created_at, true)}</span> },
+              {
+                key: "link",
+                header: <span className="sr-only">Order page</span>,
+                className: "text-right",
+                cell: (o) =>
+                  o.order_status_url ? (
+                    <a href={o.order_status_url} target="_blank" rel="noreferrer" className={buttonClass("ghost", "sm")} aria-label="Open order status page">
+                      <ExternalLink />
+                    </a>
+                  ) : null,
+              },
             ]}
           />
         </>

@@ -34,6 +34,9 @@ abstract class GrowthTestCase extends TestCase
     /** Next string returned by the fake ClaudeClient. */
     public static string $claudeReply = '';
 
+    /** Canned Graph bodies for the fake WhatsAppCloudService::graph(), keyed by path (the real graph() returns the decoded body). */
+    public static array $graphResponses = [];
+
     protected Business $business;
 
     protected User $user;
@@ -46,6 +49,7 @@ abstract class GrowthTestCase extends TestCase
         Tenant::set(null);
         self::$sent = [];
         self::$claudeReply = '';
+        self::$graphResponses = [];
         $this->fakeCore();
     }
 
@@ -157,7 +161,7 @@ abstract class GrowthTestCase extends TestCase
             {
                 GrowthTestCase::$sent[] = ['wa.graph', $method, $path, $payload];
 
-                return ['wamid' => null, 'response' => []];
+                return GrowthTestCase::$graphResponses[$path] ?? [];
             }
         });
 

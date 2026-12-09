@@ -8,6 +8,7 @@ use App\Models\MessageTemplate;
 use App\Models\TemplateCatalog;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -119,6 +120,7 @@ class TemplateService
 
         $submitted = false;
         if (($data['submit'] ?? true) && $b->waba_id && $b->access_token) {
+            $components = $row['components'] = $this->withMediaSamples($b, $components);
             $res = $this->cloud->graph($b, 'POST', $b->waba_id.'/message_templates', array_filter([
                 'name' => $name,
                 'language' => $language,
@@ -155,15 +157,47 @@ class TemplateService
             $this->cloud->graph($b, 'POST', $t->meta_template_id, $metaChange);
             $updates['status'] = 'PENDING';
             $updates['rejected_reason'] = null;
-        } elseif ($metaChange && ($data['submit'] ?? false) && $b->waba_id && $b->access_token) {
-            $res = $this->cloud->graph($b, 'POST', $b->waba_id.'/message_templates', [
-                'name' => $t->name, 'language' => $t->language, 'category' => $category, 'components' => $updates['components'] ?? $t->components,
-            ]);
-            $updates += ['meta_template_id' => $res['id'] ?? null, 'status' => strtoupper((string) ($res['status'] ?? 'PENDING'))];
+        } elseif (($data['submit'] ?? false) && ! $t->meta_template_id) {
+            // A draft (never sent to Meta) is submitted on request, whether or not its content changed.
+            if (! $b->waba_id || ! $b->access_token) {
+                throw ValidationException::withMessages(['submit' => 'Connect a WhatsApp number in Settings › WhatsApp channel before submitting templates for review.']);
+            }
+            $components = $this->withMediaSamples($b, $updates['components'] ?? $t->components ?? []);
+            $res = $this->cloud->graph($b, 'POST', $b->waba_id.'/message_templates', array_filter([
+                'name' => $t->name, 'language' => $t->language, 'category' => $category, 'components' => $components,
+                'parameter_format' => strtoupper((string) $t->parameter_format) === 'NAMED' ? 'NAMED' : null,
+                'allow_category_change' => $data['allow_category_change'] ?? null,
+            ], fn ($v) => $v !== null));
+            $updates += [
+                'components' => $components,
+                'meta_template_id' => $res['id'] ?? null,
+                'status' => strtoupper((string) ($res['status'] ?? 'PENDING')),
+                'category' => strtoupper((string) ($res['category'] ?? $category)),
+                'rejected_reason' => null,
+                'synced_at' => now(),
+            ];
         }
         $t->update($updates);
 
         return $t;
+    }
+
+    /** Meta reviews a media header only with a sample file: attach a generated one when none was given (best effort). */
+    private function withMediaSamples(Business $b, array $components): array
+    {
+        foreach ($components as &$c) {
+            if (strtoupper((string) ($c['type'] ?? '')) === 'HEADER' && in_array(strtoupper((string) ($c['format'] ?? '')), ['IMAGE', 'DOCUMENT', 'VIDEO'], true)
+                && empty($c['example']['header_handle'])) {
+                try {
+                    $c['example'] = ['header_handle' => [$this->sampleHeaderHandle($b, strtoupper((string) $c['format']))]];
+                } catch (\Throwable $e) {
+                    Log::info('Template sample header upload skipped', ['error' => $e->getMessage()]);
+                }
+            }
+        }
+        unset($c);
+
+        return $components;
     }
 
     public function delete(Business $b, MessageTemplate $t): void

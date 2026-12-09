@@ -1,121 +1,257 @@
 "use client"
 
 import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Avatar } from "@/components/ui/avatar"
-import { StatusBadge } from "@/components/ui/badge"
 import { Select } from "@/components/ui/input"
+import { ChartCard } from "@/components/shared/charts"
 import { DataTable } from "@/components/shared/data-table"
-import { DateRange, rangeToParams, type RangeKey } from "@/components/shared/date-range"
 import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
-import { AnalyticsNav, ChartsGrid, ExportButton, OverviewGrid, ReportSchedulesCard } from "@/components/analytics/analytics-shared"
-import { inboxAnalyticsApi, inboxReportSchedulesApi } from "@/api/analytics.api"
-import { useList } from "@/hooks/use-list"
-import { formatDate, formatDuration, formatNumber, humanize } from "@/lib/utils"
+import {
+  AnalyticsNav,
+  ExportMenu,
+  KpiGrid,
+  RangeSelect,
+  ReportSchedulesCard,
+  nonEmpty,
+  rangeParams,
+  toSlices,
+  type AnalyticsRange,
+  type Kpi,
+} from "@/components/analytics/analytics-shared"
+import { inboxAnalyticsApi, inboxReportSchedulesApi, type AnalyticsParams, type InboxExportType } from "@/api/analytics.api"
+import { useDebounce } from "@/hooks/use-debounce"
+import { formatDuration, formatNumber } from "@/lib/utils"
 
-const OVERVIEW_LABELS: Record<string, string> = {
-  total_conversations: "Conversations",
-  new_conversations: "New conversations",
-  messages_received: "Messages received",
-  messages_sent: "Messages sent",
-  avg_first_response_seconds: "Avg. first response",
-  avg_resolution_seconds: "Avg. resolution time",
-  solved_conversations: "Solved",
-  response_rate: "Response rate",
-}
+const TICKET_KPIS: Kpi[] = [
+  { key: "opened_tickets", label: "Chats opened" },
+  { key: "open_tickets", label: "Open now" },
+  { key: "pending_tickets", label: "Pending now" },
+  { key: "solved_tickets", label: "Solved" },
+  { key: "solved_by_operator", label: "Solved by your team" },
+  { key: "solved_by_bot", label: "Solved by the bot" },
+  { key: "missed_chats", label: "Missed chats", hint: "Expired before anyone replied" },
+  { key: "expired_tickets", label: "Expired" },
+  { key: "average_first_response_time_seconds", label: "Avg. first response", format: "duration" },
+  { key: "average_resolution_time_seconds", label: "Avg. resolution time", format: "duration" },
+]
 
-type Row = Record<string, unknown>
-const str = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v))
+const EXPORTS: { value: InboxExportType; label: string }[] = [
+  { value: "ticket_level", label: "Every conversation" },
+  { value: "operator_performance", label: "Operator performance" },
+  { value: "overview", label: "Summary" },
+]
+
+const SORTABLE = new Set(["operator_name", "current_open_tickets", "tickets_assigned", "tickets_solved", "missed_chats", "average_first_response_time_seconds", "average_resolution_time_seconds"])
+
+const num = (n?: number) => <span className="tabular-nums">{formatNumber(n ?? 0)}</span>
+const dur = (n?: number) => <span className="tabular-nums">{n ? formatDuration(n) : "—"}</span>
 
 export function InboxAnalyticsView() {
-  const [range, setRange] = useState<RangeKey>("30d")
+  const [range, setRange] = useState<AnalyticsRange>("30d")
   const [operator, setOperator] = useState("")
   const [team, setTeam] = useState("")
-  const params = { ...rangeToParams(range), operator_id: operator || undefined, team_id: team || undefined }
+  const params: AnalyticsParams = { ...rangeParams(range), operator_ids: operator || undefined, team_id: team || undefined }
+
+  const [page, setPage] = useState(1)
+  const [search, setSearchRaw] = useState("")
+  const debounced = useDebounce(search, 300)
+  const [sort, setSort] = useState<{ sort?: string; order?: "asc" | "desc" }>({ sort: "tickets_solved", order: "desc" })
+  const tableParams = { ...params, page, limit: 10, search: debounced || undefined, sort_by: sort.sort, sort_order: sort.order }
 
   const filters = useQuery({ queryKey: ["analytics", "inbox", "filters"], queryFn: inboxAnalyticsApi.filters })
   const overview = useQuery({ queryKey: ["analytics", "inbox", "overview", params], queryFn: () => inboxAnalyticsApi.overview(params) })
   const charts = useQuery({ queryKey: ["analytics", "inbox", "charts", params], queryFn: () => inboxAnalyticsApi.charts(params) })
-  const operators = useQuery({ queryKey: ["analytics", "inbox", "operators", params], queryFn: () => inboxAnalyticsApi.operatorPerformance(params) })
-  const messages = useList<Row>(["analytics", "inbox", "messages"], (p) => inboxAnalyticsApi.messages({ ...params, ...p } as never), {
-    filters: params,
+  const messages = useQuery({ queryKey: ["analytics", "inbox", "messages", params], queryFn: () => inboxAnalyticsApi.messages(params) })
+  const operators = useQuery({
+    queryKey: ["analytics", "inbox", "operators", tableParams],
+    queryFn: () => inboxAnalyticsApi.operatorPerformance(tableParams),
+    placeholderData: keepPreviousData,
   })
+  const resetPage = <T,>(fn: (v: T) => void) => (v: T) => {
+    fn(v)
+    setPage(1)
+  }
+
+  const c = charts.data
+  const m = messages.data
 
   return (
     <>
       <PageHeader
         title="Inbox analytics"
         description="How quickly your team answers, and how much they handle."
-        actions={<ExportButton fetcher={() => inboxAnalyticsApi.export(params)} filename={`inbox-analytics-${params.from}-${params.to}.csv`} />}
+        actions={
+          <ExportMenu<InboxExportType>
+            options={EXPORTS}
+            fetcher={(t) => inboxAnalyticsApi.export({ ...params, export_type: t })}
+            filename={(t) => `inbox-${t.replace("_", "-")}-${params.from_date}-to-${params.to_date}.csv`}
+          />
+        }
       />
       <AnalyticsNav />
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        <DateRange value={range} onChange={setRange} />
-        <Select aria-label="Operator" value={operator} onChange={(e) => setOperator(e.target.value)} className="h-9 w-44">
+        <RangeSelect value={range} onChange={resetPage(setRange)} />
+        <Select aria-label="Operator" value={operator} onChange={(e) => resetPage(setOperator)(e.target.value)} className="h-9 w-44">
           <option value="">All operators</option>
-          {(filters.data?.operators ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          {(filters.data?.operators ?? []).map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
         </Select>
-        <Select aria-label="Team" value={team} onChange={(e) => setTeam(e.target.value)} className="h-9 w-40">
+        <Select aria-label="Team" value={team} onChange={(e) => resetPage(setTeam)(e.target.value)} className="h-9 w-40">
           <option value="">All teams</option>
-          {(filters.data?.teams ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          {(filters.data?.teams ?? []).map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
         </Select>
       </div>
 
-      {overview.error ? <ErrorState error={overview.error} onRetry={() => overview.refetch()} /> : <OverviewGrid data={overview.data} loading={overview.isLoading} labels={OVERVIEW_LABELS} />}
-      {charts.error ? <ErrorState error={charts.error} onRetry={() => charts.refetch()} /> : <ChartsGrid data={charts.data} loading={charts.isLoading} />}
+      {overview.error ? <ErrorState error={overview.error} onRetry={() => overview.refetch()} /> : <KpiGrid data={overview.data} loading={overview.isLoading} kpis={TICKET_KPIS} />}
+
+      {charts.error ? (
+        <ErrorState error={charts.error} onRetry={() => charts.refetch()} />
+      ) : (
+        <div className="mb-6 grid gap-6 xl:grid-cols-2">
+          <ChartCard
+            title="Conversations by day"
+            loading={charts.isLoading}
+            data={nonEmpty(c?.ticket_status_trend)}
+            series={[
+              { key: "opened", label: "Opened" },
+              { key: "solved", label: "Solved" },
+              { key: "pending", label: "Pending" },
+              { key: "missed", label: "Missed" },
+            ]}
+          />
+          <ChartCard
+            title="Status in this period"
+            kind="pie"
+            xKey="name"
+            loading={charts.isLoading}
+            data={toSlices(c?.status_totals, { solved_by_operator: "Solved by team", solved_by_bot: "Solved by bot" })}
+            series={[{ key: "value", label: "Conversations" }]}
+          />
+          <ChartCard
+            title="Avg. first response (seconds)"
+            loading={charts.isLoading}
+            data={nonEmpty(c?.frt_trend)}
+            series={[{ key: "average_first_response_time_seconds", label: "First response (s)" }]}
+          />
+          <ChartCard
+            title="Avg. resolution time (minutes)"
+            loading={charts.isLoading}
+            data={nonEmpty(c?.ticket_duration_trend)}
+            series={[
+              { key: "duration_minutes", label: "Resolution (min)" },
+              { key: "ticket_count", label: "Solved" },
+            ]}
+          />
+          <ChartCard
+            title="Top tags"
+            kind="bar"
+            xKey="tag"
+            className="xl:col-span-2"
+            loading={charts.isLoading}
+            data={Array.isArray(c?.tag_counts) ? c.tag_counts : []}
+            series={[{ key: "count", label: "Conversations" }]}
+          />
+        </div>
+      )}
+
+      <h2 className="mb-3 text-lg font-semibold">Messages</h2>
+      {messages.error ? (
+        <ErrorState error={messages.error} onRetry={() => messages.refetch()} />
+      ) : (
+        <div className="mb-8 grid gap-6 xl:grid-cols-2">
+          <ChartCard
+            title="Sent and received"
+            loading={messages.isLoading}
+            data={nonEmpty(m?.sent_received_trend)}
+            series={[
+              { key: "received", label: "Received" },
+              { key: "sent", label: "Sent" },
+            ]}
+          />
+          <ChartCard
+            title="Sent: replies vs. campaigns"
+            kind="bar"
+            loading={messages.isLoading}
+            data={nonEmpty(m?.sent_by_type_trend)}
+            series={[
+              { key: "session", label: "Replies" },
+              { key: "campaign", label: "Templates & campaigns" },
+            ]}
+          />
+          <ChartCard
+            title="Delivery status"
+            kind="pie"
+            xKey="name"
+            loading={messages.isLoading}
+            data={toSlices(m?.delivery_status, { unread: "Received, unread" })}
+            series={[{ key: "value", label: "Messages" }]}
+          />
+          <ChartCard
+            title="Sent by conversation category"
+            kind="pie"
+            xKey="name"
+            loading={messages.isLoading}
+            data={toSlices(m?.total_by_type, { service: "Service (replies)", authentication_international: "Authentication (intl.)" })}
+            series={[{ key: "value", label: "Messages" }]}
+          />
+        </div>
+      )}
 
       <h2 className="mb-3 text-lg font-semibold">Operator performance</h2>
       <DataTable
         className="mb-8"
-        rows={operators.data ?? []}
+        rows={operators.data?.items ?? []}
         rowKey={(r) => r.operator_id}
         loading={operators.isLoading}
+        fetching={operators.isFetching}
         error={operators.error}
         onRetry={() => operators.refetch()}
+        pagination={operators.data?.pagination}
+        onPageChange={setPage}
+        search={search}
+        onSearch={(s) => {
+          setSearchRaw(s)
+          setPage(1)
+        }}
+        searchPlaceholder="Search operators"
+        sort={sort}
+        onSortChange={(s) => {
+          if (s.sort && SORTABLE.has(s.sort)) {
+            setSort(s)
+            setPage(1)
+          }
+        }}
         empty={{ title: "No operator activity in this period" }}
         columns={[
           {
-            key: "name",
+            key: "operator_name",
             header: "Operator",
+            sortable: true,
             cell: (r) => (
               <span className="flex items-center gap-2.5">
-                <Avatar name={r.name} size={28} />
-                <span className="font-medium">{r.name}</span>
+                <Avatar name={r.operator_name || r.operator_email} size={28} />
+                <span className="min-w-0">
+                  <span className="block font-medium">{r.operator_name || r.operator_email}</span>
+                  {r.operator_name && <span className="block truncate text-xs text-muted">{r.operator_email}</span>}
+                </span>
               </span>
             ),
           },
-          { key: "conversations", header: "Conversations", cell: (r) => <span className="tabular-nums">{formatNumber(r.conversations)}</span> },
-          { key: "sent", header: "Messages sent", cell: (r) => <span className="tabular-nums">{formatNumber(r.messages_sent)}</span> },
-          { key: "solved", header: "Solved", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{formatNumber(r.solved)}</span> },
-          { key: "frt", header: "Avg. first response", cell: (r) => <span className="tabular-nums">{r.avg_first_response_seconds !== undefined ? formatDuration(r.avg_first_response_seconds) : "—"}</span> },
-          { key: "res", header: "Avg. resolution", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{r.avg_resolution_seconds !== undefined ? formatDuration(r.avg_resolution_seconds) : "—"}</span> },
-        ]}
-      />
-
-      <h2 className="mb-3 text-lg font-semibold">Messages</h2>
-      <DataTable<Row>
-        className="mb-8"
-        rows={messages.items}
-        rowKey={(r) => String(r.id ?? JSON.stringify(r))}
-        loading={messages.isLoading}
-        fetching={messages.isFetching}
-        error={messages.error}
-        onRetry={() => messages.refetch()}
-        pagination={messages.pagination}
-        onPageChange={messages.setPage}
-        search={messages.search}
-        onSearch={messages.setSearch}
-        searchPlaceholder="Search messages"
-        empty={{ title: "No messages in this period" }}
-        columns={[
-          { key: "contact", header: "Contact", cell: (r) => <span className="font-medium">{str(r.contact_name ?? r.contact)}</span> },
-          { key: "direction", header: "Direction", cell: (r) => (r.direction === "in" ? "Received" : r.direction === "out" ? "Sent" : str(r.direction)) },
-          { key: "type", header: "Type", hideOnMobile: true, cell: (r) => humanize(str(r.type)) },
-          { key: "text", header: "Message", hideOnMobile: true, cell: (r) => <span className="block max-w-xs truncate text-muted">{str(r.text)}</span> },
-          { key: "operator", header: "Sent by", hideOnMobile: true, cell: (r) => str(r.operator_name ?? r.sender_name) },
-          { key: "status", header: "Status", cell: (r) => (r.status ? <StatusBadge status={String(r.status)} /> : "—") },
-          { key: "at", header: "When", cell: (r) => <span className="text-muted">{formatDate(r.created_at as string, true)}</span> },
+          { key: "current_open_tickets", header: "Open now", sortable: true, cell: (r) => num(r.current_open_tickets) },
+          { key: "tickets_assigned", header: "Assigned", sortable: true, hideOnMobile: true, cell: (r) => num(r.tickets_assigned) },
+          { key: "tickets_solved", header: "Solved", sortable: true, cell: (r) => num(r.tickets_solved) },
+          { key: "missed_chats", header: "Missed", sortable: true, hideOnMobile: true, cell: (r) => num(r.missed_chats) },
+          { key: "average_first_response_time_seconds", header: "Avg. first response", sortable: true, cell: (r) => dur(r.average_first_response_time_seconds) },
+          { key: "average_resolution_time_seconds", header: "Avg. resolution", sortable: true, hideOnMobile: true, cell: (r) => dur(r.average_resolution_time_seconds) },
         ]}
       />
 

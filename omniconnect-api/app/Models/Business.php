@@ -13,7 +13,7 @@ class Business extends BaseModel
 
     protected $guarded = ['id'];
 
-    protected $hidden = ['access_token', 'two_factor_secret'];
+    protected $hidden = ['access_token', 'two_factor_secret', 'two_factor_recovery_codes'];
 
     protected function casts(): array
     {
@@ -27,6 +27,7 @@ class Business extends BaseModel
             'phone_masking_except_team_inbox' => 'boolean',
             'access_token' => 'encrypted',
             'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'array',
             'connected_at' => 'datetime',
             'disconnected_at' => 'datetime',
             'catalog_connected_at' => 'datetime',
@@ -34,7 +35,16 @@ class Business extends BaseModel
             'logo_synced_at' => 'datetime',
             'trial_ends_at' => 'datetime',
             'tokens_invalidated_at' => 'datetime',
+            'onboarding_completed_at' => 'datetime',
         ];
+    }
+
+    /** Serialized with the business (e.g. /auth/me, login): the owner is sent to /onboarding until it is true. */
+    protected $appends = ['onboarding_completed'];
+
+    public function getOnboardingCompletedAttribute(): bool
+    {
+        return $this->onboarding_completed_at !== null;
     }
 
     protected static function booted(): void

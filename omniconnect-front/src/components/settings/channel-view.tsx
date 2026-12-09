@@ -256,6 +256,16 @@ export function ChannelView() {
               queryKey={["channel", "account"]}
               load={async () => (await wabaApi.get()) as Record<string, unknown> | null}
               save={(v) => wabaApi.update(v)}
+              // The industry column is shared with sign-up; only Meta's categories are valid here.
+              toForm={(v) => ({ ...v, vertical: VERTICALS.includes(String(v.vertical ?? "")) ? v.vertical : "" })}
+              toBody={(v) => ({
+                about: v.about || null,
+                description: v.description || null,
+                address: v.address || null,
+                email: v.email || null,
+                vertical: v.vertical || null,
+                websites: (Array.isArray(v.websites) ? (v.websites as string[]) : []).map((w) => w.trim()).filter(Boolean).slice(0, 2),
+              })}
               successMessage="Business profile saved"
               footer={
                 <Button type="button" variant="ghost" loading={syncProfile.isPending} onClick={() => syncProfile.mutate(undefined)}>

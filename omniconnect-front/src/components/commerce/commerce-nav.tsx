@@ -8,6 +8,7 @@ const ITEMS = [
   { label: "Order automations", href: "/commerce/order-automations" },
   { label: "Checkout", href: "/commerce/checkout" },
   { label: "Payments", href: "/commerce/payments" },
+  { label: "Shopify store", href: "/commerce/shopify" },
   { label: "Shopify orders", href: "/commerce/shopify-orders" },
   { label: "Abandoned carts", href: "/commerce/abandoned-carts" },
   { label: "Storefront", href: "/commerce/storefront" },

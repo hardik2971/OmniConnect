@@ -11,93 +11,174 @@ import { Switch } from "@/components/ui/switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
-import { notificationPreferencesApi, pushApi, type NotificationPreferences } from "@/api/settings.api"
+import {
+  notificationPreferencesApi,
+  pushApi,
+  type NotificationEvent,
+  type NotificationPreferences,
+  type NotificationPreferencesBody,
+  type NotificationType,
+} from "@/api/settings.api"
+import { callingApi } from "@/api/calling.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
+import { cn } from "@/lib/utils"
 
-const EVENTS = [
-  { key: "new_message", label: "New message in an unassigned chat" },
-  { key: "assigned_to_me", label: "A conversation is assigned to me" },
-  { key: "mention", label: "Someone mentions me in a note" },
-  { key: "campaign_completed", label: "A campaign finishes sending" },
-  { key: "order_received", label: "A new order or payment arrives" },
-  { key: "call_missed", label: "I miss a WhatsApp call" },
-  { key: "template_status", label: "A template is approved or rejected" },
-] as const
+const EVENTS: { key: NotificationEvent; label: string }[] = [
+  { key: "chat_initiated", label: "A new chat starts" },
+  { key: "msg_received", label: "A customer sends a message in my chats" },
+  { key: "assigned_agent", label: "A conversation is assigned to me" },
+  { key: "assigned_team", label: "A conversation is assigned to my team" },
+  { key: "assigned_message", label: "A message arrives in a chat assigned to me" },
+]
 
-const CHANNELS = [
-  { key: "in_app", label: "In app" },
-  { key: "email", label: "Email" },
-  { key: "push", label: "Browser" },
-] as const
+const TYPES: { key: NotificationType; label: string }[] = [
+  { key: "conversation", label: "Conversations and assignments" },
+  { key: "call", label: "WhatsApp calls" },
+  { key: "template", label: "Template approvals" },
+  { key: "order", label: "Orders" },
+  { key: "payment", label: "Payments" },
+  { key: "campaign", label: "Campaigns" },
+  { key: "automation", label: "Automations" },
+  { key: "appointment", label: "Appointments" },
+  { key: "system", label: "Account and system" },
+]
 
-type Matrix = Record<string, Record<string, boolean>>
+type State = Required<NotificationPreferencesBody>
 
-function toMatrix(p: NotificationPreferences | null | undefined): { matrix: Matrix; sound: boolean } {
-  const matrix: Matrix = {}
-  for (const e of EVENTS) {
-    const raw = p?.[e.key]
-    const obj = raw && typeof raw === "object" ? (raw as Record<string, boolean>) : {}
-    matrix[e.key] = Object.fromEntries(CHANNELS.map((c) => [c.key, obj[c.key] ?? (typeof raw === "boolean" ? raw : c.key === "in_app")]))
+function toState(p: NotificationPreferences | null | undefined): State {
+  const events = {} as State["events"]
+  for (const e of EVENTS) events[e.key] = { desktop: p?.events?.[e.key]?.desktop ?? true, sound: p?.events?.[e.key]?.sound ?? true }
+  return {
+    in_app_enabled: p?.in_app_enabled ?? true,
+    allow_desktop: p?.allow_desktop ?? true,
+    allow_sound: p?.allow_sound ?? true,
+    call_sound: p?.call_sound ?? true,
+    available_to_take_calls: p?.available_to_take_calls ?? true,
+    muted_types: Array.isArray(p?.muted_types) ? p.muted_types : [],
+    events,
   }
-  return { matrix, sound: p?.sound === undefined ? true : Boolean(p.sound) }
+}
+
+function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-xl bg-surface-2/60 px-4 py-3">
+      <div>
+        <p className="text-sm font-medium">{title}</p>
+        {hint && <p className="text-xs text-muted">{hint}</p>}
+      </div>
+      {children}
+    </div>
+  )
 }
 
 function PrefsEditor({ initial }: { initial: NotificationPreferences | null }) {
-  const [state, setState] = useState(() => toMatrix(initial))
-  const save = useMutate((b: NotificationPreferences) => notificationPreferencesApi.update(b), {
+  const [state, setState] = useState<State>(() => toState(initial))
+  // Call settings only matter to members who can answer WhatsApp calls.
+  const perms = useQuery({ queryKey: ["calls", "permissions"], queryFn: callingApi.permissions })
+  const save = useMutate((b: NotificationPreferencesBody) => notificationPreferencesApi.update(b), {
     success: "Notification preferences saved",
-    invalidate: [["notification-preferences"]],
+    // The call overlay reads availability and the ringtone from /calling/permissions.
+    invalidate: [["notification-preferences"], ["calls", "permissions"]],
   })
-  const toggle = (ev: string, ch: string, v: boolean) => setState((s) => ({ ...s, matrix: { ...s.matrix, [ev]: { ...s.matrix[ev], [ch]: v } } }))
+  const setEvent = (ev: NotificationEvent, ch: "desktop" | "sound", v: boolean) =>
+    setState((s) => ({ ...s, events: { ...s.events, [ev]: { ...s.events[ev], [ch]: v } } }))
+  const setType = (t: NotificationType, shown: boolean) =>
+    setState((s) => ({ ...s, muted_types: shown ? s.muted_types.filter((x) => x !== t) : [...s.muted_types.filter((x) => x !== t), t] }))
+
   return (
-    <Card>
-      <CardHeader title="Alerts" description="Choose where each kind of alert reaches you." />
-      <CardBody className="space-y-4">
-        <div className="scrollbar-thin overflow-x-auto">
-          <table className="w-full min-w-[520px] text-sm">
-            <thead>
-              <tr className="text-left text-xs text-muted">
-                <th className="pb-2 font-medium">Alert</th>
-                {CHANNELS.map((c) => (
-                  <th key={c.key} className="w-24 pb-2 text-center font-medium">
-                    {c.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {EVENTS.map((e) => (
-                <tr key={e.key}>
-                  <td className="py-3 pr-4">{e.label}</td>
-                  {CHANNELS.map((c) => (
-                    <td key={c.key} className="py-3 text-center">
+    <>
+      <Card>
+        <CardHeader title="Where alerts reach you" />
+        <CardBody className="space-y-3">
+          <Row title="Notification bell" hint="Alerts inside OmniConnect.">
+            <Switch label="Notification bell" checked={state.in_app_enabled} onCheckedChange={(v) => setState((s) => ({ ...s, in_app_enabled: v }))} />
+          </Row>
+          <Row title="Push notifications" hint="On every browser and phone where you turned them on.">
+            <Switch label="Push notifications" checked={state.allow_desktop} onCheckedChange={(v) => setState((s) => ({ ...s, allow_desktop: v }))} />
+          </Row>
+          <Row title="Play a sound with push notifications" hint="Otherwise they arrive silently.">
+            <Switch label="Push sound" checked={state.allow_sound} onCheckedChange={(v) => setState((s) => ({ ...s, allow_sound: v }))} />
+          </Row>
+        </CardBody>
+      </Card>
+
+      {perms.data?.can_answer_calls && (
+        <Card>
+          <CardHeader title="WhatsApp calls" description="How incoming customer calls reach you in OmniConnect." />
+          <CardBody className="space-y-3">
+            <Row title="Available to take calls" hint="When off, new incoming calls don't ring for you. Other available teammates still get them.">
+              <Switch
+                label="Available to take calls"
+                checked={state.available_to_take_calls}
+                onCheckedChange={(v) => setState((s) => ({ ...s, available_to_take_calls: v }))}
+              />
+            </Row>
+            <Row title="Ringtone for incoming calls" hint="Play a ring in this browser while a call waits. Otherwise only the call card appears.">
+              <Switch
+                label="Ringtone for incoming calls"
+                checked={state.call_sound}
+                disabled={!state.available_to_take_calls}
+                onCheckedChange={(v) => setState((s) => ({ ...s, call_sound: v }))}
+              />
+            </Row>
+          </CardBody>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader title="Chat alerts" description="Which chat events send a push notification, and whether it makes a sound." />
+        <CardBody>
+          <div className={cn("scrollbar-thin overflow-x-auto transition-opacity", !state.allow_desktop && "pointer-events-none opacity-50")}>
+            <table className="w-full min-w-[480px] text-sm">
+              <thead>
+                <tr className="text-left text-xs text-muted">
+                  <th className="pb-2 font-medium">Event</th>
+                  <th className="w-24 pb-2 text-center font-medium">Push</th>
+                  <th className="w-24 pb-2 text-center font-medium">Sound</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {EVENTS.map((e) => (
+                  <tr key={e.key}>
+                    <td className="py-3 pr-4">{e.label}</td>
+                    <td className="py-3 text-center">
+                      <Switch label={`${e.label}: push`} checked={state.events[e.key].desktop} onCheckedChange={(v) => setEvent(e.key, "desktop", v)} />
+                    </td>
+                    <td className="py-3 text-center">
                       <Switch
-                        label={`${e.label}: ${c.label}`}
-                        checked={state.matrix[e.key][c.key]}
-                        onCheckedChange={(v) => toggle(e.key, c.key, v)}
+                        label={`${e.label}: sound`}
+                        checked={state.events[e.key].sound}
+                        disabled={!state.allow_sound || !state.events[e.key].desktop}
+                        onCheckedChange={(v) => setEvent(e.key, "sound", v)}
                       />
                     </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex items-center justify-between rounded-xl bg-surface-2/60 px-4 py-3">
-          <div>
-            <p className="text-sm font-medium">Play a sound</p>
-            <p className="text-xs text-muted">When a new message arrives while OmniConnect is open.</p>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          <Switch label="Play a sound" checked={state.sound} onCheckedChange={(v) => setState((s) => ({ ...s, sound: v }))} />
-        </div>
-        <div className="flex justify-end">
-          <Button loading={save.isPending} onClick={() => save.mutate({ ...state.matrix, sound: state.sound })}>
-            <Save /> Save preferences
-          </Button>
-        </div>
-      </CardBody>
-    </Card>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title="Alert types" description="Turn a type off to keep it out of your bell and off your devices." />
+        <CardBody className={cn("grid gap-2 sm:grid-cols-2", !state.in_app_enabled && !state.allow_desktop && "pointer-events-none opacity-50")}>
+          {TYPES.map((t) => (
+            <div key={t.key} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+              <span className="text-sm">{t.label}</span>
+              <Switch label={t.label} checked={!state.muted_types.includes(t.key)} onCheckedChange={(v) => setType(t.key, v)} />
+            </div>
+          ))}
+        </CardBody>
+      </Card>
+
+      <div className="flex justify-end">
+        <Button loading={save.isPending} onClick={() => save.mutate(state)}>
+          <Save /> Save preferences
+        </Button>
+      </div>
+    </>
   )
 }
 
@@ -107,8 +188,8 @@ function urlBase64ToUint8Array(base64: string) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0))
 }
 
-function PushCard() {
-  const vapid = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""
+function PushCard({ serverKey }: { serverKey?: string | null }) {
+  const vapid = serverKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ""
   const supported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
   const [perm, setPerm] = useState<NotificationPermission | "unsupported">(() => (supported ? Notification.permission : "unsupported"))
   const [busy, setBusy] = useState(false)
@@ -189,7 +270,7 @@ export function NotificationPrefsView() {
       <PageHeader title="Notifications" description="Stay on top of conversations without drowning in alerts." />
       <div className="space-y-5">
         {q.isLoading ? <Skeleton className="h-96 rounded-[var(--radius-lg)]" /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : <PrefsEditor key={q.dataUpdatedAt} initial={q.data ?? null} />}
-        <PushCard />
+        <PushCard serverKey={q.data?.vapid_public_key} />
       </div>
     </>
   )

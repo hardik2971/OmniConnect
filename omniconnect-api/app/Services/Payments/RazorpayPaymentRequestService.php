@@ -153,6 +153,11 @@ class RazorpayPaymentRequestService
                     'reminder_enable' => false,
                     'notes' => $notes,
                 ];
+                // After paying, Razorpay sends the buyer to our receipt page (status read from our records).
+                if ($callback = self::completeUrl($request->id)) {
+                    $payload['callback_url'] = $callback;
+                    $payload['callback_method'] = 'get';
+                }
                 if ($expiresAt) {
                     $payload['expire_by'] = $expiresAt->timestamp;
                 }
@@ -555,5 +560,13 @@ class RazorpayPaymentRequestService
         $data['amount_received'] = PaymentsUtil::toMajor($r->amount_received_paise);
 
         return $data;
+    }
+
+    /** Buyer-facing receipt page (omniconnect-front /pay/complete); null when no front-end URL is set. */
+    public static function completeUrl(string $requestId): ?string
+    {
+        $front = rtrim((string) config('services.frontend_url'), '/');
+
+        return $front ? $front.PaymentConstants::PAYMENT_COMPLETE_PATH.'?'.http_build_query(['provider' => 'razorpay', 'request' => $requestId]) : null;
     }
 }

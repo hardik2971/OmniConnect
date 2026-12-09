@@ -107,8 +107,16 @@ class ShopifyCommerceService
     {
         $orders = fn () => ShopifyOrder::query();
         $carts = fn () => ShopifyAbandonedCheckout::query();
+        // Money is reported in the shop's currency (orders in other currencies are left out of the sums).
+        $currency = \App\Models\ShopifyConnection::query()->value('currency')
+            ?: $orders()->whereNotNull('currency')->latest('created_at')->value('currency');
+        $inCurrency = fn ($q) => $currency ? $q->where(fn ($w) => $w->where('currency', $currency)->orWhereNull('currency')) : $q;
 
         return [
+            'currency' => $currency,
+            'revenue' => round((float) $inCurrency($orders())->where(fn ($w) => $w->whereNull('financial_status')
+                ->orWhereNotIn('financial_status', ['refunded', 'voided']))->sum('total_price'), 2),
+            'recovered_revenue' => round((float) $inCurrency($carts())->where('status', 'recovered')->sum('total_price'), 2),
             'orders' => [
                 'total' => $orders()->count(),
                 'cod_pending' => $orders()->where('cod_status', 'pending')->count(),

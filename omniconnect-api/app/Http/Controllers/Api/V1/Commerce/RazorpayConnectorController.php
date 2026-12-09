@@ -4,7 +4,10 @@ namespace App\Http\Controllers\Api\V1\Commerce;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\Payments\ProcessRazorpayWebhookEvent;
+use App\Models\Business;
+use App\Models\RazorpayPaymentRequest;
 use App\Services\Payments\PaymentConstants;
+use App\Services\Payments\PaymentsUtil;
 use App\Services\Payments\RazorpayConnectionService;
 use App\Services\Payments\RazorpayPaymentService;
 use App\Services\Payments\RazorpayWebhookService;
@@ -87,5 +90,22 @@ class RazorpayConnectorController extends Controller
         }
 
         return ApiResponse::success(['status' => $result['status']], 'OK');
+    }
+
+    /**
+     * GET /connectors/razorpay/requests/{id}/public-status — public (the payer has no session). Razorpay
+     * sends the buyer to /pay/complete?request={id} after a payment link; this reports what our records say
+     * (updated by the verified webhook), never what the redirect claims.
+     */
+    public function publicStatus(string $id): JsonResponse
+    {
+        $r = RazorpayPaymentRequest::withoutGlobalScopes()->find($id);
+        if (! $r) {
+            return ApiResponse::error('Payment not found.', 404);
+        }
+
+        return ApiResponse::success(PaymentsUtil::publicStatus('razorpay', (string) $r->status, (int) $r->payments_count, $r->amount_paise,
+            (int) $r->amount_received_paise, (string) ($r->currency ?: 'INR'), $r->description,
+            Business::query()->whereKey($r->business_id)->value('name'), $r->paid_at), 'Payment status fetched.');
     }
 }

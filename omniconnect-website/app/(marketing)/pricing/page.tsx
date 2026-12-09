@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { buildMetadata, softwareLd } from "@/lib/seo";
-import { plans, pricingFaqs } from "@/content/plans";
+import { planOffers, pricingFaqs } from "@/content/plans";
 import { PageHero } from "@/components/marketing/page-hero";
 import { PricingCards } from "@/components/marketing/pricing-cards";
 import { ComparisonTable } from "@/components/marketing/comparison-table";
@@ -14,7 +14,7 @@ import { JsonLd } from "@/components/ui/json-ld";
 export const metadata: Metadata = buildMetadata({
   title: "Pricing",
   description:
-    "OmniConnect plans start at ₹1,599 a month billed yearly. Compare Starter, Growth, Pro and Enterprise. 14-day free trial, no card required, and Meta charges at cost.",
+    "One OmniConnect plan with every feature: US$10.99 a month or US$109 a year (₹1,000 or ₹10,000 in India). 14-day free trial, no card required.",
   path: "/pricing",
 });
 
@@ -28,12 +28,12 @@ const metaRates = [
 export default function PricingPage() {
   return (
     <>
-      <JsonLd data={softwareLd(plans.filter((p) => p.monthly).map((p) => ({ name: p.name, price: p.monthly! })))} />
+      <JsonLd data={softwareLd(planOffers)} />
       <PageHero
         compact
         crumbs={[{ name: "Pricing", path: "/pricing" }]}
-        title="Pricing that makes sense on day one and day one thousand"
-        subtitle="Every plan includes the official WhatsApp Business API, a shared inbox and unlimited campaigns. Try any plan free for 14 days."
+        title="One plan. Every feature. No surprises."
+        subtitle="The official WhatsApp Cloud API, a shared inbox, calling, campaigns, chatbots and AI for your whole team. Try it free for 14 days, no card required."
       />
       <section className="-mt-px bg-paper pt-16 pb-20 sm:pb-28">
         <Container>
@@ -42,7 +42,7 @@ export default function PricingPage() {
       </section>
 
       <Section id="compare" tone="white">
-        <SectionHeader title="Compare plans" lead="Everything in each plan, side by side." />
+        <SectionHeader title="Everything included" lead="An active subscription or trial unlocks every feature. Nothing is held back for a higher tier." />
         <div className="mt-12">
           <ComparisonTable />
         </div>
@@ -51,8 +51,8 @@ export default function PricingPage() {
       <Section>
         <div className="grid gap-12 lg:grid-cols-[1fr_1.3fr]">
           <SectionHeader
-            title="Meta messaging charges, at cost"
-            lead="Meta bills template messages by category and country. We pass these through from a prepaid wallet with no markup. Indicative rates for India:"
+            title="Meta messaging charges, billed by Meta"
+            lead="Meta charges for template messages by category and country, and bills them to your own WhatsApp Business Account. OmniConnect adds no markup. Indicative rates for India:"
           />
           <div className="overflow-hidden rounded-[1.75rem] border border-line bg-white">
             <table className="w-full text-left">
@@ -74,7 +74,7 @@ export default function PricingPage() {
                 ))}
               </tbody>
             </table>
-            <p className="border-t border-line p-4 text-xs text-muted">Rates are set by Meta and change from time to time. Your dashboard always shows current prices.</p>
+            <p className="border-t border-line p-4 text-xs text-muted">Rates are set by Meta and change from time to time. Check Meta&apos;s WhatsApp pricing page for current rates.</p>
           </div>
         </div>
       </Section>
@@ -85,7 +85,7 @@ export default function PricingPage() {
             title="Pricing questions"
             lead={
               <>
-                Need a custom quote? <Link href="/contact-sales" className="font-semibold text-brand-600 underline underline-offset-4">Talk to sales</Link>.
+                Rolling out across several teams? <Link href="/contact-sales" className="font-semibold text-brand-600 underline underline-offset-4">Talk to sales</Link>.
               </>
             }
           />

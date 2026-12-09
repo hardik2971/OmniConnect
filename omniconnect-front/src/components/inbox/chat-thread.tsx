@@ -41,10 +41,13 @@ export function ChatThread({
   const id = conversation.id
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
+  const userId = user?.id
   const [pending, setPending] = useState<Message[]>([])
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [templatesOpen, setTemplatesOpen] = useState(false)
-  const [typing, setTyping] = useState(false)
+  /** Teammate currently typing in this chat (WhatsApp sends no customer typing events). */
+  const [typingName, setTypingName] = useState<string | null>(null)
+  const typing = typingName !== null
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
 
@@ -84,21 +87,30 @@ export function ChatThread({
       })
     })
     const status = onRealtime("message.status", (p) => {
-      const s = p as { id?: string; message_id?: string; conversation_id?: string; status?: Message["status"] }
+      const s = p as { id?: string; message_id?: string; conversation_id?: string; status?: Message["status"]; message?: Message }
       if (s.conversation_id && s.conversation_id !== id) return
       const mid = s.message_id ?? s.id
+      // Reaction / pin changes carry the whole formatted message; delivery ticks only the status.
       qc.setQueryData<Pages>(["messages", id], (old) =>
         old
-          ? { ...old, pages: old.pages.map((pg) => ({ ...pg, items: pg.items.map((x) => (x.id === mid ? { ...x, status: s.status ?? x.status } : x)) })) }
+          ? {
+              ...old,
+              pages: old.pages.map((pg) => ({
+                ...pg,
+                items: pg.items.map((x) => (x.id === mid ? (s.message ? { ...x, ...s.message } : { ...x, status: s.status ?? x.status }) : x)),
+              })),
+            }
           : old,
       )
     })
     let t: ReturnType<typeof setTimeout> | undefined
     const typingOff = onRealtime("typing", (p) => {
-      if ((p as { conversation_id?: string }).conversation_id !== id) return
-      setTyping(true)
+      const e = p as { conversation_id?: string; user_id?: string; user_name?: string; is_typing?: boolean }
+      if (e.conversation_id !== id || (e.user_id && e.user_id === userId)) return
       clearTimeout(t)
-      t = setTimeout(() => setTyping(false), 4000)
+      if (e.is_typing === false) return setTypingName(null)
+      setTypingName(e.user_name || "A teammate")
+      t = setTimeout(() => setTypingName(null), 6000)
     })
     return () => {
       add()
@@ -106,7 +118,7 @@ export function ChatThread({
       typingOff()
       clearTimeout(t)
     }
-  }, [id, qc])
+  }, [id, qc, userId])
 
   // Keep pinned to the bottom unless the agent scrolled up to read history.
   useLayoutEffect(() => {
@@ -187,6 +199,13 @@ export function ChatThread({
     success: "Pin updated",
     invalidate: [["messages", id]],
   })
+  const replaceMessage = (m: Message) =>
+    qc.setQueryData<Pages>(["messages", id], (old) =>
+      old ? { ...old, pages: old.pages.map((pg) => ({ ...pg, items: pg.items.map((x) => (x.id === m.id ? { ...x, ...m } : x)) })) } : old,
+    )
+  const react = useMutate((v: { m: Message; emoji: string }) => messagesApi.react(id, v.m.id, v.emoji), {
+    onSuccess: (saved) => saved?.id && replaceMessage(saved),
+  })
 
   const windowClosed = !windowOpen(conversation)
 
@@ -200,7 +219,7 @@ export function ChatThread({
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{contactName(conversation)}</p>
           <p className="truncate text-xs text-muted">
-            {typing ? <span className="text-primary">typing…</span> : contactPhone(conversation)}
+            {typing ? <span className="text-primary">{typingName} is typing a reply…</span> : contactPhone(conversation)}
             {conversation.assignee_name && !typing && <> &nbsp;Assigned to {conversation.assignee_name}</>}
           </p>
         </div>
@@ -319,14 +338,17 @@ export function ChatThread({
                       <span className="glass rounded-full px-3 py-0.5 text-[11px] font-medium text-muted shadow-soft">{day}</span>
                     </div>
                   )}
-                  <MessageBubble m={m} onRetry={retry} onReply={setReplyTo} onPin={m.id.startsWith("tmp-") ? undefined : (x) => pin.mutate(x)} />
+                  <MessageBubble m={m} onRetry={retry} onReply={setReplyTo} onPin={m.id.startsWith("tmp-") ? undefined : (x) => pin.mutate(x)}
+                    onReact={m.id.startsWith("tmp-") || m.status === "failed" ? undefined : (x, emoji) => react.mutate({ m: x, emoji })}
+                  />
                 </Fragment>
               )
             })}
             <AnimatePresence>
               {typing && (
-                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex">
-                  <span className="flex gap-1 rounded-2xl rounded-bl-md bg-bubble-in px-3 py-3 shadow-soft">
+                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex items-center justify-end gap-2" aria-live="polite">
+                  <span className="text-[11px] text-muted">{typingName} is typing</span>
+                  <span className="flex gap-1 rounded-2xl rounded-br-md bg-bubble-out px-3 py-3 shadow-soft">
                     {[0, 1, 2].map((d) => (
                       <motion.span key={d} className="size-1.5 rounded-full bg-muted" animate={{ y: [0, -3, 0] }} transition={{ duration: 0.8, repeat: Infinity, delay: d * 0.15 }} />
                     ))}

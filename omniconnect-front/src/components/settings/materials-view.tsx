@@ -96,12 +96,12 @@ function MediaLibrary() {
           {items.map((m) => (
             <StaggerItem key={m.id} className="group overflow-hidden rounded-xl border border-border bg-surface shadow-soft">
               <div className="flex aspect-[4/3] items-center justify-center bg-surface-2 text-muted [&_svg]:size-8">
-                {type === "image" && m.url ? <img src={String(m.url)} alt={String(m.title ?? "")} className="size-full object-cover" /> : meta.icon}
+                {type === "image" && m.url ? <img src={m.url} alt={m.title ?? ""} className="size-full object-cover" /> : meta.icon}
               </div>
               <div className="flex items-center gap-2 p-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{String(m.title ?? m.name ?? "Untitled")}</p>
-                  <p className="text-[11px] text-muted">{formatDate(m.created_at)}</p>
+                  <p className="truncate text-sm font-medium">{m.title ?? "Untitled"}</p>
+                  <p className="truncate text-[11px] text-muted">{m.file_name ? `${m.file_name} · ` : ""}{formatDate(m.created_at)}</p>
                 </div>
                 <Button
                   variant="ghost"
@@ -147,49 +147,98 @@ function MediaLibrary() {
 
 function useNameOptions(kind: Kind) {
   const teams = useQuery({ queryKey: ["teams", "names"], queryFn: teamsApi.names, enabled: kind === "team" })
-  const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names, enabled: kind === "user" })
+  const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names, enabled: kind === "user" || kind === "notification" })
   return {
-    teams: (teams.data ?? []).map((t) => ({ value: t.id, label: t.name })),
-    users: (users.data ?? []).map((u) => ({ value: u.id, label: u.name })),
+    teams: (Array.isArray(teams.data) ? teams.data : []).map((t) => ({ value: t.id, label: t.name })),
+    users: (Array.isArray(users.data) ? users.data : []).map((u) => ({ value: u.id, label: u.name || u.email || u.id })),
   }
+}
+
+type Values = Record<string, unknown>
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "")
+
+/** "attribute = value" per line ⇄ [{attribute, value}]. */
+function attributesToText(rows: Material["attributes"]) {
+  return (Array.isArray(rows) ? rows : []).map((r) => `${r.attribute} = ${r.value ?? ""}`).join("\n")
+}
+function textToAttributes(text: unknown) {
+  return str(text)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const i = line.indexOf("=")
+      return i < 0 ? { attribute: line, value: "" } : { attribute: line.slice(0, i).trim(), value: line.slice(i + 1).trim() }
+    })
+    .filter((r) => r.attribute)
+}
+
+interface KindConfig {
+  api: CrudResource<Material>
+  fields: FieldDef[]
+  entity: string
+  key: string
+  desc: string
+  toForm: (m: Material) => Values
+  toBody: (v: Values) => Values
+  label: (m: Material) => string
+  content: (m: Material) => string
 }
 
 export function MaterialsView() {
   const [kind, setKind] = useState<Kind>("text")
   const opts = useNameOptions(kind)
+  const userName = (id: string) => opts.users.find((u) => u.value === id)?.label ?? "Removed member"
 
-  const config: Record<Exclude<Kind, "media">, { api: CrudResource<Material>; fields: FieldDef[]; entity: string; key: string; desc: string }> = {
+  const config: Record<Exclude<Kind, "media">, KindConfig> = {
     text: {
       api: textMaterialsApi,
       entity: "Text",
       key: "text-materials",
-      desc: "Reusable message text for chatbots and quick replies.",
+      desc: "Reusable message text for chatbots, rules and sequences.",
       fields: [
-        { name: "title", label: "Title", required: true },
-        { name: "body", label: "Text", type: "textarea", required: true },
+        { name: "title", label: "Title", required: true, max: 255 },
+        { name: "content", label: "Text", type: "textarea", required: true, max: 4096 },
       ],
+      toForm: (m) => ({ title: m.title ?? "", content: m.content ?? "" }),
+      toBody: (v) => ({ title: str(v.title), content: str(v.content) }),
+      label: (m) => m.title ?? "Untitled",
+      content: (m) => m.content ?? "",
     },
     notification: {
       api: notificationMaterialsApi,
       entity: "Notification",
       key: "notification-materials",
-      desc: "Internal alerts a chatbot or rule can send to your team.",
+      desc: "Alert these members in OmniConnect when a chatbot or rule uses it.",
       fields: [
-        { name: "name", label: "Name", required: true },
-        { name: "recipients", label: "Notify these emails", type: "chips" },
-        { name: "body", label: "Message", type: "textarea", required: true },
+        { name: "title", label: "Alert title", required: true, max: 255 },
+        { name: "user_ids", label: "Notify these members", type: "multiselect", options: opts.users, required: true },
       ],
+      toForm: (m) => ({ title: m.title ?? "", user_ids: Array.isArray(m.user_ids) ? m.user_ids : [] }),
+      toBody: (v) => ({ title: str(v.title), user_ids: Array.isArray(v.user_ids) ? v.user_ids : [] }),
+      label: (m) => m.title ?? "Untitled",
+      content: (m) => (Array.isArray(m.user_ids) ? m.user_ids.map(userName).join(", ") : ""),
     },
     attribute: {
       api: contactAttributeMaterialsApi,
       entity: "Attribute preset",
       key: "contact-attribute-materials",
-      desc: "Set a contact attribute to a value from a chatbot or rule.",
+      desc: "Set contact attributes to fixed values from a chatbot or rule.",
       fields: [
-        { name: "name", label: "Name", required: true },
-        { name: "key", label: "Attribute", required: true },
-        { name: "value", label: "Value", required: true },
+        { name: "name", label: "Name", required: true, max: 255 },
+        {
+          name: "attributes_text",
+          label: "Attributes",
+          type: "textarea",
+          required: true,
+          placeholder: "plan = gold\nsource = website",
+          hint: "One per line, as attribute = value. New attributes are created for you.",
+        },
       ],
+      toForm: (m) => ({ name: m.name ?? "", attributes_text: attributesToText(m.attributes) }),
+      toBody: (v) => ({ name: str(v.name), attributes: textToAttributes(v.attributes_text) }),
+      label: (m) => m.name ?? "Untitled",
+      content: (m) => (Array.isArray(m.attributes) ? m.attributes.map((a) => `${a.attribute} = ${a.value}`).join(", ") : ""),
     },
     team: {
       api: teamAssignmentMaterialsApi,
@@ -197,9 +246,14 @@ export function MaterialsView() {
       key: "team-assignment-materials",
       desc: "Route a conversation to a team.",
       fields: [
-        { name: "name", label: "Name", required: true },
-        { name: "team_id", label: "Team", type: "select", options: opts.teams, required: true },
+        { name: "name", label: "Name", required: true, max: 255 },
+        { name: "assigned_to", label: "Team", type: "select", options: opts.teams, required: true },
+        { name: "description", label: "Description", type: "textarea", max: 1000 },
       ],
+      toForm: (m) => ({ name: m.name ?? "", assigned_to: m.assigned_to ?? "", description: m.description ?? "" }),
+      toBody: (v) => ({ name: str(v.name), assigned_to: v.assigned_to, description: str(v.description) || null }),
+      label: (m) => m.name ?? "Untitled",
+      content: (m) => (m.assigned_team?.name ? `Team: ${m.assigned_team.name}` : ""),
     },
     user: {
       api: userAssignmentMaterialsApi,
@@ -207,9 +261,14 @@ export function MaterialsView() {
       key: "user-assignment-materials",
       desc: "Route a conversation to a specific member.",
       fields: [
-        { name: "name", label: "Name", required: true },
-        { name: "user_id", label: "Member", type: "select", options: opts.users, required: true },
+        { name: "name", label: "Name", required: true, max: 255 },
+        { name: "assigned_to", label: "Member", type: "select", options: opts.users, required: true },
+        { name: "description", label: "Description", type: "textarea", max: 1000 },
       ],
+      toForm: (m) => ({ name: m.name ?? "", assigned_to: m.assigned_to ?? "", description: m.description ?? "" }),
+      toBody: (v) => ({ name: str(v.name), assigned_to: v.assigned_to, description: str(v.description) || null }),
+      label: (m) => m.name ?? "Untitled",
+      content: (m) => (m.assigned_user ? `Member: ${m.assigned_user.name || m.assigned_user.email || ""}` : ""),
     },
   }
 
@@ -239,14 +298,16 @@ export function MaterialsView() {
             api={config[kind].api}
             entity={config[kind].entity}
             fields={config[kind].fields}
+            toForm={config[kind].toForm}
+            toBody={config[kind].toBody}
             formSize="lg"
             columns={[
-              { key: "name", header: "Name", cell: (m) => <span className="font-medium">{String(m.title ?? m.name ?? "Untitled")}</span> },
+              { key: "name", header: "Name", cell: (m) => <span className="font-medium">{config[kind].label(m)}</span> },
               {
                 key: "content",
                 header: "Content",
                 hideOnMobile: true,
-                cell: (m) => <p className="line-clamp-1 max-w-md text-muted">{String(m.body ?? m.content ?? m.value ?? m.team_name ?? m.user_name ?? "")}</p>,
+                cell: (m) => <p className="line-clamp-1 max-w-md text-muted">{config[kind].content(m) || "—"}</p>,
               },
               { key: "created_at", header: "Created", hideOnMobile: true, cell: (m) => <span className="text-muted">{formatDate(m.created_at)}</span> },
             ]}

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Plug, Workflow, Webhook } from "lucide-react";
+import { Plug, Sparkles, Webhook } from "lucide-react";
 import { buildMetadata } from "@/lib/seo";
 import { PageHero } from "@/components/marketing/page-hero";
 import { CtaBand } from "@/components/marketing/cta-band";
@@ -11,14 +11,14 @@ import { FeatureVisualView } from "@/components/visuals/feature-visuals";
 
 export const metadata: Metadata = buildMetadata({
   title: "Integrations overview",
-  description: "How OmniConnect connects to your stack: native apps, automation platforms like Zapier and Make, and a REST API with signed webhooks.",
+  description: "How OmniConnect connects to your stack: native integrations, a choice of AI models, and a public REST API with webhooks.",
   path: "/integrations/overview",
 });
 
 const layers = [
-  { icon: Plug, title: "Native integrations", body: "One-click apps for Shopify, HubSpot, Razorpay, Google Sheets and more. Data syncs both ways and triggers are ready to use in workflows." },
-  { icon: Workflow, title: "Zapier and Make", body: "Connect thousands of other tools with OmniConnect triggers and actions, without writing code." },
-  { icon: Webhook, title: "REST API and webhooks", body: "Send messages, manage contacts and templates, and subscribe to events from your own systems." },
+  { icon: Plug, title: "Native integrations", body: "Connect Shopify, HubSpot, Google Sheets, Razorpay and Creem from your settings, and use them in chatbots and automations." },
+  { icon: Sparkles, title: "AI models", body: "Run the AI agent and AI copywriter on Gemini, OpenAI or Claude, grounded in your own knowledge base." },
+  { icon: Webhook, title: "REST API and webhooks", body: "Send messages, manage contacts, templates and campaigns, and subscribe to events from your own systems." },
 ];
 
 export default function IntegrationsOverviewPage() {
@@ -30,7 +30,7 @@ export default function IntegrationsOverviewPage() {
           { name: "Overview", path: "/integrations/overview" },
         ]}
         title="Three ways to connect OmniConnect to everything else"
-        subtitle="Start with a native integration, reach further with Zapier or Make, and build exactly what you need with the API."
+        subtitle="Start with a native integration, pick the AI model you prefer, and build exactly what you need with the API."
         actions={
           <ButtonLink href="/integrations/library" size="lg">
             Browse the library
@@ -51,11 +51,11 @@ export default function IntegrationsOverviewPage() {
       <Section id="api" tone="lagoon">
         <div className="grid items-center gap-14 lg:grid-cols-2">
           <div>
-            <SectionHeader dark title="A REST API developers enjoy using" lead="Predictable resources, clear errors and signed webhooks with automatic retries." />
+            <SectionHeader dark title="A REST API developers enjoy using" lead="Predictable resources, scoped API keys and webhooks for the events you care about." />
             <CheckList
               dark
               className="mt-8"
-              items={["Versioned endpoints for messages, contacts, templates and flows", "Webhooks for message status, replies and flow events", "API keys scoped by permission and workspace", "Sandbox number for development and CI"]}
+              items={["Endpoints for messages, contacts, conversations, templates and campaigns", "Unlimited webhook endpoints for message and contact events", "API keys scoped by permission", "20 million API calls a month on every subscription"]}
             />
           </div>
           <FeatureVisualView visual="api" />

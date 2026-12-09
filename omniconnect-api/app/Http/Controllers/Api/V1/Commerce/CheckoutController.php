@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\V1\Commerce;
 
 use App\Http\Controllers\Controller;
+use App\Models\Business;
+use App\Models\Product;
+use App\Services\Payments\QrPoster;
 use App\Services\Commerce\CatalogCheckoutService;
 use App\Services\Commerce\CheckoutSettingsService;
 use App\Services\Commerce\CommerceConstants;
@@ -37,6 +40,7 @@ class CheckoutController extends Controller
             'payment_link_expiry_hours' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:4320'],
             'online_collection_method' => ['sometimes', Rule::in(CommerceConstants::COLLECTION_METHODS)],
             'online_payment_provider' => ['sometimes', Rule::in(CommerceConstants::PROVIDERS)],
+            'currency' => ['sometimes', 'string', Rule::in(CommerceConstants::CURRENCIES)],
         ]);
         foreach (['online_enabled', 'cod_enabled', 'auto_send_payment_link', 'collect_address', 'cod_confirmation_required'] as $k) {
             if (array_key_exists($k, $data)) {
@@ -45,6 +49,40 @@ class CheckoutController extends Controller
         }
 
         return ApiResponse::success($this->settings->update($data), 'Checkout settings updated.');
+    }
+
+    /**
+     * GET /checkout/storefront — the business's WhatsApp storefront: the wa.me chat link, the
+     * catalog link (wa.me/c/…) when a Meta catalog is connected, a QR code for it and share text.
+     */
+    public function storefront(): JsonResponse
+    {
+        $business = Business::find(Tenant::idOrFail());
+        $digits = preg_replace('/\D+/', '', (string) $business?->phone_number);
+        $catalogConnected = (bool) $business?->catalog_id;
+        $chatLink = $digits ? 'https://wa.me/'.$digits : null;
+        $catalogLink = $digits && $catalogConnected ? 'https://wa.me/c/'.$digits : null;
+        $shareLink = $catalogLink ?? $chatLink;
+        $name = $business?->display_name ?: $business?->name;
+
+        return ApiResponse::success([
+            'phone_number' => $digits ?: null,
+            'display_name' => $name,
+            'channel_connected' => (bool) $business?->isChannelConnected(),
+            'catalog_connected' => $catalogConnected,
+            'catalog_id' => $business?->catalog_id,
+            'catalog_name' => $business?->catalog_name,
+            'chat_link' => $chatLink,
+            'catalog_link' => $catalogLink,
+            'share_link' => $shareLink,
+            'share_text' => $shareLink ? ($catalogLink
+                ? "Browse {$name}'s catalog and order on WhatsApp: {$shareLink}"
+                : "Chat with {$name} on WhatsApp: {$shareLink}") : null,
+            'qr_svg' => $shareLink ? 'data:image/svg+xml;base64,'.base64_encode(QrPoster::qrSvg($shareLink, 8)) : null,
+            'products_count' => Product::query()->count(),
+            'active_products_count' => Product::query()->where('is_active', true)->count(),
+            'currency' => $this->settings->storeCurrency(),
+        ], 'Storefront fetched.');
     }
 
     public function addressFlow(): JsonResponse

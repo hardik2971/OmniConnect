@@ -19,14 +19,15 @@ import { StatCard } from "@/components/shared/stat-card"
 import { Stagger, StaggerItem } from "@/components/shared/motion"
 import { confirm } from "@/components/shared/confirm"
 import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
-import { MiniProgress } from "@/components/campaigns/campaign-stats"
+import { CampaignStatusBadge, MiniProgress, audienceLabel } from "@/components/campaigns/campaign-stats"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { downloadBlob, formatDate, formatNumber, formatPercent, humanize } from "@/lib/utils"
 import type { Campaign } from "@/types/models"
 
-type StatusTab = "" | "draft" | "scheduled" | "running" | "completed" | "failed"
+/** `Campaign::STATUSES` values the tabs filter on. */
+type StatusTab = "" | "draft" | "scheduled" | "sending" | "sent" | "failed"
 
 export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boolean }) {
   const router = useRouter()
@@ -38,7 +39,7 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
 
   const inv = [["campaigns"]]
   const sendNow = useMutate((id: string) => campaignsApi.sendNow(id), { success: "Campaign is sending", invalidate: inv })
-  const cancel = useMutate((id: string) => campaignsApi.update(id, { schedule_type: "now", scheduled_at: null }), { success: "Schedule cleared, campaign moved to drafts", invalidate: inv })
+  const cancel = useMutate((id: string) => campaignsApi.unschedule(id), { success: "Schedule cleared, campaign moved to drafts", invalidate: inv })
   const remove = useMutate((id: string) => campaignsApi.remove(id), { success: "Campaign deleted", invalidate: inv })
 
   const exportCsv = async () => {
@@ -52,9 +53,13 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
     }
   }
 
-  const s = stats.data
+  const s = stats.data?.counters
+  const deliveryRate = s && s.sent ? (s.delivered / s.sent) * 100 : s ? 0 : undefined
+  const readRate = s && s.sent ? (s.read / s.sent) * 100 : s ? 0 : undefined
   const l = limits.data
-  const usedPct = l?.daily_limit ? ((l.used_today ?? 0) / l.daily_limit) * 100 : 0
+  const daily = l?.daily_limit
+  const usedPct = daily?.limit ? ((daily.used ?? 0) / daily.limit) * 100 : 0
+  const quality = l?.messaging_quality?.rating
 
   return (
     <>
@@ -79,13 +84,13 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
         <div className="mb-6 grid gap-4 lg:grid-cols-[1fr_300px]">
           <Stagger className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <StaggerItem>
-              <StatCard label="Messages sent" icon={<Send />} value={s?.messages_sent} loading={stats.isLoading} />
+              <StatCard label="Messages sent" icon={<Send />} value={s?.sent} loading={stats.isLoading} />
             </StaggerItem>
             <StaggerItem>
-              <StatCard label="Delivery rate" icon={<CheckCheck />} value={s?.delivery_rate} format={(n) => formatPercent(n)} loading={stats.isLoading} tone="info" />
+              <StatCard label="Delivery rate" icon={<CheckCheck />} value={deliveryRate} format={(n) => formatPercent(n)} loading={stats.isLoading} tone="info" />
             </StaggerItem>
             <StaggerItem>
-              <StatCard label="Read rate" icon={<BookCheck />} value={s?.read_rate} format={(n) => formatPercent(n)} loading={stats.isLoading} tone="accent" />
+              <StatCard label="Read rate" icon={<BookCheck />} value={readRate} format={(n) => formatPercent(n)} loading={stats.isLoading} tone="accent" />
             </StaggerItem>
             <StaggerItem>
               <StatCard label="Failed" icon={<XCircle />} value={s?.failed} loading={stats.isLoading} tone="danger" />
@@ -97,14 +102,15 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
                 <p className="flex items-center gap-2 text-sm font-medium">
                   <Gauge className="size-4 text-primary" /> Daily sending limit
                 </p>
-                {l?.quality_rating && <StatusBadge status={l.quality_rating} />}
+                {quality && <StatusBadge status={quality} />}
               </div>
               <p className="font-display text-2xl font-semibold tabular-nums">
-                {formatNumber(l?.used_today)} <span className="text-base font-normal text-muted">/ {l?.daily_limit ? formatNumber(l.daily_limit) : "—"}</span>
+                {formatNumber(daily?.used ?? 0)}{" "}
+                <span className="text-base font-normal text-muted">/ {daily ? (daily.limit === null ? "Unlimited" : formatNumber(daily.limit)) : "—"}</span>
               </p>
               <Progress value={usedPct} tone={usedPct > 85 ? "warning" : "primary"} />
               <p className="text-xs text-muted">
-                {l?.tier ? `Meta messaging tier: ${humanize(l.tier)}. ` : ""}Unique contacts you can start conversations with today.
+                {daily?.tier ? `Meta messaging tier: ${humanize(daily.tier)}. ` : ""}Unique contacts you can start conversations with today.
               </p>
             </CardBody>
           </Card>
@@ -123,8 +129,8 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
             { value: "", label: "All" },
             { value: "draft", label: "Drafts" },
             { value: "scheduled", label: "Scheduled" },
-            { value: "running", label: "Sending" },
-            { value: "completed", label: "Completed" },
+            { value: "sending", label: "Sending" },
+            { value: "sent", label: "Completed" },
             { value: "failed", label: "Failed" },
           ]}
         />
@@ -166,8 +172,8 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
               </span>
             ),
           },
-          { key: "status", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
-          { key: "audience", header: "Audience", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.segment?.name ?? humanize(r.audience_type ?? "")}</span> },
+          { key: "status", header: "Status", cell: (r) => <CampaignStatusBadge status={r.status} /> },
+          { key: "audience", header: "Audience", hideOnMobile: true, cell: (r) => <span className="text-muted">{audienceLabel(r)}</span> },
           { key: "progress", header: "Progress", hideOnMobile: true, cell: (r) => <MiniProgress c={r} /> },
           {
             key: scheduledOnly ? "scheduled_at" : "created_at",
@@ -194,7 +200,7 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
                       icon: <Send />,
                       hidden: !["draft", "scheduled"].includes(r.status),
                       onSelect: async () => {
-                        if (await confirm({ title: "Send this campaign now?", description: `It goes to ${formatNumber(r.total_recipients)} recipients immediately.`, confirmLabel: "Send now" }))
+                        if (await confirm({ title: "Send this campaign now?", description: r.total_recipients ? `It goes to ${formatNumber(r.total_recipients)} recipients immediately.` : "It goes to everyone in its audience immediately.", confirmLabel: "Send now" }))
                           sendNow.mutate(r.id)
                       },
                     },
@@ -203,7 +209,7 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
                       label: "Delete",
                       icon: <Trash2 />,
                       danger: true,
-                      hidden: ["running", "processing"].includes(r.status),
+                      hidden: !["draft", "scheduled"].includes(r.status),
                       onSelect: async () => {
                         if (await confirm({ title: "Delete this campaign?", danger: true, confirmLabel: "Delete" })) remove.mutate(r.id)
                       },

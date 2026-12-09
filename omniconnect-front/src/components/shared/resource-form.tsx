@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils"
 
 export type FieldType =
   | "text" | "email" | "url" | "password" | "number" | "textarea" | "select"
-  | "switch" | "chips" | "multiselect" | "date" | "datetime" | "color" | "tel"
+  | "switch" | "chips" | "multiselect" | "date" | "datetime" | "color" | "tel" | "time"
 
 export interface FieldDef {
   name: string
@@ -31,6 +31,8 @@ export interface FieldDef {
   min?: number
   max?: number
   defaultValue?: unknown
+  /** Render the field only while this returns true for the current form values. */
+  showWhen?: (values: Record<string, unknown>) => boolean
 }
 
 type Values = Record<string, unknown>
@@ -48,7 +50,8 @@ function buildSchema(fields: FieldDef[]) {
       let n = z.coerce.number({ message: `${f.label} must be a number` })
       if (f.min !== undefined) n = n.min(f.min)
       if (f.max !== undefined) n = n.max(f.max)
-      s = f.required ? n : z.union([n, z.literal("")]).optional()
+      // "" first: coerce.number("") is 0, which would turn an empty optional number into 0 instead of null.
+      s = f.required ? n : z.union([z.literal(""), n]).optional()
     } else {
       let str = z.string()
       if (t === "email") str = str.email("Enter a valid email address")
@@ -83,9 +86,12 @@ export function ResourceFormFields({
   form: ReturnType<typeof useForm<Values>>
 }) {
   const { register, control, formState } = form
+  const conditional = fields.some((f) => f.showWhen)
+  const values = conditional ? form.watch() : {}
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {fields.map((f) => {
+        if (f.showWhen && !f.showWhen(values)) return null
         const t = f.type ?? "text"
         const err = formState.errors[f.name]?.message as string | undefined
         const full = f.full || t === "textarea" || t === "chips" || t === "multiselect" || fields.length < 3

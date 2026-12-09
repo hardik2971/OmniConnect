@@ -11,5 +11,6 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('se
         Route::post('/', [SequenceController::class, 'store']);
         Route::patch('{id}', [SequenceController::class, 'update'])->whereUuid('id');
         Route::delete('{id}', [SequenceController::class, 'destroy'])->whereUuid('id');
+        Route::post('{id}/enroll', [SequenceController::class, 'enroll'])->whereUuid('id');
     });
 });

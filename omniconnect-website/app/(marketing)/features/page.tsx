@@ -13,13 +13,13 @@ import { FlowBuilder } from "@/components/visuals/flow-builder";
 export const metadata: Metadata = buildMetadata({
   title: "Features",
   description:
-    "Explore OmniConnect features: shared team inbox, WhatsApp campaigns, AI chatbot, no-code flow builder, WhatsApp calling, Click-to-WhatsApp ads, Instagram automation, payments and the WhatsApp Business API.",
+    "Explore OmniConnect features: shared team inbox, WhatsApp calling, broadcast campaigns, AI chatbot, no-code flow builder, automation, in-chat payments, analytics and the WhatsApp Business API.",
   path: "/features",
 });
 
 const groups = [
-  { title: "Talk to customers", lead: "One inbox for every chat and call.", slugs: ["team-inbox", "whatsapp-business-calling", "instagram-automation"] },
-  { title: "Grow and automate", lead: "Reach the right people and let software handle the repetition.", slugs: ["campaigns", "click-to-whatsapp-ads", "no-code-chatbots", "whatsapp-chatbot", "automation"] },
+  { title: "Talk to customers", lead: "One inbox for every chat and call.", slugs: ["team-inbox", "whatsapp-business-calling", "whatsapp-chatbot"] },
+  { title: "Grow and automate", lead: "Reach the right people and let software handle the repetition.", slugs: ["campaigns", "no-code-chatbots", "automation"] },
   { title: "Sell and measure", lead: "Take payment in the chat and see what every conversation earns.", slugs: ["commerce-payments", "analytics", "whatsapp-business-api"] },
 ];
 
@@ -29,7 +29,7 @@ export default function FeaturesPage() {
       <PageHero
         crumbs={[{ name: "Features", path: "/features" }]}
         title="Every tool your team needs to work on WhatsApp"
-        subtitle="Inbox, campaigns, chatbots, calling, ads, Instagram and payments, built on the official WhatsApp Business API and sharing one customer record."
+        subtitle="Inbox, calling, campaigns, chatbots, AI and payments, built on the official WhatsApp Cloud API and sharing one customer record."
         actions={
           <>
             <ButtonLink href={getSignupUrl({ ref: "features" })} size="lg">

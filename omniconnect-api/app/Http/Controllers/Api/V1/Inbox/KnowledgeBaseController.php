@@ -20,7 +20,7 @@ class KnowledgeBaseController extends Controller
     public function index(Request $request): JsonResponse
     {
         $request->validate(['search' => 'nullable|string|max:100', 'per_page' => 'nullable|integer|min:1|max:100']);
-        $q = KnowledgeBase::query()->withCount('entries')->with('categories:id,knowledge_base_id,name');
+        $q = KnowledgeBase::query()->withCount(self::counts())->with('categories:id,knowledge_base_id,name');
         if ($search = trim((string) $request->query('search'))) {
             $q->where('name', 'like', "%{$search}%");
         }
@@ -31,7 +31,7 @@ class KnowledgeBaseController extends Controller
 
     public function show(string $id): JsonResponse
     {
-        return ApiResponse::success($this->format(KnowledgeBase::withCount('entries')->with('categories:id,knowledge_base_id,name')->findOrFail($id)));
+        return ApiResponse::success($this->format(KnowledgeBase::withCount(self::counts())->with('categories:id,knowledge_base_id,name')->findOrFail($id)));
     }
 
     public function store(Request $request): JsonResponse
@@ -39,7 +39,7 @@ class KnowledgeBaseController extends Controller
         $data = $request->validate(['name' => 'required|string|max:255', 'description' => 'nullable|string|max:2000']);
         $kb = KnowledgeBase::create($data + ['created_by' => $request->user()->id]);
 
-        return ApiResponse::created($this->format($kb->loadCount('entries')->load('categories')));
+        return ApiResponse::created($this->format($kb->loadCount(self::counts())->load('categories')));
     }
 
     public function update(Request $request, string $id): JsonResponse
@@ -47,7 +47,7 @@ class KnowledgeBaseController extends Controller
         $kb = KnowledgeBase::findOrFail($id);
         $kb->update($request->validate(['name' => 'sometimes|string|max:255', 'description' => 'sometimes|nullable|string|max:2000']));
 
-        return ApiResponse::success($this->format($kb->loadCount('entries')->load('categories')), 'Updated');
+        return ApiResponse::success($this->format($kb->loadCount(self::counts())->load('categories')), 'Updated');
     }
 
     public function destroy(string $id): JsonResponse
@@ -105,9 +105,11 @@ class KnowledgeBaseController extends Controller
             'answer' => 'required_without:content|nullable|string|max:20000',
             'content' => 'nullable|string|max:20000',
             'category_id' => 'nullable|uuid',
+            'is_active' => 'sometimes|boolean',
         ]);
         $this->checkCategory($kb, $data['category_id'] ?? null);
         $entry = KnowledgeBaseEntry::create([
+            'is_active' => $data['is_active'] ?? true,
             'knowledge_base_id' => $kb->id,
             'category_id' => $data['category_id'] ?? null,
             'title' => $data['question'] ?? $data['title'] ?? null,
@@ -170,6 +172,7 @@ class KnowledgeBaseController extends Controller
             'answer' => 'sometimes|string|max:20000',
             'content' => 'sometimes|string|max:20000',
             'category_id' => 'sometimes|nullable|uuid',
+            'is_active' => 'sometimes|boolean',
         ]);
         if (array_key_exists('category_id', $data)) {
             $this->checkCategory(KnowledgeBase::findOrFail($entry->knowledge_base_id), $data['category_id']);
@@ -180,6 +183,9 @@ class KnowledgeBaseController extends Controller
         ], fn ($v) => $v !== null);
         if (array_key_exists('category_id', $data)) {
             $updates['category_id'] = $data['category_id'];
+        }
+        if (array_key_exists('is_active', $data)) {
+            $updates['is_active'] = (bool) $data['is_active'];
         }
         $entry->update($updates);
 
@@ -200,6 +206,12 @@ class KnowledgeBaseController extends Controller
         }
     }
 
+    /** Entry totals: all entries, and the active ones the AI agent reads. */
+    private static function counts(): array
+    {
+        return ['entries', 'entries as active_entries_count' => fn ($q) => $q->where('is_active', true)];
+    }
+
     private function format(KnowledgeBase $kb): array
     {
         return [
@@ -207,6 +219,7 @@ class KnowledgeBaseController extends Controller
             'name' => $kb->name,
             'description' => $kb->description,
             'entries_count' => (int) ($kb->entries_count ?? 0),
+            'active_entries_count' => (int) ($kb->active_entries_count ?? 0),
             'categories' => $kb->relationLoaded('categories') ? $kb->categories->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values()->all() : [],
             'created_at' => $kb->created_at?->toIso8601String(),
             'updated_at' => $kb->updated_at?->toIso8601String(),
@@ -223,6 +236,7 @@ class KnowledgeBaseController extends Controller
             'title' => $e->title,
             'answer' => $e->content,
             'content' => $e->content,
+            'is_active' => (bool) ($e->is_active ?? true),
             'source_type' => $e->source_type,
             'source_message_id' => $e->source_message_id,
             'source_conversation_id' => $e->source_conversation_id,

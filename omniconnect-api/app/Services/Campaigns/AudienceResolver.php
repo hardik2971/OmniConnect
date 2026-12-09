@@ -4,6 +4,7 @@ namespace App\Services\Campaigns;
 
 use App\Models\Contact;
 use App\Models\Segment;
+use App\Services\Contacts\SegmentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -124,112 +125,21 @@ class AudienceResolver
         return strlen($digits) >= 8 && strlen($digits) <= 15 ? $digits : null;
     }
 
-    /** Static segments use their member rows; dynamic ones their filters plus pinned members, minus exclusions. */
+    /**
+     * Static segments use their member rows; dynamic ones their filters plus pinned members, minus exclusions.
+     * Delegates to the segment engine so a campaign reaches exactly the contacts the segment screen counts.
+     */
     private function applySegment(Builder $query, Segment $segment): Builder
     {
-        $members = DB::table('segment_contacts')->select('contact_id')->where('segment_id', $segment->id);
-        $pinned = (clone $members)->where('excluded', false);
-        $excluded = (clone $members)->where('excluded', true);
-
-        if ($segment->type === 'static') {
-            return $query->whereIn('contacts.id', $pinned);
-        }
-
-        $filters = array_values(array_filter((array) ($segment->filters ?? []), 'is_array'));
-        $match = $segment->match === 'any' ? 'any' : 'all';
-
-        return $query->where(function (Builder $outer) use ($filters, $match, $pinned) {
-            if ($filters) {
-                $outer->orWhere(function (Builder $q) use ($filters, $match) {
-                    foreach ($filters as $row) {
-                        $method = $match === 'any' ? 'orWhere' : 'where';
-                        $q->{$method}(fn (Builder $inner) => $this->applyFilter($inner, $row));
-                    }
-                });
-            }
-            $outer->orWhereIn('contacts.id', $pinned);
-        })->whereNotIn('contacts.id', $excluded);
+        return app(SegmentService::class)->applySegment($query, $segment);
     }
 
     /**
-     * One filter row ({field|attribute, operator|operation, value}). An untranslatable row matches
-     * nothing rather than everything — the safe direction for a campaign audience.
+     * One filter row ({field|attribute, operator|operation, value}), with the segment engine's semantics.
+     * An untranslatable row matches nothing rather than everything — the safe direction for an audience.
      */
     public function applyFilter(Builder $q, array $row): void
     {
-        $field = (string) ($row['field'] ?? $row['attribute'] ?? '');
-        $op = (string) ($row['operator'] ?? $row['operation'] ?? 'equals');
-        $value = is_scalar($row['value'] ?? null) ? (string) $row['value'] : '';
-        $valueless = in_array($op, ['is_empty', 'is_not_empty'], true);
-
-        if (! $valueless && trim($value) === '') {
-            $q->whereRaw('1 = 0');
-
-            return;
-        }
-
-        $column = match ($field) {
-            'name' => 'contacts.name',
-            'phone', 'contact_no', 'wa_id' => 'contacts.wa_id',
-            'email' => 'contacts.email',
-            'source' => 'contacts.source',
-            'allow_campaign', 'allowCampaign' => 'allow_campaign',
-            'attribute', 'attributes' => 'attributes',
-            'tag', 'tags' => 'tag',
-            default => null,
-        };
-
-        if ($column === null) {
-            $q->whereRaw('1 = 0');
-
-            return;
-        }
-
-        if ($column === 'allow_campaign') {
-            $v = strtolower(trim($value));
-            if ($op !== 'equals' || ! in_array($v, ['true', '1', 'yes', 'false', '0', 'no'], true)) {
-                $q->whereRaw('1 = 0');
-
-                return;
-            }
-            $q->where('contacts.allow_campaign', in_array($v, ['true', '1', 'yes'], true));
-
-            return;
-        }
-
-        if ($column === 'tag') {
-            $tagQuery = DB::table('contact_tag')->join('tags', 'tags.id', '=', 'contact_tag.tag_id')
-                ->select('contact_tag.contact_id')
-                ->where(fn ($t) => $t->where('tags.id', $value)->orWhere('tags.name', $value));
-            in_array($op, ['not_equals', 'is_empty'], true)
-                ? $q->whereNotIn('contacts.id', $tagQuery)
-                : $q->whereIn('contacts.id', $tagQuery);
-
-            return;
-        }
-
-        if ($column === 'contacts.wa_id' && ! $valueless) {
-            $value = preg_replace('/\D/', '', $value);
-        }
-        if ($column === 'attributes') {
-            $column = 'contacts.attributes';
-            if (! $valueless) {
-                // JSON stored as text: match against the serialized key/value pairs.
-                $op = $op === 'equals' ? 'contains_quoted' : $op;
-            }
-        }
-
-        $like = addcslashes($value, '%_\\');
-        match ($op) {
-            'contains' => $q->where($column, 'like', "%{$like}%"),
-            'contains_quoted' => $q->where($column, 'like', '%"'.$like.'"%'),
-            'equals' => $q->where($column, $value),
-            'not_equals' => $q->where(fn ($w) => $w->where($column, '!=', $value)->orWhereNull($column)),
-            'starts_with' => $q->where($column, 'like', "{$like}%"),
-            'ends_with' => $q->where($column, 'like', "%{$like}"),
-            'is_empty' => $q->where(fn ($w) => $w->whereNull($column)->orWhere($column, '')),
-            'is_not_empty' => $q->whereNotNull($column)->where($column, '!=', ''),
-            default => $q->whereRaw('1 = 0'),
-        };
+        app(SegmentService::class)->applyFilter($q, $row);
     }
 }

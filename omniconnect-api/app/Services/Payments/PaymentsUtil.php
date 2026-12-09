@@ -17,6 +17,34 @@ final class PaymentsUtil
         return round((float) $minor) / 100;
     }
 
+    /**
+     * What the buyer's public /pay/complete page may see about a payment request (no session, keyed by
+     * the request UUID): the outcome, amount, description and merchant name — all shown at checkout.
+     *
+     * @param  int|null  $amountMinor  requested amount (null for open amounts)
+     */
+    public static function publicStatus(string $provider, string $status, int $paymentsCount, ?int $amountMinor, int $receivedMinor,
+        string $currency, ?string $description, ?string $merchant, ?\DateTimeInterface $paidAt): array
+    {
+        $result = match (true) {
+            $status === PaymentConstants::STATUS_PAID || $paymentsCount > 0 => 'paid',
+            $status === PaymentConstants::STATUS_ACTIVE => 'pending',
+            default => 'failed', // expired or cancelled before any payment arrived
+        };
+        $minor = $receivedMinor ?: $amountMinor;
+
+        return [
+            'provider' => $provider,
+            'result' => $result,
+            'status' => $status,
+            'amount' => $minor ? self::toMajor($minor) : null,
+            'currency' => $currency,
+            'description' => $description,
+            'merchant' => $merchant,
+            'paid_at' => $paidAt?->format(DATE_ATOM),
+        ];
+    }
+
     public static function formatAmount(float|int|string $major, ?string $currency = 'INR'): string
     {
         $currency = strtoupper($currency ?: 'INR');

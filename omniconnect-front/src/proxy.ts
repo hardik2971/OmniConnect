@@ -7,12 +7,17 @@ const ROLES_COOKIE = "oc_roles"
 const SESSION_COOKIE = "__session"
 
 const AUTH_PAGES = ["/signin", "/signup", "/forgot-password"]
-const PUBLIC_PAGES = ["/accept-invite", "/auth", "/access-denied"]
+// /pay: buyer receipt after a Razorpay/Creem payment (end customers have no session).
+const PUBLIC_PAGES = ["/accept-invite", "/auth", "/access-denied", "/pay"]
+const LEGACY_PATHS: Record<string, string> = { "/login": "/signin", "/register": "/signup", "/invitation": "/accept-invite" }
 
 /** Optimistic edge guard: bounces signed-out visitors to /signin and blocks
  *  routes the member's roles cannot open. The API remains the authority. */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
+  // Legacy paths still found in e-mails sent before the routes were renamed.
+  const legacy = LEGACY_PATHS[pathname]
+  if (legacy) return NextResponse.redirect(new URL(legacy + search, request.url))
   const session = decodeURIComponent(request.cookies.get(SESSION_COOKIE)?.value ?? "")
   const fromSession = session.startsWith("1:")
   const token = fromSession || request.cookies.get(TOKEN_COOKIE)?.value

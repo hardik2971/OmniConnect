@@ -12,13 +12,19 @@ export function useMounted() {
 }
 
 function useOverlayBehaviour(open: boolean, onClose: () => void, panel: React.RefObject<HTMLDivElement | null>) {
+  // Callers pass inline onClose arrows: keep the latest in a ref so the effect (focus capture,
+  // autofocus, restore) runs once per open, not on every parent render (which stole keystrokes).
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
   useEffect(() => {
     if (!open) return
     const prevFocus = document.activeElement as HTMLElement | null
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation()
-        onClose()
+        onCloseRef.current()
       }
       if (e.key === "Tab" && panel.current) {
         const items = panel.current.querySelectorAll<HTMLElement>(
@@ -49,7 +55,7 @@ function useOverlayBehaviour(open: boolean, onClose: () => void, panel: React.Re
       document.body.style.overflow = overflow
       prevFocus?.focus?.()
     }
-  }, [open, onClose, panel])
+  }, [open, panel])
 }
 
 export interface DialogProps {

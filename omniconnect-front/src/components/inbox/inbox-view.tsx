@@ -19,7 +19,8 @@ export function InboxView() {
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
-  const selectedId = params.get("c")
+  // `?conversation=` is the older link format (notifications and e-mails already sent).
+  const selectedId = params.get("c") ?? params.get("conversation")
   const [filters, setFilters] = useState<ListFilters>({ folder: "all", status: "open", search: "", unread: false })
   const [panel, setPanel] = useState(true)
   // Below lg the details column has no room; it opens as a sheet instead.
@@ -37,6 +38,7 @@ export function InboxView() {
 
   const select = (c: Conversation | null) => {
     const sp = new URLSearchParams(params.toString())
+    sp.delete("conversation")
     if (c) sp.set("c", c.id)
     else sp.delete("c")
     router.replace(`${pathname}?${sp.toString()}`, { scroll: false })

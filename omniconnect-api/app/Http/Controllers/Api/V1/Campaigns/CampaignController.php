@@ -154,6 +154,16 @@ class CampaignController extends Controller
         ));
     }
 
+    public function unschedule(string $id): JsonResponse
+    {
+        $campaign = $this->campaigns->findOrFail($id);
+
+        return $this->attempt(fn () => ApiResponse::success(
+            $this->campaigns->detail($this->campaigns->unschedule($campaign)),
+            'Campaign moved back to drafts.'
+        ));
+    }
+
     public function resendFailed(string $id): JsonResponse
     {
         $campaign = $this->campaigns->findOrFail($id);

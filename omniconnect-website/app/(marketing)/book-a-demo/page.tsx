@@ -6,7 +6,6 @@ import { PageHero } from "@/components/marketing/page-hero";
 import { BookDemoForm } from "@/components/forms/book-demo-form";
 import { Section } from "@/components/ui/section";
 import { Reveal } from "@/components/ui/reveal";
-import { testimonials } from "@/content/home";
 
 export const metadata: Metadata = buildMetadata({
   title: "Book a demo",
@@ -22,7 +21,7 @@ const agenda = [
 ];
 
 const highlights = [
-  { icon: Inbox, title: "Shared team inbox", body: "Assignment, notes and SLAs on one WhatsApp number." },
+  { icon: Inbox, title: "Shared team inbox", body: "Assignment, notes, tags and business hours on one WhatsApp number." },
   { icon: Megaphone, title: "Broadcast campaigns", body: "Approved templates, segments and delivery analytics." },
   { icon: Bot, title: "Chatbots and AI agent", body: "No-code flows that hand off to people with context." },
   { icon: PhoneCall, title: "WhatsApp calling", body: "Answer and place calls from the browser." },
@@ -35,8 +34,6 @@ const facts = [
 ];
 
 export default function BookDemoPage() {
-  const quote = testimonials[0];
-
   return (
     <>
       <PageHero
@@ -105,27 +102,6 @@ export default function BookDemoPage() {
             </Reveal>
 
             <Reveal delay={0.1}>
-              <figure className="bubble border border-line bg-white p-7">
-                <svg viewBox="0 0 32 24" className="h-5 w-7 text-brand-500" fill="currentColor" aria-hidden>
-                  <path d="M0 24V14C0 6 4.5 1.3 12 0l1.5 3.4C8.8 4.8 6.9 7.6 6.7 11H12v13H0Zm19 0V14c0-8 4.5-12.7 12-14l1 3.4c-4.7 1.4-6.6 4.2-6.8 7.6H31v13H19Z" />
-                </svg>
-                <blockquote className="mt-4 font-display text-lg leading-snug text-ink">{quote.quote}</blockquote>
-                <figcaption className="mt-5 flex items-center gap-3">
-                  <span className="grid size-10 place-items-center rounded-full bg-brand-100 font-semibold text-brand-600" aria-hidden>
-                    {quote.name
-                      .split(" ")
-                      .map((p) => p[0])
-                      .join("")}
-                  </span>
-                  <span>
-                    <span className="block font-semibold">{quote.name}</span>
-                    <span className="block text-sm text-muted">{quote.role}</span>
-                  </span>
-                </figcaption>
-              </figure>
-            </Reveal>
-
-            <Reveal delay={0.15}>
               <div className="rounded-3xl border border-dashed border-line p-6">
                 <p className="font-semibold">Prefer to talk right away?</p>
                 <ul className="mt-3 space-y-1 text-sm text-ink/85">

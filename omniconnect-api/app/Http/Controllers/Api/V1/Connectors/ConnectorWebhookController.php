@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Connectors;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\Connectors\DeliverConnectorWebhook;
 use App\Models\Business;
 use App\Models\ConnectorWebhook;
 use App\Models\ConnectorWebhookLog;
@@ -17,6 +18,9 @@ use Illuminate\Validation\Rule;
 /** Connectors → Webhooks: outgoing webhooks (url + subscribed events + signing secret) and their delivery log. */
 class ConnectorWebhookController extends Controller
 {
+    /** event_type recorded for dashboard "Send test" deliveries. */
+    public const TEST_EVENT = 'test';
+
     public function events(): JsonResponse
     {
         return ApiResponse::success(ConnectorWebhookEvents::options(), 'Webhook events retrieved successfully.');
@@ -38,7 +42,8 @@ class ConnectorWebhookController extends Controller
     {
         $query = ConnectorWebhook::query();
         if ($search = trim((string) $request->query('search', ''))) {
-            $query->where('url', 'like', "%{$search}%");
+            $like = '%'.addcslashes($search, '%_\\').'%';
+            $query->where(fn ($q) => $q->where('url', 'like', $like)->orWhere('name', 'like', $like));
         }
         $perPage = min(max((int) $request->query('per_page', $request->query('perPage', 10)), 1), 100);
 
@@ -50,6 +55,7 @@ class ConnectorWebhookController extends Controller
     {
         $this->aliasEvents($request);
         $data = $request->validate([
+            'name' => ['nullable', 'string', 'max:255'],
             'url' => ['required', 'url:http,https', 'max:2048'],
             'status' => ['nullable', Rule::in(['enabled', 'disabled'])],
             'event_types' => ['required', 'array', 'min:1'],
@@ -60,6 +66,7 @@ class ConnectorWebhookController extends Controller
         // Plan cap on webhook endpoints is enforced by EnsureEntitlement:webhook_endpoints on the route.
         $webhook = ConnectorWebhook::create([
             'created_by' => $request->user()?->id,
+            'name' => isset($data['name']) && trim((string) $data['name']) !== '' ? trim($data['name']) : null,
             'url' => trim($data['url']),
             'status' => $data['status'] ?? 'disabled',
             'event_types' => array_values(array_unique($data['event_types'])),
@@ -77,6 +84,7 @@ class ConnectorWebhookController extends Controller
         }
         $this->aliasEvents($request);
         $data = $request->validate([
+            'name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'url' => ['sometimes', 'url:http,https', 'max:2048'],
             'status' => ['sometimes', Rule::in(['enabled', 'disabled'])],
             'event_types' => ['sometimes', 'array', 'min:1'],
@@ -108,11 +116,45 @@ class ConnectorWebhookController extends Controller
         return ApiResponse::success(null, 'Webhook deleted successfully.');
     }
 
+    /**
+     * Sends one signed test delivery right now (regardless of status / subscribed events), logs it
+     * like any other delivery and returns the log row so the dashboard can show the result.
+     */
+    public function test(Request $request, string $id): JsonResponse
+    {
+        $webhook = ConnectorWebhook::query()->find($id);
+        if (! $webhook) {
+            return ApiResponse::error('Webhook not found.', 404);
+        }
+
+        $log = new ConnectorWebhookLog([
+            'connector_webhook_id' => $webhook->id,
+            'created_by' => $request->user()?->id,
+            'url' => $webhook->url,
+            'event_type' => self::TEST_EVENT,
+            'retries_count' => 0,
+            'request_payload' => [
+                'event' => self::TEST_EVENT,
+                'timestamp' => now()->toIso8601String(),
+                'data' => ['webhook_id' => $webhook->id, 'message' => 'This is a test delivery from OmniConnect.'],
+            ],
+            'last_attempt_at' => now(),
+        ]);
+        $log->business_id = $webhook->business_id;
+        $log->save();
+
+        $status = DeliverConnectorWebhook::attempt($webhook, $log);
+        $ok = $status !== null && $status >= 200 && $status < 300;
+
+        return ApiResponse::success($this->transformLog($log->fresh()) + ['success' => $ok],
+            $ok ? 'Test delivery succeeded.' : 'Test delivery failed.');
+    }
+
     public function logs(Request $request): JsonResponse
     {
         $request->validate([
-            'event_type' => ['nullable', Rule::in(ConnectorWebhookEvents::all())],
-            'event' => ['nullable', Rule::in(ConnectorWebhookEvents::all())],
+            'event_type' => ['nullable', Rule::in([...ConnectorWebhookEvents::all(), self::TEST_EVENT])],
+            'event' => ['nullable', Rule::in([...ConnectorWebhookEvents::all(), self::TEST_EVENT])],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
             'webhook_id' => ['nullable', 'uuid'],
@@ -137,26 +179,32 @@ class ConnectorWebhookController extends Controller
         $perPage = min(max((int) $request->query('per_page', $request->query('perPage', 25)), 1), 100);
 
         return ApiResponse::paginated($query->orderByDesc('created_at')->paginate($perPage), 'Webhook logs retrieved successfully.',
-            fn (ConnectorWebhookLog $l) => [
-                'id' => $l->id,
-                'connector_webhook_id' => $l->connector_webhook_id,
-                'url' => $l->url,
-                'event_type' => $l->event_type,
-                'status_code' => $l->status_code,
-                'retries_count' => $l->retries_count,
-                'request_payload' => $l->request_payload,
-                'response_body' => $l->response_body,
-                'last_attempt_at' => $l->last_attempt_at,
-                'created_by' => $l->created_by,
-                'created_by_user' => $l->createdByUser ? ['id' => $l->createdByUser->id, 'name' => $l->createdByUser->name, 'email' => $l->createdByUser->email] : null,
-                'created_at' => $l->created_at,
-            ]);
+            fn (ConnectorWebhookLog $l) => $this->transformLog($l));
+    }
+
+    private function transformLog(ConnectorWebhookLog $l): array
+    {
+        return [
+            'id' => $l->id,
+            'connector_webhook_id' => $l->connector_webhook_id,
+            'url' => $l->url,
+            'event_type' => $l->event_type,
+            'status_code' => $l->status_code,
+            'retries_count' => $l->retries_count,
+            'request_payload' => $l->request_payload,
+            'response_body' => $l->response_body,
+            'last_attempt_at' => $l->last_attempt_at,
+            'created_by' => $l->created_by,
+            'created_by_user' => $l->createdByUser ? ['id' => $l->createdByUser->id, 'name' => $l->createdByUser->name, 'email' => $l->createdByUser->email] : null,
+            'created_at' => $l->created_at,
+        ];
     }
 
     private function transform(ConnectorWebhook $w): array
     {
         return [
             'id' => $w->id,
+            'name' => $w->name,
             'url' => $w->url,
             'status' => $w->status,
             'event_types' => (array) $w->event_types,

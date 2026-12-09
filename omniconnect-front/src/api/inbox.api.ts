@@ -3,6 +3,14 @@ import { crud } from "@/api/crud"
 import type { ListParams } from "@/types/api"
 import type { CannedResponse, Conversation, ConversationNote, InboxSummary, Message } from "@/types/models"
 
+/** GET/POST /conversations/:id/ai-summary(/regenerate) */
+export interface ConversationAiSummary {
+  summary: string
+  generated_at: string | null
+  message_count?: number
+  stale?: boolean
+}
+
 export interface ConversationListParams extends ListParams {
   folder?: "all" | "unassigned" | "assigned" | "mine"
   status?: string
@@ -16,11 +24,21 @@ export type SendMessageBody =
   | { type: "template"; template: { name: string; language: string; variables?: Record<string, string> }; client_message_id: string }
   | { type: "image" | "video" | "audio" | "document"; media: { url: string; mime_type?: string; file_name?: string; caption?: string }; client_message_id: string }
 
+export type StartConversationBody = (
+  | { contact_id: string }
+  | { contact_no: string; country_code?: string; name?: string }
+) & { template?: { name: string; language: string; variables?: Record<string, string> } }
+
 export const conversationsApi = {
   summary: () => http.get<InboxSummary>("/conversations/summary"),
   list: (params: ConversationListParams) => http.list<Conversation>("/conversations", params),
   get: (id: string) => http.get<Conversation>(`/conversations/${id}`),
   create: (contactId: string) => http.post<Conversation>("/conversations", { contact_id: contactId }),
+  /**
+   * New chat: opens (or reuses) the conversation for an existing contact or a new number, optionally sending an
+   * approved template first (required outside the 24-hour window). New numbers become contacts.
+   */
+  start: (body: StartConversationBody) => http.post<Conversation & { message?: Message }>("/conversations", body),
   update: (id: string, body: Partial<Pick<Conversation, "status" | "is_favorite" | "is_bot_active" | "ai_agent_active">>) =>
     http.patch<Conversation>(`/conversations/${id}`, body),
   read: (id: string, upToMessageId?: string) => http.post(`/conversations/${id}/read`, { up_to_message_id: upToMessageId }),
@@ -36,8 +54,8 @@ export const conversationsApi = {
   call: (id: string) => http.post(`/conversations/${id}/call`),
   typing: (id: string) => http.post(`/conversations/${id}/typing`),
   transcript: (id: string) => http.blob(`/conversations/${id}/transcript`),
-  aiSummary: (id: string) => http.get<{ summary: string; generated_at?: string }>(`/conversations/${id}/ai-summary`),
-  regenerateAiSummary: (id: string) => http.post<{ summary: string }>(`/conversations/${id}/ai-summary/regenerate`),
+  aiSummary: (id: string) => http.get<ConversationAiSummary>(`/conversations/${id}/ai-summary`),
+  regenerateAiSummary: (id: string) => http.post<ConversationAiSummary>(`/conversations/${id}/ai-summary/regenerate`),
 }
 
 /** Messages are nested under their conversation (`/conversations/:id/messages`). */
@@ -50,7 +68,7 @@ export const messagesApi = {
     http.post<Message[]>(`/conversations/${conversationId}/messages/batch`, { messages }),
   retry: (conversationId: string, messageId: string) => http.post<Message>(`/conversations/${conversationId}/messages/${messageId}/retry`),
   react: (conversationId: string, messageId: string, emoji: string) =>
-    http.post(`/conversations/${conversationId}/messages/${messageId}/react`, { emoji }),
+    http.post<Message>(`/conversations/${conversationId}/messages/${messageId}/react`, { emoji }),
   pin: (conversationId: string, messageId: string, duration: "24h" | "7d" | "30d" = "7d") =>
     http.post(`/conversations/${conversationId}/messages/${messageId}/pin`, { duration }),
   unpin: (conversationId: string, messageId: string) => http.post(`/conversations/${conversationId}/messages/${messageId}/unpin`),

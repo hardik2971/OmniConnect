@@ -334,8 +334,45 @@ class RuleEngine
 
                 return $text !== '' && $this->sendText($conversation, $text);
 
+            case AutomationRule::ACTION_APPEND_GOOGLE_SHEET:
+                return $this->actionAppendGoogleSheet($config, $contact, $opts);
+
             default:
                 return false;
+        }
+    }
+
+    /**
+     * Append one row to a Google Sheet tab through the business's Google connection.
+     * Config: { spreadsheet_id (id or URL), sheet_name, columns: [{ name, value }] } where each
+     * value may use {{name}}, {{phone}}, {{message}}, contact attributes and trigger variables.
+     */
+    private function actionAppendGoogleSheet(array $config, Contact $contact, array $opts): bool
+    {
+        $spreadsheet = trim((string) ($config['spreadsheet_id'] ?? ''));
+        $sheet = trim((string) ($config['sheet_name'] ?? ''));
+        $columns = array_values(array_filter((array) ($config['columns'] ?? []), fn ($c) => is_array($c) && trim((string) ($c['name'] ?? '')) !== ''));
+        if ($spreadsheet === '' || $sheet === '' || ! $columns) {
+            Log::warning('[rule-engine] append-google-sheet not fully configured', ['log_id' => $opts['log_id'] ?? null]);
+
+            return false;
+        }
+        $trigger = $opts['message'] ?? null;
+        $variables = array_merge(
+            ['message' => $trigger instanceof Message ? self::messageText($trigger) : '', 'date' => now()->toDateTimeString()],
+            $opts['variables'] ?? [],
+        );
+        $headers = array_map(fn ($c) => trim((string) $c['name']), $columns);
+        $row = array_map(fn ($c) => $this->render((string) ($c['value'] ?? ''), $contact, $variables), $columns);
+
+        try {
+            app(\App\Services\Connectors\GoogleSheetsService::class)->appendValues($contact->business_id, $spreadsheet, $sheet, [$row], $headers);
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('[rule-engine] append-google-sheet failed', ['log_id' => $opts['log_id'] ?? null, 'error' => $e->getMessage()]);
+
+            return false;
         }
     }
 

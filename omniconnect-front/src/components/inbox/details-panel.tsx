@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { RefreshCw, Sparkles, StickyNote, Trash2, UserRound } from "lucide-react"
 import { conversationNotesApi, conversationsApi, conversationTagsApi } from "@/api/inbox.api"
 import { usersApi, teamsApi } from "@/api/settings.api"
@@ -13,6 +13,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/ui/badge"
 import { ChipInput } from "@/components/shared/chip-input"
 import { useMutate } from "@/hooks/use-mutate"
+import { AI_NOT_CONFIGURED, isAiUnavailable } from "@/hooks/use-ai-status"
+import { useAiEnabled } from "@/hooks/use-ai-enabled"
+import { errorMessage } from "@/lib/http"
 import { contactName, contactPhone } from "@/components/inbox/inbox-utils"
 import { formatDate, timeAgo } from "@/lib/utils"
 import type { Conversation } from "@/types/models"
@@ -36,6 +39,9 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
   const teams = useQuery({ queryKey: ["teams", "names"], queryFn: teamsApi.names })
   const tagOptions = useQuery({ queryKey: ["conversation-tags", "all"], queryFn: () => conversationTagsApi.list({ per_page: 100 }) })
   const notes = useQuery({ queryKey: ["notes", id], queryFn: () => conversationNotesApi.forConversation(id) })
+  const qc = useQueryClient()
+  // Hidden when no AI provider is configured on the server (from /auth/me features).
+  const aiEnabled = useAiEnabled()
   const summary = useQuery({ queryKey: ["ai-summary", id], queryFn: () => conversationsApi.aiSummary(id), enabled: false, retry: false })
 
   const inv = [["conversations"], ["inbox-summary"]]
@@ -49,7 +55,8 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
     onSuccess: () => setNote(""),
   })
   const delNote = useMutate((nid: string) => conversationNotesApi.remove(nid), { invalidate: [["notes", id]] })
-  const regen = useMutate(() => conversationsApi.regenerateAiSummary(id), { invalidate: [["ai-summary", id]] })
+  // The summary query is manual (enabled: false), so write the fresh summary straight into its cache.
+  const regen = useMutate(() => conversationsApi.regenerateAiSummary(id), { onSuccess: (d) => qc.setQueryData(["ai-summary", id], d) })
 
   return (
     <div className="scrollbar-thin h-full overflow-y-auto bg-surface">
@@ -110,6 +117,7 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
         />
       </Section>
 
+      {aiEnabled && (
       <Section
         title="AI summary"
         action={
@@ -126,14 +134,17 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
             <Skeleton className="h-3 w-4/5" />
           </div>
         ) : summary.data ? (
-          <p className="rounded-lg bg-accent-soft/60 p-3 text-[13px] leading-relaxed text-fg">{summary.data.summary}</p>
+          <p className="whitespace-pre-line rounded-lg bg-accent-soft/60 p-3 text-[13px] leading-relaxed text-fg">{summary.data.summary}</p>
         ) : (
           <Button variant="outline" size="sm" className="w-full" onClick={() => summary.refetch()}>
             <Sparkles className="text-accent" /> Summarise this conversation
           </Button>
         )}
-        {summary.error ? <p className="mt-2 text-xs text-danger">Couldn&apos;t summarise right now.</p> : null}
+        {summary.error ? (
+          <p className="mt-2 text-xs text-danger">{isAiUnavailable(summary.error) ? AI_NOT_CONFIGURED : errorMessage(summary.error, "Couldn't summarise right now.")}</p>
+        ) : null}
       </Section>
+      )}
 
       <Section title="Internal notes">
         <form

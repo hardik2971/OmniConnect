@@ -1,32 +1,34 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
+import Link from "next/link"
 import { Check, ChevronLeft, ChevronRight, Clock, Filter, Rocket, Search, ShieldCheck, Sparkles, Tags, Upload, Users, UsersRound, Zap } from "lucide-react"
 import { toast } from "sonner"
-import { campaignsApi, type CampaignBody } from "@/api/campaigns.api"
+import { campaignsApi, type AudienceSpec, type CampaignBody } from "@/api/campaigns.api"
 import { contactsApi, segmentsApi, tagsApi, attributeKeysApi } from "@/api/contacts.api"
 import { messageTemplatesApi } from "@/api/templates.api"
-import { dripsApi, aiApi } from "@/api/automations.api"
+import { dripsApi, aiApi, type AiComplianceResult } from "@/api/automations.api"
+import { AI_NOT_CONFIGURED, isAiUnavailable, useAiStatus } from "@/hooks/use-ai-status"
 import { uploadsApi } from "@/api/inbox.api"
-import { Button } from "@/components/ui/button"
+import { Button, buttonClass } from "@/components/ui/button"
 import { Card, CardBody } from "@/components/ui/card"
 import { Field, Input, Select } from "@/components/ui/input"
 import { Switch, Checkbox } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { SkeletonRows } from "@/components/ui/skeleton"
-import { ChipInput } from "@/components/shared/chip-input"
 import { PageHeader } from "@/components/shared/page-header"
 import { EmptyState } from "@/components/shared/states"
 import { AnimatedCounter } from "@/components/shared/animated-counter"
 import { WhatsAppPreview, templateVariables } from "@/components/templates/whatsapp-preview"
+import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { useDebounce } from "@/hooks/use-debounce"
 import { errorMessage } from "@/lib/http"
 import { contactPhone } from "@/lib/phone"
 import { cn, formatNumber } from "@/lib/utils"
-import type { MessageTemplate } from "@/types/models"
+import type { MessageTemplate, TemplateComponent } from "@/types/models"
 
 const STEPS = [
   { key: "basics", label: "Basics" },
@@ -40,11 +42,11 @@ type Audience = CampaignBody["audience_type"]
 
 interface Draft {
   name: string
-  campaign_type: "one_time" | "drip"
+  campaign_type: "single_send" | "drip"
   drip_id: string
   audience_type: Audience
   segment_id: string
-  tags: string[]
+  tag_ids: string[]
   contact_ids: string[]
   template: MessageTemplate | null
   variables: Record<string, string>
@@ -56,11 +58,11 @@ interface Draft {
 
 const initial: Draft = {
   name: "",
-  campaign_type: "one_time",
+  campaign_type: "single_send",
   drip_id: "",
   audience_type: "segment",
   segment_id: "",
-  tags: [],
+  tag_ids: [],
   contact_ids: [],
   template: null,
   variables: {},
@@ -70,20 +72,55 @@ const initial: Draft = {
   auto_retry_enabled: true,
 }
 
+/**
+ * Deep links prefill the wizard: `?type=drip&drip_id=<id>` (from Automations › Drips) picks the Drip type and that
+ * drip; `?segment_id=<id>` targets a segment. Unknown values are ignored.
+ */
+function draftFromQuery(q: URLSearchParams): Draft {
+  const dripId = q.get("drip_id") ?? ""
+  const drip = q.get("type") === "drip" || !!dripId
+  const segmentId = q.get("segment_id") ?? ""
+  return { ...initial, campaign_type: drip ? "drip" : "single_send", drip_id: drip ? dripId : "", segment_id: segmentId }
+}
+
+/** Variable names in one component's text, in first-seen order. */
+const varsOf = (c?: TemplateComponent) => (c ? templateVariables([c]) : [])
+
+/**
+ * Template values as `TemplateComponentBuilder` reads them: `body` and text-`header` values in placeholder order,
+ * or the media URL as `header`. Values may be literal text or `{{contact.*}}` tokens.
+ */
+function templateVariablesFor(d: Draft): Record<string, unknown> {
+  const comps = d.template?.components ?? []
+  const header = comps.find((c) => c.type === "HEADER")
+  const out: Record<string, unknown> = { body: varsOf(comps.find((c) => c.type === "BODY")).map((k) => d.variables[k] ?? "") }
+  if (header?.format === "TEXT" && varsOf(header).length) out.header = varsOf(header).map((k) => d.variables[k] ?? "")
+  else if (header?.format && header.format !== "TEXT" && d.header_media_url) out.header = d.header_media_url
+  return out
+}
+
+function audienceOf(d: Draft): AudienceSpec {
+  return {
+    audience_type: d.audience_type,
+    segment_id: d.audience_type === "segment" ? d.segment_id || null : null,
+    tag_ids: d.audience_type === "tags" ? d.tag_ids : undefined,
+    contact_ids: d.audience_type === "contact_list" ? d.contact_ids : undefined,
+  }
+}
+
 function toBody(d: Draft): CampaignBody {
+  const drip = d.campaign_type === "drip"
   return {
     name: d.name.trim(),
     channel: "whatsapp",
     campaign_type: d.campaign_type,
-    drip_id: d.campaign_type === "drip" ? d.drip_id || null : null,
-    audience_type: d.audience_type,
-    segment_id: d.audience_type === "segment" ? d.segment_id || null : null,
-    tags: d.audience_type === "tags" ? d.tags : undefined,
-    contact_ids: d.audience_type === "contacts" ? d.contact_ids : undefined,
-    message_template_id: d.template?.id ?? "",
-    template_language: d.template?.language,
-    template_variables: d.variables,
-    header_media_url: d.header_media_url || null,
+    drip_id: drip ? d.drip_id || null : null,
+    ...audienceOf(d),
+    // Drips send their own step templates; a broadcast sends the chosen approved template.
+    reach_method: drip ? undefined : "template",
+    message_template_id: drip ? null : (d.template?.id ?? null),
+    template_language: drip ? undefined : d.template?.language,
+    template_variables: drip ? undefined : templateVariablesFor(d),
     schedule_type: d.schedule_type,
     scheduled_at: d.schedule_type === "later" && d.scheduled_at ? new Date(d.scheduled_at).toISOString() : null,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -116,28 +153,33 @@ function OptionCard({ active, onClick, icon, title, body }: { active: boolean; o
   )
 }
 
-function AudienceCount({ draft }: { draft: Draft }) {
-  const body = useDebounce(
-    JSON.stringify({ audience_type: draft.audience_type, segment_id: draft.segment_id, tags: draft.tags, contact_ids: draft.contact_ids }),
-    400,
+function audienceReady(d: Draft) {
+  return (
+    d.audience_type === "all_contacts" ||
+    (d.audience_type === "segment" && !!d.segment_id) ||
+    (d.audience_type === "tags" && d.tag_ids.length > 0) ||
+    (d.audience_type === "contact_list" && d.contact_ids.length > 0)
   )
-  const ready =
-    draft.audience_type === "all" ||
-    (draft.audience_type === "segment" && !!draft.segment_id) ||
-    (draft.audience_type === "tags" && draft.tags.length > 0) ||
-    (draft.audience_type === "contacts" && draft.contact_ids.length > 0)
-  const q = useQuery({ queryKey: ["audience-count", body], queryFn: () => campaignsApi.audienceCounts(JSON.parse(body)), enabled: ready })
+}
+
+function AudienceCount({ draft }: { draft: Draft }) {
+  const body = useDebounce(JSON.stringify(audienceOf(draft)), 400)
+  const ready = audienceReady(draft)
+  const q = useQuery({ queryKey: ["audience-count", body], queryFn: () => campaignsApi.audienceCounts(JSON.parse(body) as AudienceSpec), enabled: ready })
+  const c = q.data
+  const optedOut = c ? Math.max(0, c.audience_total - c.eligible_count - c.blocked_count - c.invalid_number_count) : 0
   return (
     <div className="lagoon-pattern rounded-xl p-5 text-white">
       <p className="text-sm text-lagoon-fg/80">Will receive this campaign</p>
       <p className="mt-1 font-display text-4xl font-semibold tabular-nums">
-        {!ready ? "—" : q.isLoading ? "…" : <AnimatedCounter key={q.data?.valid} value={q.data?.valid ?? 0} />}
+        {!ready ? "—" : q.isLoading ? "…" : <AnimatedCounter key={c?.eligible_count} value={c?.eligible_count ?? 0} />}
       </p>
-      {q.data && (
+      {ready && c && (
         <div className="mt-3 space-y-1 text-[13px] text-lagoon-fg/80">
-          <p>{formatNumber(q.data.total)} in this audience</p>
-          {!!q.data.invalid && <p>{formatNumber(q.data.invalid)} have an invalid number and will be skipped</p>}
-          {!!q.data.opted_out && <p>{formatNumber(q.data.opted_out)} opted out of campaigns</p>}
+          <p>{formatNumber(c.audience_total)} in this audience</p>
+          {optedOut > 0 && <p>{formatNumber(optedOut)} opted out of campaigns</p>}
+          {c.blocked_count > 0 && <p>{formatNumber(c.blocked_count)} blocked and will be skipped</p>}
+          {c.invalid_number_count > 0 && <p>{formatNumber(c.invalid_number_count)} have an invalid or duplicate number and will be skipped</p>}
         </div>
       )}
       {q.error ? <p className="mt-2 text-xs text-lagoon-fg/80">{errorMessage(q.error)}</p> : null}
@@ -178,14 +220,17 @@ export function CampaignWizard() {
   const router = useRouter()
   const [step, setStep] = useState(0)
   const [dir, setDir] = useState(1)
-  const [d, setD] = useState<Draft>(initial)
+  const query = useSearchParams()
+  const [d, setD] = useState<Draft>(() => draftFromQuery(query))
   const [launching, setLaunching] = useState(false)
   const [checking, setChecking] = useState(false)
-  const [compliance, setCompliance] = useState<{ compliant: boolean; issues?: string[]; suggestion?: string } | null>(null)
+  const [compliance, setCompliance] = useState<AiComplianceResult | null>(null)
+  const ai = useAiStatus()
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
 
   const segments = useQuery({ queryKey: ["segments", "all"], queryFn: () => segmentsApi.list({ per_page: 100 }) })
-  const tags = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names })
+  const tags = useQuery({ queryKey: ["tags", "options"], queryFn: tagsApi.options })
+  const connected = useWhatsAppConnected()
   const drips = useQuery({ queryKey: ["drips", "names"], queryFn: dripsApi.names, enabled: d.campaign_type === "drip" })
   const templates = useQuery({ queryKey: ["templates", "approved"], queryFn: () => messageTemplatesApi.list({ status: "APPROVED", per_page: 100 }) })
   const attrs = useQuery({ queryKey: ["attribute-keys", "names"], queryFn: attributeKeysApi.names })
@@ -202,12 +247,9 @@ export function CampaignWizard() {
   }, [d.template])
 
   const valid = [
-    d.name.trim().length > 1 && (d.campaign_type === "one_time" || !!d.drip_id),
-    d.audience_type === "all" ||
-      (d.audience_type === "segment" && !!d.segment_id) ||
-      (d.audience_type === "tags" && d.tags.length > 0) ||
-      (d.audience_type === "contacts" && d.contact_ids.length > 0),
-    !!d.template && varKeys.every((k) => d.variables[k]?.trim()) && (!needsMedia || !!d.header_media_url),
+    d.name.trim().length > 1 && (d.campaign_type === "single_send" || !!d.drip_id),
+    audienceReady(d),
+    d.campaign_type === "drip" || (!!d.template && varKeys.every((k) => d.variables[k]?.trim()) && (!needsMedia || !!d.header_media_url)),
     d.schedule_type === "now" || !!d.scheduled_at,
     true,
   ]
@@ -227,8 +269,15 @@ export function CampaignWizard() {
       const body = toBody(d)
       const created = await campaignsApi.create(asDraft ? { ...body, schedule_type: "later", scheduled_at: null } : body)
       if (!asDraft) {
-        if (d.schedule_type === "now") await campaignsApi.sendNow(created.id)
-        else await campaignsApi.schedule(created.id, { scheduled_at: body.scheduled_at!, timezone: body.timezone })
+        try {
+          if (d.schedule_type === "now") await campaignsApi.sendNow(created.id)
+          else await campaignsApi.schedule(created.id, { scheduled_at: body.scheduled_at!, timezone: body.timezone })
+        } catch (e) {
+          // The campaign exists as a draft: open it so the user can fix the cause and send from there.
+          toast.error(`Saved as a draft but not ${d.schedule_type === "now" ? "sent" : "scheduled"}: ${errorMessage(e)}`)
+          router.push(`/campaigns/details?id=${created.id}`)
+          return
+        }
       }
       toast.success(asDraft ? "Draft saved" : d.schedule_type === "now" ? "Campaign launched" : "Campaign scheduled")
       router.push(`/campaigns/details?id=${created.id}`)
@@ -244,9 +293,11 @@ export function CampaignWizard() {
     if (!text) return
     setChecking(true)
     try {
-      setCompliance(await aiApi.complianceCheck({ text, category: d.template?.category }))
+      const r = await aiApi.complianceCheck({ body: text, category: d.template?.category })
+      if (r.available === false) toast.info(AI_NOT_CONFIGURED)
+      else setCompliance(r)
     } catch (e) {
-      toast.error(errorMessage(e))
+      toast.error(isAiUnavailable(e) ? AI_NOT_CONFIGURED : errorMessage(e))
     } finally {
       setChecking(false)
     }
@@ -256,7 +307,9 @@ export function CampaignWizard() {
   const varChoices = [
     { value: "{{contact.name}}", label: "Contact name" },
     { value: "{{contact.phone}}", label: "Contact phone" },
-    ...(Array.isArray(attrs.data) ? attrs.data : []).map((a) => ({ value: `{{attribute.${a}}}`, label: `Attribute: ${a}` })),
+    { value: "{{contact.first_name}}", label: "Contact first name" },
+    { value: "{{contact.email}}", label: "Contact email" },
+    ...(Array.isArray(attrs.data) ? attrs.data : []).map((a) => ({ value: `{{contact.attributes.${a}}}`, label: `Attribute: ${a}` })),
   ]
 
   return (
@@ -316,7 +369,7 @@ export function CampaignWizard() {
                       <Input autoFocus value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Diwali sale, early access" />
                     </Field>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <OptionCard active={d.campaign_type === "one_time"} onClick={() => set({ campaign_type: "one_time" })} icon={<Zap />} title="One-time broadcast" body="One template, sent once to the whole audience." />
+                      <OptionCard active={d.campaign_type === "single_send"} onClick={() => set({ campaign_type: "single_send" })} icon={<Zap />} title="One-time broadcast" body="One template, sent once to the whole audience." />
                       <OptionCard active={d.campaign_type === "drip"} onClick={() => set({ campaign_type: "drip" })} icon={<Clock />} title="Drip" body="Enrol the audience into a timed series of messages." />
                     </div>
                     {d.campaign_type === "drip" && (
@@ -340,14 +393,14 @@ export function CampaignWizard() {
                     <div className="grid gap-3 sm:grid-cols-2">
                       <OptionCard active={d.audience_type === "segment"} onClick={() => set({ audience_type: "segment" })} icon={<Filter />} title="A segment" body="A saved audience that updates itself." />
                       <OptionCard active={d.audience_type === "tags"} onClick={() => set({ audience_type: "tags" })} icon={<Tags />} title="Contacts with tags" body="Anyone carrying one of the tags you pick." />
-                      <OptionCard active={d.audience_type === "contacts"} onClick={() => set({ audience_type: "contacts" })} icon={<Users />} title="Hand-picked contacts" body="Choose people one by one." />
-                      <OptionCard active={d.audience_type === "all"} onClick={() => set({ audience_type: "all" })} icon={<UsersRound />} title="Everyone" body="All contacts who allow campaigns." />
+                      <OptionCard active={d.audience_type === "contact_list"} onClick={() => set({ audience_type: "contact_list" })} icon={<Users />} title="Hand-picked contacts" body="Choose people one by one." />
+                      <OptionCard active={d.audience_type === "all_contacts"} onClick={() => set({ audience_type: "all_contacts" })} icon={<UsersRound />} title="Everyone" body="All contacts who allow campaigns." />
                     </div>
                     {d.audience_type === "segment" && (
                       <Field label="Segment">
                         <Select value={d.segment_id} onChange={(e) => set({ segment_id: e.target.value })}>
                           <option value="">Choose a segment</option>
-                          {segments.data?.items.map((s) => (
+                          {(segments.data?.items ?? []).map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.name} ({formatNumber(s.contacts_count)})
                             </option>
@@ -356,23 +409,76 @@ export function CampaignWizard() {
                       </Field>
                     )}
                     {d.audience_type === "tags" && (
-                      <Field label="Tags">
-                        <ChipInput value={d.tags} onChange={(tags) => set({ tags })} suggestions={Array.isArray(tags.data) ? tags.data : []} placeholder="Type a tag" />
+                      <Field label="Tags" hint="Contacts with any of these tags are included.">
+                        {tags.isLoading ? (
+                          <SkeletonRows rows={2} />
+                        ) : !(tags.data ?? []).length ? (
+                          <p className="text-sm text-muted">
+                            No tags yet. Add tags to contacts first, or <Link href="/settings/tags" className="text-primary underline">create tags</Link>.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2" role="group" aria-label="Tags">
+                            {(tags.data ?? []).map((t) => {
+                              const on = d.tag_ids.includes(t.id)
+                              return (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  aria-pressed={on}
+                                  onClick={() => set({ tag_ids: on ? d.tag_ids.filter((x) => x !== t.id) : [...d.tag_ids, t.id] })}
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm transition-colors",
+                                    on ? "border-primary bg-primary-soft text-fg" : "border-border text-muted hover:border-primary/40",
+                                  )}
+                                >
+                                  {on && <Check className="size-3.5" />}
+                                  {t.name}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
                       </Field>
                     )}
-                    {d.audience_type === "contacts" && <ContactPicker value={d.contact_ids} onChange={(contact_ids) => set({ contact_ids })} />}
+                    {d.audience_type === "contact_list" && <ContactPicker value={d.contact_ids} onChange={(contact_ids) => set({ contact_ids })} />}
                   </>
                 )}
 
                 {step === 2 && (
                   <>
                     <h2 className="text-xl font-semibold">Choose the message</h2>
+                    {d.campaign_type === "drip" ? (
+                      <p className="text-sm text-muted">A drip sends the templates set on each of its steps, so there is nothing to pick here. Continue to schedule it.</p>
+                    ) : (
+                    <>
                     <p className="-mt-3 text-sm text-muted">Campaigns can only use templates Meta has approved.</p>
+                    {connected === false && <ConnectWhatsAppNotice>Campaigns need a connected number and an approved template.</ConnectWhatsAppNotice>}
                     <Input icon={<Search />} placeholder="Search approved templates" value={tplSearch} onChange={(e) => setTplSearch(e.target.value)} />
                     <div className="scrollbar-thin grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
                       {templates.isLoading && <SkeletonRows rows={3} />}
                       {!templates.isLoading && tplItems.length === 0 && (
-                        <EmptyState compact title="No approved templates" description="Create one in the template library and wait for approval." />
+                        <EmptyState
+                          compact
+                          className="sm:col-span-2"
+                          title={tplSearch ? "No approved template matches" : "No approved templates yet"}
+                          description={
+                            tplSearch
+                              ? "Try another name."
+                              : "Campaigns can only send templates Meta has approved. Create one (or submit a draft) and come back once its status is Approved; review usually takes minutes."
+                          }
+                          action={
+                            tplSearch ? undefined : (
+                              <span className="flex flex-wrap justify-center gap-2">
+                                <Link href="/campaigns/templates/new" className={buttonClass("primary", "sm")}>
+                                  Create a template
+                                </Link>
+                                <Link href="/campaigns/templates/your" className={buttonClass("outline", "sm")}>
+                                  Your templates
+                                </Link>
+                              </span>
+                            )
+                          }
+                        />
                       )}
                       {tplItems.map((t) => (
                         <button
@@ -434,17 +540,31 @@ export function CampaignWizard() {
                         </div>
                       </Field>
                     )}
-                    {d.template && (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <Button variant="outline" size="sm" loading={checking} onClick={checkCompliance}>
-                          <ShieldCheck /> Check against WhatsApp policy
-                        </Button>
-                        {compliance && (
-                          <span className={cn("text-sm", compliance.compliant ? "text-success" : "text-warning")}>
-                            {compliance.compliant ? "Looks compliant." : compliance.issues?.join(" ") || compliance.suggestion}
-                          </span>
+                    {d.template && ai.configured && (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <Button variant="outline" size="sm" loading={checking} onClick={checkCompliance}>
+                            <ShieldCheck /> Check against WhatsApp policy
+                          </Button>
+                          {compliance && (
+                            <span className={cn("text-sm", compliance.compliant ? "text-success" : "text-warning")}>
+                              {compliance.compliant ? "Looks compliant." : "Review these before sending:"}
+                            </span>
+                          )}
+                        </div>
+                        {compliance && !compliance.compliant && compliance.issues.length > 0 && (
+                          <ul className="space-y-1 text-sm">
+                            {compliance.issues.map((issue, i) => (
+                              <li key={i} className={cn("flex gap-2", issue.severity === "high" ? "text-danger" : "text-warning")}>
+                                <span className="font-medium capitalize">{issue.severity}:</span>
+                                <span className="text-fg">{issue.message}</span>
+                              </li>
+                            ))}
+                          </ul>
                         )}
                       </div>
+                    )}
+                    </>
                     )}
                   </>
                 )}
@@ -483,12 +603,14 @@ export function CampaignWizard() {
                           d.audience_type === "segment"
                             ? segments.data?.items.find((s) => s.id === d.segment_id)?.name
                             : d.audience_type === "tags"
-                              ? `Tagged ${d.tags.join(", ")}`
-                              : d.audience_type === "contacts"
+                              ? `Tagged ${(tags.data ?? []).filter((t) => d.tag_ids.includes(t.id)).map((t) => t.name).join(", ")}`
+                              : d.audience_type === "contact_list"
                                 ? `${d.contact_ids.length} hand-picked contacts`
                                 : "Everyone who allows campaigns",
                         ],
-                        ["Template", `${d.template?.name} (${d.template?.language})`],
+                        d.campaign_type === "drip"
+                          ? ["Drip series", drips.data?.find((x) => x.id === d.drip_id)?.name ?? "—"]
+                          : ["Template", `${d.template?.name} (${d.template?.language})`],
                         ["Sends", d.schedule_type === "now" ? "Immediately" : new Date(d.scheduled_at).toLocaleString()],
                         ["Auto retry", d.auto_retry_enabled ? "On" : "Off"],
                       ].map(([k, v]) => (

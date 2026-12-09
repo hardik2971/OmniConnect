@@ -5,7 +5,8 @@ import type { Group, Message } from "@/types/models"
 export const groupsApi = {
   list: (params?: ListParams) => http.list<Group>("/groups", params),
   sync: () => http.post<{ synced: number }>("/groups/sync"),
-  get: (id: string) => http.get<Group & { participants?: { wa_id: string; name?: string; is_admin?: boolean }[] }>(`/groups/${id}`),
+  get: (id: string) =>
+    http.get<Group & { participants?: { wa_id: string; name?: string | null; contact_id?: string | null; is_admin?: boolean; status?: string }[] }>(`/groups/${id}`),
   create: (body: { name: string; description?: string; participants?: string[] }) => http.post<Group>("/groups", body),
   update: (id: string, body: { name?: string; description?: string }) => http.put<Group>(`/groups/${id}`, body),
   messages: (id: string, params?: ListParams) => http.list<Message>(`/groups/${id}/messages`, params),

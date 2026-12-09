@@ -29,6 +29,8 @@ class BotEngineTest extends GrowthTestCase
                 ['source_node_id' => 'c', 'target_node_id' => 'd'],
             ],
         ], $this->authHeaders())->assertOk();
+        // New chatbots start as drafts; go live once the graph is saved.
+        $this->patchJson("/api/v1/bot/flows/{$flowId}", ['is_active' => true], $this->authHeaders())->assertOk();
 
         return $flowId;
     }
@@ -137,6 +139,7 @@ class BotEngineTest extends GrowthTestCase
                 ['source_node_id' => 'c', 'target_node_id' => 'other', 'condition_value' => 'default'],
             ],
         ], $this->authHeaders())->assertOk();
+        $this->patchJson("/api/v1/bot/flows/{$flowId}", ['is_active' => true], $this->authHeaders())->assertOk();
 
         $contact = $this->makeContact();
         $conversation = $this->inTenant(fn () => Conversation::create(['contact_id' => $contact->id, 'status' => 'open', 'last_inbound_at' => now(), 'window_expires_at' => now()->addDay()]));
@@ -174,6 +177,7 @@ class BotEngineTest extends GrowthTestCase
             ],
             'edges' => [['source_node_id' => 'a', 'target_node_id' => 'w'], ['source_node_id' => 'w', 'target_node_id' => 'b']],
         ], $this->authHeaders())->assertOk();
+        $this->patchJson("/api/v1/bot/flows/{$flowId}", ['is_active' => true], $this->authHeaders())->assertOk();
 
         $contact = $this->makeContact();
         app(BotEngine::class)->handleInbound($this->makeInbound($contact, 'start'));
@@ -213,6 +217,7 @@ class BotEngineTest extends GrowthTestCase
                 ["source_node_id" => "w", "target_node_id" => "ko", "condition_value" => "default"],
             ],
         ], $this->authHeaders())->assertOk();
+        $this->patchJson("/api/v1/bot/flows/{$flowId}", ["is_active" => true], $this->authHeaders())->assertOk();
         $this->assertSame($media["sys_filename"], $this->inTenant(fn () => \App\Models\BotNode::where("flow_id", $flowId)->where("is_start_node", true)->first()->media_items[0]["sys_filename"]));
 
         $contact = $this->makeContact();

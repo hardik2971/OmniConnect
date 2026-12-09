@@ -524,11 +524,12 @@ class BotEngine
                 $this->saveAnswer($session, $conversation, $saveKey, $messageBody);
             }
             $session->forceFill(['last_user_message_at' => now()])->save();
-            $this->advanceToNext($session, $node, $conversation);
+            $this->advanceByOption($session, $node, $conversation, $this->optionIndex($buttons, $normalized));
 
             return;
         }
 
+        $optionIndex = null;
         if ($node->node_type === 'question') {
             $saveKey = trim((string) ($node->save_variable ?? ''));
             $inputType = strtolower((string) ($node->input_type ?? 'text'));
@@ -568,6 +569,10 @@ class BotEngine
                         "That is not a valid option. Please choose from the list below:\n\n".$prompt(), $choices);
 
                     return;
+                }
+                // Only manual choices get their own branches in the builder.
+                if (in_array($choiceSource, ['', 'manual'], true)) {
+                    $optionIndex = $this->optionIndex($choices, $normalized);
                 }
             }
 
@@ -609,7 +614,35 @@ class BotEngine
         }
 
         $session->forceFill(['last_user_message_at' => now()])->save();
-        $this->advanceToNext($session, $node, $conversation);
+        $this->advanceByOption($session, $node, $conversation, $optionIndex);
+    }
+
+    /** Zero-based index of the option matching the (normalized) reply, or null. */
+    private function optionIndex(array $options, string $normalized): ?int
+    {
+        foreach (array_values($options) as $i => $option) {
+            if (is_string($option) && mb_strtolower(trim($option)) === $normalized) {
+                return $i;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * After a picked button/choice: follow that option's edge (condition_value `opt_N`, 1-based),
+     * else the default (unlabelled) edge. A flow without option edges behaves exactly as before.
+     */
+    private function advanceByOption(ConversationBotSession $session, BotNode $node, Conversation $conversation, ?int $index): void
+    {
+        $edges = $this->edgesFrom($node->id);
+        $hasOptionEdges = $edges->contains(fn (BotEdge $e) => is_string($e->condition_value) && str_starts_with($e->condition_value, 'opt_'));
+        if ($index === null || ! $hasOptionEdges) {
+            $this->advanceToNext($session, $node, $conversation);
+
+            return;
+        }
+        $this->advanceToBranch($session->id, $edges, 'opt_'.($index + 1), $conversation);
     }
 
     /** Store an answer in the session variables and mirror it onto the contact's attributes. */

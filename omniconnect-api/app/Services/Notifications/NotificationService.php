@@ -48,7 +48,7 @@ class NotificationService
                     'event' => $event,
                     'title' => mb_substr($title, 0, 255),
                     'body' => $body !== null ? mb_substr($body, 0, 512) : null,
-                    'link' => $data['link'] ?? (isset($data['conversation_id']) ? '/inbox?conversation='.$data['conversation_id'] : null),
+                    'link' => $data['link'] ?? (isset($data['conversation_id']) ? '/inbox?c='.$data['conversation_id'] : null),
                     'data' => array_diff_key($data, array_flip(['conversation_id', 'message_id', 'event', 'link'])) ?: null,
                 ]);
                 $created[] = $notification;
@@ -96,10 +96,26 @@ class NotificationService
         ];
     }
 
-    /** Notifications a member can see: their own plus business-wide ones. */
+    /**
+     * Notifications a member can see: their own plus business-wide ones. Business-wide rows are created
+     * once for everybody, so the member's preferences (bell off / muted types) are applied here.
+     */
     public function visibleTo(string $userId)
     {
-        return Notification::query()->where(fn ($q) => $q->whereNull('user_id')->orWhere('user_id', $userId));
+        $pref = NotificationPreference::where('user_id', $userId)->first();
+        $inApp = $pref ? (bool) $pref->in_app_enabled : true;
+        $muted = $pref ? array_values((array) $pref->muted_types) : [];
+
+        return Notification::query()->where(function ($q) use ($userId, $inApp, $muted) {
+            $q->where('user_id', $userId)->orWhere(function ($q) use ($inApp, $muted) {
+                $q->whereNull('user_id');
+                if (! $inApp) {
+                    $q->whereRaw('1 = 0');
+                } elseif ($muted) {
+                    $q->whereNotIn('type', $muted);
+                }
+            });
+        });
     }
 
     /** Opening a conversation clears its notification badges. */

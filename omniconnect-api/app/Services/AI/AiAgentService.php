@@ -3,6 +3,7 @@
 namespace App\Services\AI;
 
 use App\Models\AiAgentKnowledge;
+use App\Models\KnowledgeBaseEntry;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
@@ -24,6 +25,9 @@ use Illuminate\Support\Facades\Log;
 class AiAgentService
 {
     public const MAX_KNOWLEDGE_CHARS = 200000;
+    /** Knowledge-base entries stuffed into the prompt: total and per-entry caps (characters). */
+    public const MAX_KB_CHARS = 24000;
+    public const MAX_KB_ENTRY_CHARS = 2000;
     public const MAX_QUESTION_CHARS = 2000;
     public const MAX_HISTORY_TURNS = 8;
     public const ANSWER_MAX_TOKENS = 1024;
@@ -75,17 +79,69 @@ class AiAgentService
         return ['file_name' => $row->file_name, 'content' => $row->content, 'updated_at' => $row->updated_at?->toIso8601String()];
     }
 
+    /** Active knowledge-base entries the agent reads (all of the business's knowledge bases). */
+    public function activeEntryCount(): int
+    {
+        return KnowledgeBaseEntry::query()->where('is_active', true)->count();
+    }
+
+    /**
+     * Everything the agent answers from: the free-form notes plus the active knowledge-base
+     * entries (newest first, each capped at MAX_KB_ENTRY_CHARS, MAX_KB_CHARS in total).
+     * Null when there is nothing to ground an answer on.
+     */
+    public function knowledgeContext(): ?string
+    {
+        $parts = [];
+        $doc = trim((string) ($this->getKnowledge()['content'] ?? ''));
+        if ($doc !== '') {
+            $parts[] = $doc;
+        }
+
+        $entries = KnowledgeBaseEntry::query()
+            ->where('knowledge_base_entries.is_active', true)
+            ->leftJoin('knowledge_bases', 'knowledge_bases.id', '=', 'knowledge_base_entries.knowledge_base_id')
+            ->leftJoin('knowledge_base_categories', 'knowledge_base_categories.id', '=', 'knowledge_base_entries.category_id')
+            ->orderByDesc('knowledge_base_entries.updated_at')
+            ->limit(500)
+            ->get(['knowledge_base_entries.title', 'knowledge_base_entries.content', 'knowledge_bases.name as kb_name', 'knowledge_base_categories.name as category_name']);
+
+        $blocks = [];
+        $used = 0;
+        foreach ($entries as $e) {
+            $answer = trim((string) $e->content);
+            if ($answer === '') {
+                continue;
+            }
+            $topic = implode(' / ', array_filter([trim((string) $e->kb_name), trim((string) $e->category_name)]));
+            $question = trim((string) $e->title);
+            $block = ($topic !== '' ? "[{$topic}]\n" : '')
+                .($question !== '' ? "Q: {$question}\nA: " : '')
+                .mb_substr($answer, 0, self::MAX_KB_ENTRY_CHARS);
+            if ($used + mb_strlen($block) > self::MAX_KB_CHARS) {
+                break;
+            }
+            $blocks[] = $block;
+            $used += mb_strlen($block) + 2;
+        }
+        if ($blocks) {
+            $parts[] = "KNOWLEDGE BASE ENTRIES:\n\n".implode("\n\n", $blocks);
+        }
+
+        return $parts ? implode("\n\n", $parts) : null;
+    }
+
     // ─── Question answering ─────────────────────────────────────────────────
 
     /** Playground answer. @return array{hasKnowledge: bool, answer: string} */
     public function ask(string $question, array $history = []): array
     {
         $q = mb_substr(trim($question), 0, self::MAX_QUESTION_CHARS);
-        $knowledge = $this->getKnowledge();
-        if (! $knowledge || trim($knowledge['content']) === '') {
+        $knowledge = $this->knowledgeContext();
+        if ($knowledge === null) {
             return ['hasKnowledge' => false, 'answer' => ''];
         }
-        $answer = $this->generateAnswer($knowledge['content'], $q, $history, 'standard');
+        $answer = $this->generateAnswer($knowledge, $q, $history, 'standard');
 
         return ['hasKnowledge' => true, 'answer' => $answer !== '' ? $answer : self::FALLBACK_ANSWER];
     }
@@ -207,12 +263,12 @@ class AiAgentService
         if (! self::isConfigured()) {
             throw new AiAgentException('The AI agent is not configured.', 501);
         }
-        $knowledge = $this->getKnowledge();
-        if (! $knowledge || trim($knowledge['content']) === '') {
-            throw new AiAgentException('Set up the AI agent knowledge document before starting it.', 422);
+        $knowledge = $this->knowledgeContext();
+        if ($knowledge === null) {
+            throw new AiAgentException('Add knowledge base entries or AI agent notes before starting the AI agent.', 422);
         }
         if (! $this->withLock($c, function () use ($c, $knowledge) {
-            $greeting = $this->generateAnswer($knowledge['content'], AiAgentPrompts::GREETING_INSTRUCTION, [], 'whatsapp');
+            $greeting = $this->generateAnswer($knowledge, AiAgentPrompts::GREETING_INSTRUCTION, [], 'whatsapp');
 
             return $this->send($c, $greeting !== '' ? $greeting : 'Hello! How can I help you today?');
         })) {
@@ -227,13 +283,13 @@ class AiAgentService
         if (! self::isConfigured()) {
             return ['available' => false, 'hasKnowledge' => false, 'suggestion' => ''];
         }
-        $knowledge = $this->getKnowledge();
-        if (! $knowledge || trim($knowledge['content']) === '') {
+        $knowledge = $this->knowledgeContext();
+        if ($knowledge === null) {
             return ['available' => true, 'hasKnowledge' => false, 'suggestion' => ''];
         }
         $context = $this->conversationContext($c);
         $suggestion = $this->generateAnswer(
-            $knowledge['content'],
+            $knowledge,
             $context['question'] ?? AiAgentPrompts::GREETING_INSTRUCTION,
             $context['history'] ?? [],
             'whatsapp',
@@ -248,8 +304,8 @@ class AiAgentService
         if (! self::isConfigured()) {
             return false;
         }
-        $knowledge = $this->getKnowledge();
-        if (! $knowledge || trim($knowledge['content']) === '') {
+        $knowledge = $this->knowledgeContext();
+        if ($knowledge === null) {
             Log::info('[AiAgent] no knowledge — live reply skipped', ['conversation_id' => $c->id]);
 
             return false;
@@ -261,7 +317,7 @@ class AiAgentService
 
         return $this->withLock($c, function () use ($c, $knowledge, $context) {
             try {
-                $answer = $this->generateAnswer($knowledge['content'], $context['question'], $context['history'], 'whatsapp');
+                $answer = $this->generateAnswer($knowledge, $context['question'], $context['history'], 'whatsapp');
 
                 return $this->send($c, $answer !== '' ? $answer : self::FALLBACK_ANSWER);
             } catch (\Throwable $e) {

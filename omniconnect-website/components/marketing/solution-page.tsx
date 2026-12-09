@@ -9,7 +9,6 @@ import { Reveal } from "@/components/ui/reveal";
 import { PageHero } from "./page-hero";
 import { CtaBand } from "./cta-band";
 import { Faq } from "./faq";
-import { StatCounter } from "@/components/visuals/stat-counter";
 
 /** Shared template for team and industry solution pages. */
 export function SolutionPage({ solution, visual, children }: { solution: Solution; visual?: ReactNode; children?: ReactNode }) {
@@ -37,11 +36,9 @@ export function SolutionPage({ solution, visual, children }: { solution: Solutio
       >
         <dl className="mt-12 grid max-w-xl grid-cols-3 gap-6 border-t border-white/15 pt-8">
           {solution.outcomes.map((o) => (
-            <div key={o.label} className="flex flex-col-reverse">
-              <dt className="mt-1 text-sm text-white/65">{o.label}</dt>
-              <dd className="font-display text-3xl font-semibold text-white sm:text-4xl">
-                <StatCounter value={o.value} suffix={o.suffix} />
-              </dd>
+            <div key={o.label}>
+              <dt className="font-display text-lg leading-tight font-semibold text-white sm:text-xl">{o.value}</dt>
+              <dd className="mt-1 text-sm text-white/65">{o.label}</dd>
             </div>
           ))}
         </dl>
@@ -89,25 +86,6 @@ export function SolutionPage({ solution, visual, children }: { solution: Solutio
       {children}
 
       <Section tone="mint">
-        <figure className="mx-auto max-w-4xl">
-          <blockquote className="font-display text-2xl leading-snug font-medium text-ink sm:text-4xl">
-            &ldquo;{solution.quote.text}&rdquo;
-          </blockquote>
-          <figcaption className="mt-8 flex items-center gap-4">
-            <span className="flex size-12 items-center justify-center rounded-full bg-lagoon-900 font-display text-lg font-semibold text-white">
-              {solution.quote.name[0]}
-            </span>
-            <span>
-              <span className="block font-semibold">{solution.quote.name}</span>
-              <span className="text-muted">
-                {solution.quote.role}, {solution.quote.company}
-              </span>
-            </span>
-          </figcaption>
-        </figure>
-      </Section>
-
-      <Section tone="white">
         <div className="grid gap-12 lg:grid-cols-[1fr_1.6fr]">
           <SectionHeader title="Common questions" />
           <Faq items={solution.faqs} />

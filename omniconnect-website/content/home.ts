@@ -1,18 +1,19 @@
 /** Homepage copy that isn't derived from features/solutions/plans. */
 
-export const homeStats = [
-  { value: 3000, suffix: "+", label: "businesses run their WhatsApp on OmniConnect" },
-  { value: 120, suffix: "M", label: "messages delivered in the last twelve months" },
-  { value: 94, suffix: "%", label: "average broadcast open rate" },
-  { value: 68, suffix: "%", label: "of support chats resolved by AI" },
+/** Short, non-numeric product facts. Never invented metrics or customer counts. */
+export const homeStats: { value: string; label: string }[] = [
+  { value: "One inbox", label: "for every WhatsApp chat and call your team handles" },
+  { value: "Official API", label: "built on Meta's WhatsApp Cloud API" },
+  { value: "Every feature", label: "included in a single plan" },
+  { value: "AI built in", label: "an agent that answers from your own content" },
 ];
 
 /** The four stages of a customer conversation; this is a real sequence. */
 export const journey = [
   {
     title: "Attract",
-    body: "Click-to-WhatsApp ads, Instagram comments, QR codes and website widgets start conversations instead of form fills.",
-    feature: "click-to-whatsapp-ads",
+    body: "QR codes, click-to-chat links and keyword auto-replies turn a first message into a conversation instead of a form fill.",
+    feature: "automation",
   },
   {
     title: "Engage",
@@ -31,28 +32,29 @@ export const journey = [
   },
 ];
 
-export const testimonials = [
+/** What different teams typically use OmniConnect for. Generic, with no named customers or results. */
+export const teamUseCases: { team: string; title: string; body: string }[] = [
   {
-    quote: "We replaced three tools and two personal phones with OmniConnect. Every lead is assigned in seconds and nothing slips through at night anymore.",
-    name: "Rohan Mehta",
-    role: "VP Sales, Northwind Realty",
+    team: "Sales teams",
+    title: "One shared number instead of personal phones",
+    body: "Leads are assigned to a rep or team, a chatbot replies after hours, and HubSpot stays in sync with the conversation.",
   },
   {
-    quote: "Two-thirds of our chats are answered by the AI agent, and the ones it passes on come with a summary. Our pharmacists finally have time for patients.",
-    name: "Farah Siddiqui",
-    role: "CX Lead, Bloom Pharmacy",
+    team: "Support teams",
+    title: "Repeat questions answered, the rest routed",
+    body: "An AI agent answers from your knowledge base and hands complex chats to a person, with notes, tags and canned responses ready.",
   },
   {
-    quote: "Cart recovery on WhatsApp brings back nearly one in five abandoned checkouts. Email never got close.",
-    name: "Kabir Anand",
-    role: "Founder, Loomcraft",
+    team: "Online stores",
+    title: "Carts, orders and payments in the chat",
+    body: "Shopify events trigger cart reminders and order updates, and payment links or UPI QR codes collect payment without leaving WhatsApp.",
   },
 ];
 
 export const homeFaqs = [
   {
     q: "Do I need the WhatsApp Business API to use OmniConnect?",
-    a: "Yes, and we set it up for you. Our embedded signup connects a new or existing number to the official API in about ten minutes, with no setup fee.",
+    a: "Yes, and we set it up for you. Meta's Embedded Signup connects a new or existing number to the official WhatsApp Cloud API in a few minutes, with no setup fee.",
   },
   {
     q: "Can I use my current WhatsApp number?",
@@ -60,10 +62,10 @@ export const homeFaqs = [
   },
   {
     q: "How is OmniConnect priced?",
-    a: "Plans start at ₹1,999 a month. Meta's per-message charges are passed through at cost with no markup. Every plan has a 14-day free trial.",
+    a: "One plan with every feature: US$10.99 a month or US$109 a year (₹1,000 or ₹10,000 for businesses in India), with a 14-day free trial and no card required. Meta bills its per-message charges to your own WhatsApp Business Account, with no markup from us.",
   },
   {
     q: "Is my customer data secure?",
-    a: "Data is encrypted in transit and at rest, hosted in India by default, and protected with role-based access, audit logs and optional SSO.",
+    a: "Data is encrypted in transit, access is controlled with granular roles, customer phone numbers can be masked from agents, and API access can be limited to allow-listed IPs.",
   },
 ];

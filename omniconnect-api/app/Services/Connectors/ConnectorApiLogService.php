@@ -48,6 +48,10 @@ class ConnectorApiLogService
         if (! empty($q['endpoint'])) {
             $query->where('endpoint', 'like', '%'.$q['endpoint'].'%');
         }
+        // Free-text search from the dashboard table matches the request path.
+        if (! empty($q['search']) && is_string($q['search'])) {
+            $query->where('endpoint', 'like', '%'.addcslashes($q['search'], '%_\\').'%');
+        }
         if (! empty($q['token_id'])) {
             $query->where('connector_api_token_id', (string) $q['token_id']);
         }

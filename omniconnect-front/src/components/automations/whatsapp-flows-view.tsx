@@ -39,7 +39,7 @@ function JsonEditor({ flow, onClose }: { flow: WhatsAppFlow | null; onClose: () 
           </Button>
           <Button
             loading={save.isPending}
-            disabled={flow?.status === "PUBLISHED"}
+            disabled={!!flow && flow.status !== "DRAFT"}
             onClick={() => {
               try {
                 const parsed = JSON.parse(text)
@@ -55,7 +55,11 @@ function JsonEditor({ flow, onClose }: { flow: WhatsAppFlow | null; onClose: () 
         </>
       }
     >
-      {flow?.status === "PUBLISHED" && <p className="mb-3 rounded-lg bg-warning-soft p-3 text-sm text-warning">Published flows can&apos;t be edited. Clone it in Meta to make changes.</p>}
+      {flow && flow.status !== "DRAFT" && (
+        <p className="mb-3 rounded-lg bg-warning-soft p-3 text-sm text-warning">
+          {flow.status === "DEPRECATED" ? "Deprecated flows are read-only." : "Published flows can't be edited. Clone it in Meta to make changes."}
+        </p>
+      )}
       <Textarea value={text} onChange={(e) => setText(e.target.value)} className="min-h-[360px] font-mono text-xs" spellCheck={false} />
       {error && <p className="mt-2 text-xs text-danger">Invalid JSON: {error}</p>}
     </Dialog>

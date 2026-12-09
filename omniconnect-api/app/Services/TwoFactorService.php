@@ -17,6 +17,63 @@ class TwoFactorService
         return $secret;
     }
 
+    public const RECOVERY_CODE_COUNT = 10;
+
+    /**
+     * Issues a fresh set of single-use recovery codes for the business (replacing any old set).
+     * Only SHA-256 hashes are stored; the plain codes are returned once, for the UI to show.
+     *
+     * @return string[] e.g. "k3f9q-x7m2p"
+     */
+    public function issueRecoveryCodes(\App\Models\Business $business): array
+    {
+        $alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+        $codes = [];
+        for ($i = 0; $i < self::RECOVERY_CODE_COUNT; $i++) {
+            $raw = '';
+            for ($j = 0; $j < 10; $j++) {
+                $raw .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+            $codes[] = substr($raw, 0, 5).'-'.substr($raw, 5);
+        }
+        $business->forceFill(['two_factor_recovery_codes' => array_map(fn ($c) => $this->hashRecoveryCode($c), $codes)])->save();
+
+        return $codes;
+    }
+
+    /** True when $code looks like a recovery code rather than a 6-digit OTP. */
+    public function looksLikeRecoveryCode(?string $code): bool
+    {
+        return is_string($code) && preg_match('/^[a-z0-9]{5}-?[a-z0-9]{5}$/i', trim($code)) === 1 && ! ctype_digit(trim($code));
+    }
+
+    /** Consumes one recovery code (single use). */
+    public function consumeRecoveryCode(\App\Models\Business $business, string $code): bool
+    {
+        $hashes = (array) ($business->two_factor_recovery_codes ?? []);
+        $hash = $this->hashRecoveryCode($code);
+        foreach ($hashes as $i => $stored) {
+            if (is_string($stored) && hash_equals($stored, $hash)) {
+                unset($hashes[$i]);
+                $business->forceFill(['two_factor_recovery_codes' => array_values($hashes)])->save();
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function remainingRecoveryCodes(\App\Models\Business $business): int
+    {
+        return count((array) ($business->two_factor_recovery_codes ?? []));
+    }
+
+    private function hashRecoveryCode(string $code): string
+    {
+        return hash('sha256', strtolower(preg_replace('/[^a-z0-9]/i', '', $code)));
+    }
+
     public function otpauthUrl(string $secret, string $label, string $issuer): string
     {
         return 'otpauth://totp/'.rawurlencode($issuer.':'.$label).'?secret='.$secret.'&issuer='.rawurlencode($issuer).'&algorithm=SHA1&digits=6&period=30';

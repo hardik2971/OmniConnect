@@ -37,10 +37,14 @@ export function AcceptInviteView() {
 
   const accept = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!inv.user_exists && (name.trim().length < 2 || password.length < 8)) return toast.error("Enter your name and a password of 8+ characters")
+    if (!inv.user_exists) {
+      if (name.trim().length < 2) return toast.error("Enter your name")
+      if (password.length < 8 || !/[a-z]/i.test(password) || !/\d/.test(password))
+        return toast.error("Use a password of 8+ characters with at least one letter and one number")
+    }
     setBusy(true)
     try {
-      const res = await authApi.acceptInvitation({ token, name: name || undefined, password: password || undefined })
+      const res = await authApi.acceptInvitation(inv.user_exists ? { token } : { token, name: name.trim(), password })
       router.replace(routeAfterAuth(res, null, inv.email))
     } catch (err) {
       toast.error(errorMessage(err))
@@ -72,10 +76,13 @@ export function AcceptInviteView() {
             <Field label="Your name" htmlFor="name">
               <Input id="name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
             </Field>
-            <Field label="Create a password" htmlFor="pw" hint="At least 8 characters.">
+            <Field label="Create a password" htmlFor="pw" hint="At least 8 characters, with a letter and a number.">
               <Input id="pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
             </Field>
           </>
+        )}
+        {inv.user_exists && (
+          <p className="text-sm text-muted">You already have an OmniConnect account with this email. Accepting adds this workspace to it.</p>
         )}
         <Button type="submit" size="lg" className="w-full" loading={busy}>
           Accept invitation

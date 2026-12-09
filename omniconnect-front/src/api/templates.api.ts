@@ -8,6 +8,16 @@ export interface TemplateBody {
   category: string
   components: TemplateComponent[]
   allow_category_change?: boolean
+  /** false = save as a DRAFT without sending it to Meta (default true; ignored while WhatsApp isn't connected). */
+  submit?: boolean
+}
+
+/** `PATCH /message-templates/{id}`: name and language are fixed once created. `submit` sends a DRAFT to Meta. */
+export interface TemplateUpdateBody {
+  category?: string
+  components?: TemplateComponent[]
+  allow_category_change?: boolean
+  submit?: boolean
 }
 
 export const messageTemplatesApi = {
@@ -16,7 +26,7 @@ export const messageTemplatesApi = {
     http.list<MessageTemplate>("/message-templates", params),
   get: (id: string) => http.get<MessageTemplate>(`/message-templates/${id}`),
   create: (body: TemplateBody) => http.post<MessageTemplate>("/message-templates", body),
-  update: (id: string, body: Partial<TemplateBody>) => http.patch<MessageTemplate>(`/message-templates/${id}`, body),
+  update: (id: string, body: TemplateUpdateBody) => http.patch<MessageTemplate>(`/message-templates/${id}`, body),
   import: (body: { catalog_template_id: string; name?: string }) => http.post<MessageTemplate>("/message-templates/import", body),
   sync: () => http.post<{ synced: number }>("/message-templates/sync"),
   remove: (id: string) => http.delete(`/message-templates/${id}`),

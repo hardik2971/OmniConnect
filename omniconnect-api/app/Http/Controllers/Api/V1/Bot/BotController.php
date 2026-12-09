@@ -69,6 +69,12 @@ class BotController extends Controller
         if (isset($data['name']) && $this->bots->nameExists($data['name'], $flow->id)) {
             return ApiResponse::error('A chatbot with this name already exists.', 400);
         }
+        // Going live needs a runnable flow (an already-live flow can still be edited or turned off).
+        if (($data['is_active'] ?? false) && ! $flow->is_active && ($problems = $this->bots->liveProblems($flow))) {
+            return ApiResponse::error('This chatbot can\'t go live yet. '.implode(' ', $problems), 422, [
+                'data' => ['code' => 'CHATBOT_NOT_READY', 'problems' => $problems],
+            ]);
+        }
 
         return ApiResponse::success($this->bots->transform($this->bots->update($flow, $data)), 'Bot flow updated successfully');
     }

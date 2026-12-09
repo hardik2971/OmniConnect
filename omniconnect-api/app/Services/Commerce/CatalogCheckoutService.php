@@ -138,11 +138,12 @@ class CatalogCheckoutService
                     'flow_json' => json_encode(self::defaultAddressFlowJson()),
                     'publish' => true,
                 ]);
-                $id = $res['response']['id'] ?? null;
+                $body = $res['response'] ?? $res; // graph() returns the decoded Graph body
+                $id = $body['id'] ?? null;
                 if (! $id) {
                     return ['published' => false, 'error' => 'Meta did not return a flow id.'];
                 }
-                $errors = $res['response']['validation_errors'] ?? [];
+                $errors = $body['validation_errors'] ?? [];
                 $row->fill([
                     'default_address_flow_meta_id' => $id,
                     'default_address_flow_status' => $errors ? 'draft' : 'published',

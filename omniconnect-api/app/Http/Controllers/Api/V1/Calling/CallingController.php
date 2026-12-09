@@ -57,8 +57,16 @@ class CallingController extends Controller
             'from' => 'nullable|date',
             'to' => 'nullable|date',
             'per_page' => 'nullable|integer|min:1|max:100',
+            'search' => 'nullable|string|max:100',
         ]);
         $q = Call::query()->with(['contact:id,name,wa_id', 'user:id,name']);
+        if (! empty($data['search'])) {
+            // The list's search box: contact name or number.
+            $term = '%'.addcslashes(trim($data['search']), '%_\\').'%';
+            $digits = preg_replace('/\D+/', '', $data['search']);
+            $q->whereHas('contact', fn ($c) => $c->where(fn ($w) => $w->where('name', 'like', $term)
+                ->when($digits !== '', fn ($w) => $w->orWhere('wa_id', 'like', '%'.$digits.'%'))));
+        }
         if (! empty($data['direction'])) {
             $q->where('direction', in_array($data['direction'], ['inbound', 'incoming'], true) ? 'incoming' : 'outgoing');
         }

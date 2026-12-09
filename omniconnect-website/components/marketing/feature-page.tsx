@@ -10,7 +10,6 @@ import { JsonLd } from "@/components/ui/json-ld";
 import { PageHero } from "./page-hero";
 import { CtaBand } from "./cta-band";
 import { Faq } from "./faq";
-import { StatCounter } from "@/components/visuals/stat-counter";
 import { FeatureVisualView } from "@/components/visuals/feature-visuals";
 import { site } from "@/lib/site";
 
@@ -56,11 +55,8 @@ export function FeaturePage({ feature, children }: { feature: FeatureDetail; chi
         <dl className="mx-auto grid max-w-7xl gap-px bg-line sm:grid-cols-3">
           {feature.stats.map((s) => (
             <div key={s.label} className="bg-white px-8 py-10">
-              <dt className="sr-only">{s.label}</dt>
-              <dd>
-                <StatCounter value={s.value} prefix={s.prefix} suffix={s.suffix} className="font-display text-5xl font-semibold tracking-tight text-ink" />
-                <span className="mt-2 block text-muted">{s.label}</span>
-              </dd>
+              <dt className="font-display text-3xl font-semibold tracking-tight text-ink">{s.value}</dt>
+              <dd className="mt-2 text-muted">{s.label}</dd>
             </div>
           ))}
         </dl>

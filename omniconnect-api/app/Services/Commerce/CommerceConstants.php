@@ -16,11 +16,18 @@ final class CommerceConstants
 
     public const ORDER_STATUSES = [self::ORDER_PENDING, self::ORDER_PROCESSING, self::ORDER_COMPLETED, self::ORDER_CANCELLED];
 
+    /** Where an order came from: a WhatsApp catalog cart (null on older rows) or added by the merchant. */
+    public const SOURCE_WHATSAPP = 'whatsapp';
+
+    public const SOURCE_MANUAL = 'manual';
+
     public const PAYMENT_UNPAID = 'unpaid';
 
     public const PAYMENT_PAID = 'paid';
 
     public const PAYMENT_REFUNDED = 'refunded';
+
+    public const PAYMENT_STATUSES = [self::PAYMENT_UNPAID, self::PAYMENT_PAID, self::PAYMENT_REFUNDED];
 
     public const METHOD_ONLINE = 'online';
 
@@ -75,7 +82,57 @@ final class CommerceConstants
         'payment_link_expiry_hours' => null,
         'online_collection_method' => self::COLLECTION_PAYMENT_LINK,
         'online_payment_provider' => self::PROVIDER_RAZORPAY,
+        // Store currency for products and orders; null = derived from the business (currencyForBusiness()).
+        'currency' => null,
     ];
+
+    // ── Store currency ───────────────────────────────────────────────
+    /** ISO 4217 currencies a store / product can be priced in (all supported by WhatsApp catalogs). */
+    public const CURRENCIES = [
+        'INR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'SGD', 'MYR', 'IDR', 'THB', 'PHP',
+        'VND', 'JPY', 'KRW', 'CNY', 'HKD', 'TWD', 'AUD', 'NZD', 'CAD', 'MXN', 'BRL', 'ARS', 'CLP', 'COP', 'PEN',
+        'ZAR', 'NGN', 'KES', 'EGP', 'TRY', 'ILS', 'PKR', 'BDT', 'LKR', 'NPR', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN',
+    ];
+
+    public const DEFAULT_CURRENCY = 'INR';
+
+    /** Country (ISO-2 code or English name, lower-case) => currency, for deriving the store currency. */
+    public const COUNTRY_CURRENCY = [
+        'in' => 'INR', 'india' => 'INR', 'us' => 'USD', 'usa' => 'USD', 'united states' => 'USD',
+        'gb' => 'GBP', 'uk' => 'GBP', 'united kingdom' => 'GBP', 'ae' => 'AED', 'uae' => 'AED', 'united arab emirates' => 'AED',
+        'sa' => 'SAR', 'saudi arabia' => 'SAR', 'sg' => 'SGD', 'singapore' => 'SGD', 'my' => 'MYR', 'malaysia' => 'MYR',
+        'id' => 'IDR', 'indonesia' => 'IDR', 'au' => 'AUD', 'australia' => 'AUD', 'ca' => 'CAD', 'canada' => 'CAD',
+        'br' => 'BRL', 'brazil' => 'BRL', 'mx' => 'MXN', 'mexico' => 'MXN', 'za' => 'ZAR', 'south africa' => 'ZAR',
+        'ng' => 'NGN', 'nigeria' => 'NGN', 'ke' => 'KES', 'kenya' => 'KES', 'pk' => 'PKR', 'pakistan' => 'PKR',
+        'bd' => 'BDT', 'bangladesh' => 'BDT', 'lk' => 'LKR', 'sri lanka' => 'LKR', 'np' => 'NPR', 'nepal' => 'NPR',
+        'de' => 'EUR', 'germany' => 'EUR', 'fr' => 'EUR', 'france' => 'EUR', 'es' => 'EUR', 'spain' => 'EUR',
+        'it' => 'EUR', 'italy' => 'EUR', 'nl' => 'EUR', 'netherlands' => 'EUR', 'ie' => 'EUR', 'ireland' => 'EUR',
+    ];
+
+    /** Timezone => currency, the fallback when the business has no (known) country. */
+    public const TIMEZONE_CURRENCY = [
+        'Asia/Kolkata' => 'INR', 'Asia/Calcutta' => 'INR', 'Asia/Dubai' => 'AED', 'Asia/Riyadh' => 'SAR',
+        'Asia/Singapore' => 'SGD', 'Asia/Kuala_Lumpur' => 'MYR', 'Asia/Jakarta' => 'IDR', 'Europe/London' => 'GBP',
+        'Asia/Karachi' => 'PKR', 'Asia/Dhaka' => 'BDT', 'Asia/Colombo' => 'LKR', 'Asia/Kathmandu' => 'NPR',
+        'Africa/Lagos' => 'NGN', 'Africa/Nairobi' => 'KES', 'Africa/Johannesburg' => 'ZAR', 'America/Sao_Paulo' => 'BRL',
+        'America/Mexico_City' => 'MXN', 'Australia/Sydney' => 'AUD', 'America/Toronto' => 'CAD',
+        'America/New_York' => 'USD', 'America/Chicago' => 'USD', 'America/Denver' => 'USD', 'America/Los_Angeles' => 'USD',
+    ];
+
+    /** The currency a business sells in when it has not chosen one: by country, then timezone, else INR. */
+    public static function currencyForBusiness(?\App\Models\Business $business): string
+    {
+        $country = strtolower(trim((string) ($business?->country ?? '')));
+        if ($country !== '' && isset(self::COUNTRY_CURRENCY[$country])) {
+            return self::COUNTRY_CURRENCY[$country];
+        }
+        $tz = (string) ($business?->timezone ?? '');
+        if (isset(self::TIMEZONE_CURRENCY[$tz])) {
+            return self::TIMEZONE_CURRENCY[$tz];
+        }
+
+        return str_starts_with($tz, 'Europe/') ? 'EUR' : self::DEFAULT_CURRENCY;
+    }
 
     // ── Product ──────────────────────────────────────────────────────
     public const PRODUCT_PRICE_MAX = 99_999_999.99;

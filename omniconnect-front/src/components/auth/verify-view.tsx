@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { AuthHeading } from "@/components/auth/auth-layout"
 import { OtpInput } from "@/components/auth/otp-input"
+import { Input } from "@/components/ui/input"
 import { authApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { routeAfterAuth } from "@/lib/post-login"
@@ -22,12 +23,16 @@ export function VerifyView() {
   const email = useAuthStore((s) => s.pendingEmail)
   const [code, setCode] = useState("")
   const [busy, setBusy] = useState(false)
+  // Recovery-code sign-in (single-use codes issued when 2FA was turned on).
+  const [useRecovery, setUseRecovery] = useState(false)
+  const [recovery, setRecovery] = useState("")
 
   const verify = async (e?: React.FormEvent) => {
     e?.preventDefault()
     setBusy(true)
     try {
-      const res = await authApi.verify2fa({ code, challenge_token: challenge ?? undefined, email: email ?? undefined, method })
+      const secret = useRecovery ? { recovery_code: recovery.trim() } : { code }
+      const res = await authApi.verify2fa({ ...secret, challenge_token: challenge ?? undefined, email: email ?? undefined, method })
       router.replace(routeAfterAuth(res, next, email ?? undefined))
     } catch (err) {
       toast.error(errorMessage(err))
@@ -53,13 +58,32 @@ export function VerifyView() {
       </div>
       <AuthHeading
         title="Two-step verification"
-        subtitle={method === "totp" ? "Enter the 6-digit code from your authenticator app." : `Enter the 6-digit code we emailed${email ? ` to ${email}` : ""}.`}
+        subtitle={
+          useRecovery
+            ? "Enter one of the recovery codes you saved when two-step verification was turned on."
+            : method === "totp"
+              ? "Enter the 6-digit code from your authenticator app."
+              : `Enter the 6-digit code we emailed${email ? ` to ${email}` : ""}.`
+        }
       />
       <form onSubmit={verify} className="space-y-5">
-        <OtpInput value={code} onChange={setCode} autoFocus />
-        <Button type="submit" size="lg" className="w-full" loading={busy} disabled={code.length < 6}>
+        {useRecovery ? (
+          <Input aria-label="Recovery code" autoFocus autoComplete="off" placeholder="xxxxx-xxxxx" value={recovery} onChange={(e) => setRecovery(e.target.value)} />
+        ) : (
+          <OtpInput value={code} onChange={setCode} autoFocus />
+        )}
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          loading={busy}
+          disabled={useRecovery ? recovery.replace(/[^a-z0-9]/gi, "").length !== 10 : code.length < 6}
+        >
           Verify
         </Button>
+        <button type="button" onClick={() => setUseRecovery(!useRecovery)} className="w-full text-center text-sm font-medium text-primary hover:underline">
+          {useRecovery ? "Use a verification code instead" : "Use a recovery code"}
+        </button>
       </form>
       <div className="mt-6 flex items-center justify-between text-sm">
         {method === "email" ? (

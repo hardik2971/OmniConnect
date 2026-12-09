@@ -15,18 +15,26 @@ export interface DashboardOverview {
   response_rate_last_week?: number
   average_response_time_seconds?: number
   bot_conversations?: number
+  /** Conversations with status open or pending. */
   open_conversations?: number
+  /** Open/pending conversations with no assignee and no team. */
   unassigned_conversations?: number
+  /** Echo of the requested range ("7d" | "30d" | "90d"). */
+  range?: string
+  /** One row per business-local day in the range, zero-filled. */
   messages_by_day?: { date: string; sent: number; received: number }[]
   recent_messages?: {
     id: string
     conversation_id: string
+    contact_id?: string
     contact_name: string
     contact_phone?: string
-    direction: "in" | "out"
+    direction: "inbound" | "outbound"
     status: string
+    type?: string | null
     text?: string | null
     created_at: string
+    recent_message_count?: number
   }[]
   campaigns?: {
     id: string
@@ -42,5 +50,5 @@ export interface DashboardOverview {
 }
 
 export const dashboardApi = {
-  overview: (params?: { range?: string }) => http.get<DashboardOverview>("/dashboard/overview", params),
+  overview: (params?: { range?: "7d" | "30d" | "90d" }) => http.get<DashboardOverview>("/dashboard/overview", params),
 }

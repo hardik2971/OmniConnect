@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\Inbox\KnowledgeBaseController as Kb;
 use App\Http\Controllers\Api\V1\Settings\BusinessHoursController;
+use App\Http\Controllers\Api\V1\Settings\InboxSettingController;
 use App\Http\Controllers\Api\V1\Settings\TeamInboxSettingController;
 use App\Http\Middleware\EnsureEntitlement;
 use Illuminate\Support\Facades\Route;
@@ -12,6 +13,10 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(func
 
     Route::get('team-inbox-settings', [TeamInboxSettingController::class, 'show']);
     Route::patch('team-inbox-settings', [TeamInboxSettingController::class, 'update']);
+
+    // Workspace-wide inbox rules (auto-assign, open-chat cap, auto-solve, welcome message).
+    Route::get('inbox-settings', [InboxSettingController::class, 'show']);
+    Route::put('inbox-settings', [InboxSettingController::class, 'update'])->middleware('role:administrator');
 
     Route::prefix('knowledge-bases')->group(function () {
         Route::get('/', [Kb::class, 'index']);

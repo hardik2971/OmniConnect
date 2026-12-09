@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('checkout')->group(function () {
     Route::get('settings', [CheckoutController::class, 'show']);
     Route::put('settings', [CheckoutController::class, 'update']);
+    Route::get('storefront', [CheckoutController::class, 'storefront']);
     Route::get('address-flow', [CheckoutController::class, 'addressFlow']);
     Route::post('address-flow/provision', [CheckoutController::class, 'provisionAddressFlow']);
 });

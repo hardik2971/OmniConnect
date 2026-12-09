@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\ConversationTeam;
 use App\Models\Team;
 use App\Models\TeamUser;
+use App\Services\Users\DefaultTeamService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -168,10 +169,8 @@ class TeamController extends Controller
 
     private function ensureDefault(Request $request): void
     {
-        if (! Team::exists()) {
-            Team::create(['name' => 'General', 'description' => 'Default team for new conversations', 'is_default' => true, 'created_by' => $request->user()->id]);
-        } elseif (! Team::where('is_default', true)->exists()) {
-            Team::orderBy('created_at')->first()?->update(['is_default' => true]);
+        if (! Team::where('is_default', true)->exists()) {
+            app(DefaultTeamService::class)->ensure(Tenant::idOrFail(), $request->user()->id);
         }
     }
 }

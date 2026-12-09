@@ -4,7 +4,6 @@ import { chatbotTemplates } from "@/content/resources";
 import { Section, SectionHeader } from "@/components/ui/section";
 import { Reveal } from "@/components/ui/reveal";
 import { HeroChat } from "@/components/visuals/hero-chat";
-import { cn } from "@/lib/utils";
 
 /** Bespoke sections appended to dedicated feature pages. */
 
@@ -13,7 +12,7 @@ export function InboxConversationDemo() {
     <Section tone="white">
       <div className="grid items-center gap-14 lg:grid-cols-[0.8fr_1.2fr]">
         <SectionHeader
-          title="Watch one conversation go from ad click to paid order"
+          title="Watch one conversation go from first message to paid order"
           lead="The AI agent answers first, the customer pays in the chat and the order is assigned to a person for the personal touch. Your team sees all of it in one thread."
         />
         <div className="lagoon bubble p-4 sm:p-8">
@@ -28,7 +27,7 @@ export function SegmentExamples() {
   const segments = [
     { name: "Bought in the last 90 days, not in the last 30", size: "12,480 contacts" },
     { name: "Clicked a Diwali campaign, didn't order", size: "3,912 contacts" },
-    { name: "Came from Instagram, city is Mumbai or Pune", size: "5,206 contacts" },
+    { name: "Joined from a QR code, city is Mumbai or Pune", size: "5,206 contacts" },
     { name: "Spent over ₹10,000 lifetime, tagged VIP", size: "842 contacts" },
   ];
   return (
@@ -102,7 +101,7 @@ export function ApiVsApp() {
     ["Chatbots and automation", false, true],
     ["CRM and store integrations", false, true],
     ["Green-tick eligibility", false, true],
-    ["Click-to-WhatsApp ad attribution", "Basic", "Full, per ad"],
+    ["AI agent replies", false, true],
   ];
   const cell = (v: boolean | string) =>
     v === true ? <Check className="mx-auto size-5 text-brand-500" aria-label="Yes" /> : v === false ? <Minus className="mx-auto size-5 text-ink/25" aria-label="No" /> : <span className="text-sm">{v}</span>;
@@ -139,7 +138,7 @@ export function CallFlow() {
     { title: "Customer taps call", body: "From your profile, a chat, or a call button in a template." },
     { title: "OmniConnect routes it", body: "The chat owner rings first, then the team after 20 seconds." },
     { title: "Agent answers in the browser", body: "With the customer's chat history and orders on screen." },
-    { title: "Call is logged", body: "Duration, notes and recording land in the conversation timeline." },
+    { title: "Call is logged", body: "The call and its duration land in the conversation timeline." },
   ];
   return (
     <Section tone="white">
@@ -153,64 +152,6 @@ export function CallFlow() {
           </Reveal>
         ))}
       </ol>
-    </Section>
-  );
-}
-
-export function CtwaFunnel() {
-  const stages = [
-    { label: "Ad clicks", value: 10000, w: 100 },
-    { label: "Conversations started", value: 7400, w: 74 },
-    { label: "Qualified by the flow", value: 3100, w: 31 },
-    { label: "Sales conversations", value: 1450, w: 14.5 },
-    { label: "Closed deals", value: 410, w: 4.1 },
-  ];
-  return (
-    <Section tone="white">
-      <div className="grid gap-12 lg:grid-cols-[0.9fr_1.1fr]">
-        <SectionHeader
-          title="See the whole funnel, not just cost per click"
-          lead="OmniConnect records the ad behind every conversation and follows it to the sale. Here is a typical month for a real-estate developer."
-        />
-        <ul className="space-y-3">
-          {stages.map((s, i) => (
-            <li key={s.label}>
-              <div className="flex justify-between text-sm">
-                <span className="font-medium">{s.label}</span>
-                <span className="font-semibold tabular-nums">{s.value.toLocaleString("en-IN")}</span>
-              </div>
-              <div className="mt-1.5 h-9 overflow-hidden rounded-xl bg-paper">
-                <div
-                  className={cn("h-full origin-left rounded-xl [animation:grow_1.2s_cubic-bezier(.22,1,.36,1)_both]", i === stages.length - 1 ? "bg-volt-500" : "bg-brand-500")}
-                  style={{ width: `${Math.max(s.w, 3)}%`, animationDelay: `${i * 0.12}s` }}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </Section>
-  );
-}
-
-export function InstagramUseCases() {
-  const cases = [
-    { title: "Giveaways", body: "Comment to enter, follow to qualify, winners messaged automatically." },
-    { title: "Product drops", body: "Comment a keyword on the teaser and get the link the moment it goes live." },
-    { title: "Lead magnets", body: "Send a guide or discount code by DM in exchange for an email or phone number." },
-    { title: "Story replies", body: "Answer poll and question-sticker replies with a tailored follow-up." },
-  ];
-  return (
-    <Section tone="white">
-      <SectionHeader title="Four ways brands use Instagram automation" />
-      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {cases.map((c, i) => (
-          <Reveal key={c.title} delay={i * 0.06} className="bubble border border-line bg-gradient-to-br from-white to-volt-100/60 p-6">
-            <h3 className="text-xl font-semibold">{c.title}</h3>
-            <p className="mt-2 text-[0.95rem] leading-relaxed text-muted">{c.body}</p>
-          </Reveal>
-        ))}
-      </div>
     </Section>
   );
 }

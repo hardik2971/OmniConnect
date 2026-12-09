@@ -1,11 +1,13 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
-import { Bot, Pin, Search, Star } from "lucide-react"
+import { Bot, MessageSquarePlus, Pin, Search, Star } from "lucide-react"
 import { conversationsApi, type ConversationListParams } from "@/api/inbox.api"
 import { Avatar } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
+import { NewChatDialog } from "@/components/inbox/new-chat-dialog"
 import { Input, Select } from "@/components/ui/input"
 import { Tabs } from "@/components/ui/tabs"
 import { SkeletonRows } from "@/components/ui/skeleton"
@@ -56,6 +58,7 @@ export function ConversationList({
   const summary = useQuery({ queryKey: ["inbox-summary"], queryFn: conversationsApi.summary })
   const items = q.data?.pages.flatMap((p) => p.items) ?? []
   const sentinel = useRef<HTMLDivElement>(null)
+  const [newChat, setNewChat] = useState(false)
 
   useEffect(() => {
     const el = sentinel.current
@@ -72,7 +75,12 @@ export function ConversationList({
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-3 border-b border-border p-3">
         <div className="flex items-center justify-between">
-          <h1 className="text-lg font-semibold">Inbox</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold">Inbox</h1>
+            <Button size="sm" variant="secondary" onClick={() => setNewChat(true)}>
+              <MessageSquarePlus /> New chat
+            </Button>
+          </div>
           <label className="-my-2 flex min-h-10 cursor-pointer items-center gap-1.5 text-xs text-muted">
             <input type="checkbox" className="accent-[var(--primary)]" checked={filters.unread} onChange={(e) => onFilters({ ...filters, unread: e.target.checked })} />
             Unread only
@@ -126,6 +134,14 @@ export function ConversationList({
           </ul>
         )}
       </div>
+      <NewChatDialog
+        open={newChat}
+        onClose={() => setNewChat(false)}
+        onStarted={(c) => {
+          setNewChat(false)
+          onSelect(c)
+        }}
+      />
     </div>
   )
 }

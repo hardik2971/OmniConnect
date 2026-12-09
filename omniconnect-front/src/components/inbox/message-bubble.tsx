@@ -2,9 +2,20 @@
 "use client"
 
 import { motion } from "framer-motion"
-import { AlertCircle, Bot, Check, CheckCheck, Clock, FileText, MapPin, Pin, RotateCw } from "lucide-react"
+import { AlertCircle, Bot, Check, CheckCheck, Clock, FileText, MapPin, Pin, RotateCw, SmilePlus } from "lucide-react"
 import { cn, formatTime } from "@/lib/utils"
-import type { Message } from "@/types/models"
+import type { Message, MessageReaction } from "@/types/models"
+
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
+
+/** Normalises the API's reaction list (or a legacy `{who: emoji}` map) to entries. */
+function reactionList(r: Message["reactions"]): MessageReaction[] {
+  if (!r) return []
+  if (Array.isArray(r)) return r.filter((x) => x && typeof x.emoji === "string" && x.emoji !== "")
+  return Object.entries(r)
+    .filter(([, v]) => typeof v === "string" && v !== "")
+    .map(([by, emoji]) => ({ by, emoji }))
+}
 
 export function StatusTicks({ status }: { status: Message["status"] }) {
   if (status === "queued") return <Clock className="size-3.5 text-muted" aria-label="Queued" />
@@ -38,11 +49,14 @@ export function MessageBubble({
   onRetry,
   onReply,
   onPin,
+  onReact,
 }: {
   m: Message
   onRetry?: (m: Message) => void
   onReply?: (m: Message) => void
   onPin?: (m: Message) => void
+  /** Sends (or with "" removes) the business's reaction on WhatsApp. */
+  onReact?: (m: Message, emoji: string) => void
 }) {
   if (m.type === "system")
     return (
@@ -52,6 +66,8 @@ export function MessageBubble({
     )
   const out = m.direction === "out"
   const bot = m.sender?.type === "bot"
+  const reactions = reactionList(m.reactions)
+  const mine = reactions.find((r) => r.by === "business")?.emoji
   return (
     <motion.div
       initial={{ opacity: 0, y: 8, scale: 0.98 }}
@@ -111,9 +127,12 @@ export function MessageBubble({
           {formatTime(m.created_at)}
           {out && <StatusTicks status={m.status} />}
         </div>
-        {m.reactions && Object.keys(m.reactions).length > 0 && (
-          <span className="absolute -bottom-3 right-2 rounded-full border border-border bg-surface px-1.5 text-xs shadow-soft">
-            {Object.values(m.reactions).join("")}
+        {reactions.length > 0 && (
+          <span
+            className="absolute -bottom-3 right-2 rounded-full border border-border bg-surface px-1.5 text-xs shadow-soft"
+            title={reactions.map((r) => `${r.emoji} ${r.by === "business" ? "you" : "customer"}`).join(", ")}
+          >
+            {reactions.map((r) => r.emoji).join("")}
           </span>
         )}
         {m.status === "failed" && (
@@ -136,6 +155,33 @@ export function MessageBubble({
             <button onClick={() => onPin(m)} aria-label="Pin message" className="rounded px-1 py-0.5 text-muted hover:bg-surface-2 hover:text-fg">
               <Pin className="size-3" />
             </button>
+          )}
+          {onReact && (
+            <span className="group/react relative flex">
+              <button aria-label="React to message" aria-haspopup="true" className="peer rounded px-1 py-0.5 text-muted hover:bg-surface-2 hover:text-fg">
+                <SmilePlus className="size-3" />
+              </button>
+              <span
+                role="menu"
+                aria-label="Reactions"
+                className={cn(
+                  "absolute top-full z-10 mt-1 hidden gap-0.5 rounded-full border border-border bg-surface p-1 shadow-lift group-hover/react:flex peer-focus:flex focus-within:flex",
+                  out ? "right-0" : "left-0",
+                )}
+              >
+                {QUICK_REACTIONS.map((e) => (
+                  <button
+                    key={e}
+                    role="menuitem"
+                    aria-label={mine === e ? `Remove ${e} reaction` : `React ${e}`}
+                    onClick={() => onReact(m, mine === e ? "" : e)}
+                    className={cn("rounded-full px-1 text-base leading-6 hover:bg-surface-2", mine === e && "bg-primary-soft")}
+                  >
+                    {e}
+                  </button>
+                ))}
+              </span>
+            </span>
           )}
         </div>
       </div>

@@ -6,6 +6,8 @@ use App\Enums\Role;
 use App\Models\Business;
 use App\Models\BusinessUser;
 use App\Models\User;
+use App\Services\AI\AiImageService;
+use App\Services\AI\ClaudeClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -42,6 +44,9 @@ class AuthService
             ]);
 
             $user->update(['current_business_id' => $business->id]);
+
+            // Default "General" routing team, with the owner as its first member.
+            app(\App\Services\Users\DefaultTeamService::class)->ensure($business->id, $user->id);
 
             return [$user, $business];
         });
@@ -90,6 +95,37 @@ class AuthService
             'user' => $user->only(['id', 'name', 'email', 'country_code', 'phone_number', 'avatar_url', 'language', 'is_email_verified', 'last_login_at']),
             'business' => $membership?->business,
             'roles' => $membership?->roles ?? [],
+            'features' => self::features(),
         ];
+    }
+
+    /**
+     * Server capabilities the UI needs before calling an endpoint, so it can hide actions
+     * that would return 501 (AI) or ask for a code the server can't send.
+     *
+     * @return array{ai_enabled: bool, ai_image_enabled: bool, signup_email_otp: bool}
+     */
+    public static function features(): array
+    {
+        return [
+            'ai_enabled' => app(ClaudeClient::class)->isConfigured(),
+            'ai_image_enabled' => AiImageService::isConfigured(),
+            'signup_email_otp' => self::signupOtpRequired(),
+        ];
+    }
+
+    /**
+     * Whether sign-up must verify the e-mail with a 6-digit code first. SIGNUP_EMAIL_OTP=true|false
+     * decides; when it is unset the step is on only if a real mailer is configured (not `log`/`array`),
+     * so a server without mail keeps working.
+     */
+    public static function signupOtpRequired(): bool
+    {
+        $configured = config('services.auth.signup_email_otp');
+        if ($configured !== null && $configured !== '') {
+            return filter_var($configured, FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return ! in_array((string) config('mail.default'), ['log', 'array', ''], true);
     }
 }

@@ -15,6 +15,7 @@ use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 /**
  * /blocked-contacts — contacts blocked locally and/or on WhatsApp. When connected, the list is reconciled with
@@ -35,13 +36,73 @@ class BlockedContactController extends Controller
         $mask = app(ConversationService::class)->shouldMaskPhones($request->user());
 
         return ApiResponse::paginated($q->orderByDesc('updated_at')->paginate(min(max((int) $request->query('per_page', 20), 1), 100)), 'OK',
-            fn (Contact $c) => [
-                'id' => $c->id,
-                'wa_id' => $mask ? Phone::mask($c->wa_id) : $c->wa_id,
-                'name' => $c->name,
-                'phone' => $mask ? Phone::mask('+'.$c->wa_id) : '+'.$c->wa_id,
-                'blocked_at' => $c->updated_at?->toIso8601String(),
+            fn (Contact $c) => $this->format($c, $request, $mask));
+    }
+
+    private function format(Contact $c, Request $request, ?bool $mask = null): array
+    {
+        $mask ??= app(ConversationService::class)->shouldMaskPhones($request->user());
+
+        return [
+            'id' => $c->id,
+            'wa_id' => $mask ? Phone::mask($c->wa_id) : $c->wa_id,
+            'name' => $c->name,
+            'phone' => $mask ? Phone::mask('+'.$c->wa_id) : '+'.$c->wa_id,
+            'blocked_at' => $c->updated_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Blocks a number (POST /blocked-contacts): {phone} with its country code, or {country_code, contact_no}.
+     * Creates the contact when the number is new (no ContactCreated event: a blocked number must not trigger
+     * welcome automations) and mirrors the block to WhatsApp when connected.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'phone' => ['required_without:contact_no', 'nullable', 'string', 'max:32'],
+            'country_code' => ['nullable', 'string', 'max:6'],
+            'contact_no' => ['required_without:phone', 'nullable', 'string', 'max:32'],
+            'name' => ['nullable', 'string', 'max:255'],
+        ]);
+        $parsed = Phone::parse($data['contact_no'] ?? $data['phone'], $data['country_code'] ?? null);
+        if (! $parsed['valid']) {
+            throw ValidationException::withMessages([isset($data['contact_no']) ? 'contact_no' : 'phone' => 'Enter a valid WhatsApp number with its country code.']);
+        }
+        $waId = $parsed['wa_id'];
+        $business = Business::findOrFail(Tenant::idOrFail());
+        $contact = Contact::where('wa_id', $waId)->first();
+        if ($contact?->is_blocked) {
+            return ApiResponse::success($this->format($contact, $request), 'This number is already blocked');
+        }
+
+        app(ConversationService::class)->setMetaBlockState($business, $waId, true);
+        if ($contact) {
+            $contact->update(['is_blocked' => true]);
+            if ($conversation = $contact->conversation()->first()) {
+                app(ConversationService::class)->broadcast($conversation);
+            }
+        } else {
+            $name = trim((string) ($data['name'] ?? ''));
+            $contact = Contact::create([
+                'name' => $name !== '' ? mb_substr($name, 0, 255) : '+'.$waId,
+                'country_code' => $parsed['country_code'],
+                'phone' => $parsed['phone'],
+                'wa_id' => $waId,
+                'source' => app(ContactService::class)->ensureSource('App'),
+                'allow_campaign' => false,
+                'is_blocked' => true,
+                'created_by' => $request->user()?->id,
             ]);
+        }
+
+        return ApiResponse::created($this->format($contact->fresh(), $request), 'Number blocked');
+    }
+
+    /** DELETE /blocked-contacts/{id}: unblock by contact id (works when numbers are masked for the viewer). */
+    public function destroyById(string $id): JsonResponse
+    {
+        return $this->destroy(Contact::findOrFail($id)->wa_id);
     }
 
     public function destroy(string $waId): JsonResponse

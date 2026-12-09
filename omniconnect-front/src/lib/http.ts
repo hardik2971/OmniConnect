@@ -16,7 +16,7 @@ export class ApiError extends Error {
   }
 }
 
-const PUBLIC_PATHS = ["/signin", "/signup", "/forgot-password", "/accept-invite", "/auth"]
+const PUBLIC_PATHS = ["/signin", "/signup", "/forgot-password", "/accept-invite", "/auth", "/pay"]
 
 let onUnauthorized: (() => void) | null = null
 /** The auth store registers its reset here (avoids an import cycle). */

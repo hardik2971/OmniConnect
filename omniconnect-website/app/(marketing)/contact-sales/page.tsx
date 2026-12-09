@@ -9,7 +9,7 @@ import { CheckList } from "@/components/ui/check-list";
 
 export const metadata: Metadata = buildMetadata({
   title: "Contact sales",
-  description: "Talk to the OmniConnect sales team about pricing, enterprise plans, security, integrations or migrating your WhatsApp number.",
+  description: "Talk to the OmniConnect sales team about pricing, team rollouts, security, integrations or migrating your WhatsApp number.",
   path: "/contact-sales",
 });
 

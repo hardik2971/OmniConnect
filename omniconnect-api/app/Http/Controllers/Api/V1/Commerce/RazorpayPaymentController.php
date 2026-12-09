@@ -184,7 +184,9 @@ class RazorpayPaymentController extends Controller
     public function send(Request $request, string $id): JsonResponse
     {
         $body = $request->validate([
-            'conversation_id' => ['required', 'uuid'],
+            // Either the chat to send into, or the contact whose latest chat it goes to.
+            'conversation_id' => ['required_without:contact_id', 'nullable', 'uuid'],
+            'contact_id' => ['required_without:conversation_id', 'nullable', 'uuid'],
             'message' => ['nullable', 'string', 'max:1024'],
         ]);
         $businessId = Tenant::idOrFail();
@@ -195,9 +197,9 @@ class RazorpayPaymentController extends Controller
         if ($paymentRequest->status !== PaymentConstants::STATUS_ACTIVE) {
             return ApiResponse::error('Only an active payment request can be sent.', 400);
         }
-        $target = $this->requests->resolveSendTarget($businessId, $body['conversation_id'], null);
+        $target = $this->requests->resolveSendTarget($businessId, $body['conversation_id'] ?? null, $body['contact_id'] ?? null);
         if (! $target['ok'] || ! $target['conversation']) {
-            return ApiResponse::error($target['error'] ?? 'Conversation not found.', 404);
+            return ApiResponse::error($target['error'] ?? 'This contact has no WhatsApp conversation yet. Ask them to message you first.', $target['ok'] ? 400 : 404);
         }
         if (! PaymentMessenger::canSend($target['conversation'])) {
             return ApiResponse::error(PaymentConstants::WINDOW_CLOSED_MESSAGE, 400);

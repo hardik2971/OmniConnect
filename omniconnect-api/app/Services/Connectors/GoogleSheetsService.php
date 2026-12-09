@@ -245,6 +245,45 @@ class GoogleSheetsService
         ];
     }
 
+    /**
+     * Append rows to a sheet tab by name (used by the bot `google_sheet` node and the
+     * `append-google-sheet` rule action). The tab name is A1-quoted, so names with spaces or
+     * punctuation work; the header row is seeded when the tab's first row is still empty.
+     */
+    public function appendValues(string $businessId, string $spreadsheet, string $sheetName, array $rows, ?array $headers = null): array
+    {
+        $tab = self::quoteSheetName($sheetName);
+        $http = $this->sheets($businessId);
+        $headers = $headers ? array_values(array_map(fn ($h) => (string) $h, $headers)) : null;
+        if ($headers && array_filter($headers, fn ($h) => trim($h) !== '')) {
+            $first = $this->check($http->get($this->valuesUrl($spreadsheet, "{$tab}!1:1")));
+            if (empty($first['values']) || empty($first['values'][0])) {
+                $this->check($http->put($this->valuesUrl($spreadsheet, "{$tab}!A1").'?valueInputOption=USER_ENTERED',
+                    ['values' => [$headers]]));
+            }
+        }
+        $rows = array_map(fn ($row) => array_values(array_map(fn ($v) => is_scalar($v) || $v === null ? (string) $v : json_encode($v), (array) $row)), $rows);
+        $data = $this->check($http->post($this->valuesUrl($spreadsheet, $tab, ':append').'?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',
+            ['values' => $rows]));
+
+        return [
+            'updated_range' => $data['updates']['updatedRange'] ?? null,
+            'updated_rows' => $data['updates']['updatedRows'] ?? 0,
+            'updated_cells' => $data['updates']['updatedCells'] ?? 0,
+        ];
+    }
+
+    /** "Sheet 1" → "'Sheet 1'" (A1 notation); an already-quoted name is kept. */
+    public static function quoteSheetName(string $name): string
+    {
+        $name = trim($name);
+        if ($name === '' || (strlen($name) > 1 && str_starts_with($name, "'") && str_ends_with($name, "'"))) {
+            return $name;
+        }
+
+        return "'".str_replace("'", "''", $name)."'";
+    }
+
     public function update(string $businessId, string $spreadsheet, string $range, array $values): array
     {
         $data = $this->check($this->sheets($businessId)->put($this->valuesUrl($spreadsheet, $range).'?valueInputOption=USER_ENTERED',

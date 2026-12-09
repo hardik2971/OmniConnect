@@ -42,15 +42,18 @@ export function ApiLogsView() {
             key: "request",
             header: "Request",
             cell: (l) => (
-              <span className="font-mono text-xs">
-                <span className="mr-2 font-semibold text-primary">{l.method}</span>
-                {l.path}
-              </span>
+              <div className="min-w-0">
+                <span className="font-mono text-xs">
+                  <span className="mr-2 font-semibold text-primary">{l.method}</span>
+                  {l.endpoint}
+                </span>
+                {l.error_message && <p className="max-w-md truncate text-xs text-danger">{l.error_message}</p>}
+              </div>
             ),
           },
           { key: "token", header: "Token", hideOnMobile: true, cell: (l) => l.token_name ?? <span className="text-muted">—</span> },
-          { key: "duration", header: "Time", hideOnMobile: true, cell: (l) => <span className="tabular-nums text-muted">{l.duration_ms !== undefined ? `${l.duration_ms} ms` : "—"}</span> },
-          { key: "ip", header: "IP", hideOnMobile: true, cell: (l) => <span className="font-mono text-xs text-muted">{l.ip ?? "—"}</span> },
+          { key: "duration", header: "Time", hideOnMobile: true, cell: (l) => <span className="tabular-nums text-muted">{l.response_time_ms != null ? `${l.response_time_ms} ms` : "—"}</span> },
+          { key: "ip", header: "IP", hideOnMobile: true, cell: (l) => <span className="font-mono text-xs text-muted">{l.ip_address ?? "—"}</span> },
           { key: "at", header: "When", cell: (l) => <span className="text-muted">{formatDate(l.created_at, true)}</span> },
         ]}
       />

@@ -7,7 +7,6 @@ import { CtaBand } from "@/components/marketing/cta-band";
 import { ButtonLink } from "@/components/ui/button";
 import { Section, SectionHeader } from "@/components/ui/section";
 import { Reveal } from "@/components/ui/reveal";
-import { StatCounter } from "@/components/visuals/stat-counter";
 
 export const metadata: Metadata = buildMetadata({
   title: "About us",
@@ -36,11 +35,9 @@ export default function AboutPage() {
       <section className="bg-white">
         <dl className="mx-auto grid max-w-7xl gap-px bg-line sm:grid-cols-2 lg:grid-cols-4">
           {homeStats.map((s) => (
-            <div key={s.label} className="flex flex-col-reverse justify-end bg-white px-8 py-10">
-              <dt className="mt-2 text-muted">{s.label}</dt>
-              <dd>
-                <StatCounter value={s.value} suffix={s.suffix} className="font-display text-5xl font-semibold" />
-              </dd>
+            <div key={s.label} className="bg-white px-8 py-10">
+              <dt className="font-display text-3xl font-semibold">{s.value}</dt>
+              <dd className="mt-2 text-muted">{s.label}</dd>
             </div>
           ))}
         </dl>

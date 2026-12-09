@@ -4,55 +4,83 @@ import { Badge, StatusBadge } from "@/components/ui/badge"
 import { CrudSection } from "@/components/shared/crud-page"
 import { PageHeader } from "@/components/shared/page-header"
 import { accountReportSchedulesApi, type ReportSchedule } from "@/api/settings.api"
-import { humanize } from "@/lib/utils"
+import { browserTimezone, canonicalTimezone, timezoneOptions } from "@/lib/timezones"
+import { formatDate, humanize } from "@/lib/utils"
+import { useAuthStore } from "@/store/auth-store"
+
+const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+const REPEAT_LABEL: Record<string, string> = { day: "Every day", week: "Every week", month: "Every month (1st)" }
+
+function when(r: ReportSchedule) {
+  const at = r.send_time ?? "09:00"
+  if (r.repeat_every === "week") return `${humanize(r.report_day ?? "monday")}s at ${at}`
+  if (r.repeat_every === "month") return `1st of the month at ${at}`
+  return `Daily at ${at}`
+}
 
 export function ReportsView() {
+  const businessTz = canonicalTimezone(useAuthStore((s) => s.business?.timezone)) ?? browserTimezone()
   return (
     <>
-      <PageHeader title="Scheduled reports" description="Email a summary of your account to the people who need it." />
+      <PageHeader
+        title="Scheduled reports"
+        description="Email a summary of your account (conversations, messages, contacts and campaigns) to the people who need it."
+      />
       <CrudSection<ReportSchedule>
         queryKey={["account-report-schedules"]}
         api={accountReportSchedulesApi}
         entity="Schedule"
         searchable={false}
         formSize="lg"
-        toForm={(r) => ({ ...r, recipients: r.recipients ?? [] })}
+        toForm={(r) => ({ ...r, recipients: r.recipients ?? [], report_day: r.report_day ?? "monday", timezone: r.timezone ?? businessTz })}
+        toBody={(v) => ({
+          repeat_every: v.repeat_every,
+          report_day: v.repeat_every === "week" ? (v.report_day ?? "monday") : null,
+          send_time: String(v.send_time ?? "09:00").slice(0, 5),
+          timezone: v.timezone || null,
+          recipients: v.recipients,
+          is_active: Boolean(v.is_active),
+        })}
         fields={[
-          { name: "name", label: "Name", required: true, placeholder: "Weekly summary for leadership" },
           {
-            name: "report",
-            label: "Report",
+            name: "repeat_every",
+            label: "Send",
             type: "select",
             required: true,
+            defaultValue: "week",
             options: [
-              { value: "account_overview", label: "Account overview" },
-              { value: "inbox", label: "Inbox performance" },
-              { value: "campaigns", label: "Campaign results" },
-              { value: "calls", label: "WhatsApp calls" },
+              { value: "day", label: "Every day (covers yesterday)" },
+              { value: "week", label: "Every week (covers the last 7 days)" },
+              { value: "month", label: "Every month on the 1st (covers last month)" },
             ],
           },
           {
-            name: "frequency",
-            label: "Frequency",
+            name: "report_day",
+            label: "On",
             type: "select",
-            required: true,
-            options: [
-              { value: "daily", label: "Daily" },
-              { value: "weekly", label: "Weekly (Mondays)" },
-              { value: "monthly", label: "Monthly (1st)" },
-            ],
+            defaultValue: "monday",
+            options: WEEKDAYS.map((d) => ({ value: d, label: humanize(d) })),
+            showWhen: (v) => v.repeat_every === "week",
           },
-          { name: "is_active", label: "Active", type: "switch", defaultValue: true },
+          { name: "send_time", label: "At", type: "time", required: true, defaultValue: "09:00" },
+          { name: "timezone", label: "Timezone", type: "select", required: true, defaultValue: businessTz, options: timezoneOptions(businessTz) },
           { name: "recipients", label: "Recipients", type: "chips", required: true, placeholder: "name@company.com then Enter" },
+          { name: "is_active", label: "Active", type: "switch", defaultValue: true },
         ]}
         columns={[
-          { key: "name", header: "Schedule", cell: (r) => <span className="font-medium">{r.name ?? humanize(r.report)}</span> },
-          { key: "report", header: "Report", cell: (r) => <Badge tone="primary">{humanize(r.report ?? "account_overview")}</Badge> },
-          { key: "frequency", header: "Frequency", cell: (r) => humanize(r.frequency) },
+          { key: "repeat_every", header: "Frequency", cell: (r) => <Badge tone="primary">{REPEAT_LABEL[r.repeat_every] ?? humanize(r.repeat_every)}</Badge> },
+          { key: "when", header: "Sends", cell: (r) => <span>{when(r)}</span> },
+          { key: "timezone", header: "Timezone", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.timezone ?? businessTz}</span> },
           { key: "recipients", header: "Recipients", hideOnMobile: true, cell: (r) => <span className="text-muted">{(r.recipients ?? []).join(", ")}</span> },
+          {
+            key: "next",
+            header: "Next send",
+            hideOnMobile: true,
+            cell: (r) => <span className="text-muted">{r.is_active !== false && r.next_sent_at ? formatDate(r.next_sent_at, true) : "—"}</span>,
+          },
           { key: "is_active", header: "Status", cell: (r) => <StatusBadge status={r.is_active === false ? "paused" : "active"} /> },
         ]}
-        empty={{ title: "No scheduled reports", description: "Set one up to get account numbers in your inbox automatically." }}
+        empty={{ title: "No scheduled reports", description: "Set one up to get account numbers in your inbox automatically. One per frequency (and per weekday for weekly)." }}
       />
     </>
   )

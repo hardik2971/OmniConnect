@@ -2,12 +2,16 @@
 
 namespace App\Services\Sequences;
 
+use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\MessageTemplate;
 use App\Models\Sequence;
+use App\Models\SequenceRecipient;
 use App\Models\SequenceStep;
 use App\Models\User;
 use App\Services\Campaigns\CampaignException;
 use App\Services\Campaigns\CampaignService;
+use App\Services\Inbox\ConversationService;
 use App\Support\Tenant;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -63,8 +67,58 @@ class SequenceService
         $order = strtolower((string) ($filters['order'] ?? $order ?? 'desc')) === 'asc' ? 'asc' : 'desc';
         $field = in_array($field, self::SORTABLE, true) ? $field : 'updated_at';
 
-        return $q->orderBy($field, $order)->orderBy('id')
+        $page = $q->orderBy($field, $order)->orderBy('id')
             ->paginate(min(max($perPage, 1), 100), ['*'], 'page', max(1, (int) ($filters['page'] ?? 1)));
+
+        // Contacts currently inside each sequence, and everyone it ever enrolled.
+        $ids = collect($page->items())->pluck('id')->all();
+        if ($ids) {
+            $counts = SequenceRecipient::query()->whereIn('sequence_id', $ids)
+                ->selectRaw('sequence_id, COUNT(*) as enrolled')
+                ->selectRaw("SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active")
+                ->groupBy('sequence_id')->get()->keyBy('sequence_id');
+            foreach ($page->items() as $sequence) {
+                $row = $counts[$sequence->id] ?? null;
+                $sequence->setAttribute('enrolled_count', (int) ($row->enrolled ?? 0));
+                $sequence->setAttribute('active_count', (int) ($row->active ?? 0));
+            }
+        }
+
+        return $page;
+    }
+
+    /**
+     * Enrol contacts into the sequence on their latest conversation (one is opened when the
+     * contact has none). Returns how many started and which contacts were skipped.
+     *
+     * @return array{enrolled: int, skipped: array<int, array{contact_id: string, reason: string}>}
+     */
+    public function enroll(Sequence $sequence, array $contactIds): array
+    {
+        if (! $sequence->is_active) {
+            throw new CampaignException('This sequence is paused. Resume it before enrolling contacts.');
+        }
+        if ($this->enabledSteps($sequence->id)->isEmpty()) {
+            throw new CampaignException('This sequence has no enabled steps.');
+        }
+        $engine = app(SequenceEngine::class);
+        $enrolled = 0;
+        $skipped = [];
+        $contacts = Contact::query()->whereIn('id', array_values(array_unique($contactIds)))->get()->keyBy('id');
+        foreach (array_values(array_unique($contactIds)) as $contactId) {
+            $contact = $contacts->get($contactId);
+            if (! $contact) {
+                $skipped[] = ['contact_id' => $contactId, 'reason' => 'Contact not found.'];
+
+                continue;
+            }
+            $conversation = Conversation::query()->where('contact_id', $contact->id)->orderByDesc('updated_at')->first()
+                ?? app(ConversationService::class)->findOrCreateForContact($contact);
+            $engine->startRecipient($sequence->business_id, $conversation->id, $contact->id, $sequence->id, 'manual');
+            $enrolled++;
+        }
+
+        return ['enrolled' => $enrolled, 'skipped' => $skipped];
     }
 
     public function names(): Collection

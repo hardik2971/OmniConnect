@@ -7,7 +7,8 @@ import { AnimatePresence, motion } from "framer-motion"
 import { Bold, Braces, Italic, Link2, Phone, Plus, Reply, Sparkles, Strikethrough, Copy, Trash2, Wand2 } from "lucide-react"
 import { toast } from "sonner"
 import { messageTemplatesApi, templateCatalogApi } from "@/api/templates.api"
-import { aiApi } from "@/api/automations.api"
+import { aiApi, type AiTone } from "@/api/automations.api"
+import { AI_NOT_CONFIGURED, isAiUnavailable, useAiStatus } from "@/hooks/use-ai-status"
 import { Button } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
 import { Dialog } from "@/components/ui/dialog"
@@ -17,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
 import { WhatsAppPreview, templateVariables } from "@/components/templates/whatsapp-preview"
+import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { ApiError, errorMessage } from "@/lib/http"
 import { cn } from "@/lib/utils"
 import type { TemplateButton, TemplateComponent } from "@/types/models"
@@ -40,8 +42,18 @@ const LANGUAGES = [
   ["ar", "Arabic"], ["fr", "French"], ["de", "German"], ["id", "Indonesian"], ["it", "Italian"], ["ta", "Tamil"], ["te", "Telugu"], ["mr", "Marathi"], ["bn", "Bengali"],
 ]
 
+/** Sample values Meta saw at review time (`example.body_text[0]`), keyed by variable name. */
+function samplesFrom(body?: TemplateComponent): Record<string, string> {
+  const names = templateVariables(body ? [body] : [])
+  const ex = (body?.example as { body_text?: unknown[][] } | undefined)?.body_text?.[0]
+  const out: Record<string, string> = {}
+  if (Array.isArray(ex)) names.forEach((n, i) => (ex[i] !== undefined && ex[i] !== null ? (out[n] = String(ex[i])) : null))
+  return out
+}
+
 function fromComponents(components: TemplateComponent[], base: Partial<State>): State {
   const h = components.find((c) => c.type === "HEADER")
+  const body = components.find((c) => c.type === "BODY")
   return {
     name: base.name ?? "",
     category: (base.category as State["category"]) ?? "MARKETING",
@@ -51,7 +63,7 @@ function fromComponents(components: TemplateComponent[], base: Partial<State>): 
     body: components.find((c) => c.type === "BODY")?.text ?? "",
     footer: components.find((c) => c.type === "FOOTER")?.text ?? "",
     buttons: components.find((c) => c.type === "BUTTONS")?.buttons ?? [],
-    samples: {},
+    samples: samplesFrom(body),
   }
 }
 
@@ -67,14 +79,18 @@ function toComponents(s: State): TemplateComponent[] {
 
 const LIMITS = { header: 60, body: 1024, footer: 60, button: 25 }
 
-function Editor({ initial, editingId }: { initial: State; editingId: string | null }) {
+/** `submitted`: the template already has a Meta id (edits are re-reviewed); otherwise it is new or a DRAFT. */
+function Editor({ initial, editingId, submitted }: { initial: State; editingId: string | null; submitted: boolean }) {
   const router = useRouter()
   const [s, setS] = useState<State>(initial)
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<"draft" | "submit" | null>(null)
+  const connected = useWhatsAppConnected()
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [aiOpen, setAiOpen] = useState(false)
   const [prompt, setPrompt] = useState("")
   const [aiBusy, setAiBusy] = useState(false)
+  const [tone, setTone] = useState<AiTone>("friendly")
+  const ai = useAiStatus()
   const body = useRef<HTMLTextAreaElement>(null)
   const set = (p: Partial<State>) => setS((x) => ({ ...x, ...p }))
   const vars = templateVariables([{ type: "BODY", text: s.body }])
@@ -120,31 +136,46 @@ function Editor({ initial, editingId }: { initial: State; editingId: string | nu
     return Object.keys(e).length === 0
   }
 
-  const save = async () => {
-    if (!validate()) return
-    setSaving(true)
+  /** `submit` false keeps a DRAFT (no Meta call); true sends it to Meta for review (needs a connected number). */
+  const save = async (submit: boolean) => {
+    if (!s.name || !/^[a-z0-9_]{1,512}$/.test(s.name)) {
+      setErrors({ name: "Use lowercase letters, numbers and underscores only." })
+      return
+    }
+    if (submit && !validate()) return
+    setSaving(submit ? "submit" : "draft")
     try {
-      const payload = { name: s.name, category: s.category, language: s.language, components, allow_category_change: true }
-      if (editingId) await messageTemplatesApi.update(editingId, payload)
-      else await messageTemplatesApi.create(payload)
-      toast.success(editingId ? "Template updated and resubmitted" : "Template submitted to Meta for review")
+      const saved = editingId
+        ? await messageTemplatesApi.update(editingId, { category: s.category, components, allow_category_change: true, submit })
+        : await messageTemplatesApi.create({ name: s.name, category: s.category, language: s.language, components, allow_category_change: true, submit })
+      const sentToMeta = !!saved?.meta_template_id
+      toast.success(
+        submitted ? "Template updated and resubmitted for review" : sentToMeta ? "Template submitted to Meta for review" : "Draft saved. Submit it for review when you are ready.",
+      )
       router.push("/campaigns/templates/your")
     } catch (err) {
       if (err instanceof ApiError && err.errors) setErrors(Object.fromEntries(Object.entries(err.errors).map(([k, v]) => [k, v[0]])))
       toast.error(errorMessage(err))
     } finally {
-      setSaving(false)
+      setSaving(null)
     }
   }
 
   const writeWithAi = async () => {
     setAiBusy(true)
     try {
-      const r = await aiApi.campaignCopy({ prompt, language: s.language })
-      set({ body: r.text.slice(0, LIMITS.body) })
+      const r = await aiApi.campaignCopy({ brief: prompt.trim(), category: s.category, tone, language: s.language })
+      // The writer may use named placeholders ({{name}}); this editor numbers them ({{1}}, {{2}} …).
+      const named: string[] = []
+      const body = r.body.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (m: string, k: string) => {
+        if (/^\d+$/.test(k)) return m
+        if (!named.includes(k)) named.push(k)
+        return `{{${named.indexOf(k) + 1}}}`
+      })
+      set({ body: body.slice(0, LIMITS.body), ...(r.footer && !s.footer.trim() ? { footer: r.footer.slice(0, LIMITS.footer) } : {}) })
       setAiOpen(false)
     } catch (err) {
-      toast.error(errorMessage(err))
+      toast.error(isAiUnavailable(err) ? AI_NOT_CONFIGURED : errorMessage(err))
     } finally {
       setAiBusy(false)
     }
@@ -159,11 +190,28 @@ function Editor({ initial, editingId }: { initial: State; editingId: string | nu
         title={editingId ? "Edit template" : "New template"}
         description="Meta reviews every template before it can be sent. Clear, specific copy gets approved fastest."
         actions={
-          <Button loading={saving} onClick={save}>
-            {editingId ? "Save and resubmit" : "Submit for review"}
-          </Button>
+          submitted ? (
+            <Button loading={saving === "submit"} disabled={!!saving} onClick={() => save(true)}>
+              Save and resubmit
+            </Button>
+          ) : (
+            <>
+              <Button variant="outline" loading={saving === "draft"} disabled={!!saving} onClick={() => save(false)}>
+                Save draft
+              </Button>
+              <Button
+                loading={saving === "submit"}
+                disabled={!!saving || connected !== true}
+                title={connected === false ? "Connect a WhatsApp number to submit templates" : undefined}
+                onClick={() => save(true)}
+              >
+                Submit for review
+              </Button>
+            </>
+          )
         }
       />
+      {connected === false && !submitted && <ConnectWhatsAppNotice className="mb-5" />}
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-5">
           <Card>
@@ -230,9 +278,11 @@ function Editor({ initial, editingId }: { initial: State; editingId: string | nu
             <CardHeader
               title="Body"
               action={
-                <Button variant="ghost" size="sm" className="text-accent" onClick={() => setAiOpen(true)}>
-                  <Sparkles /> Write with AI
-                </Button>
+                ai.configured ? (
+                  <Button variant="ghost" size="sm" className="text-accent" onClick={() => setAiOpen(true)}>
+                    <Sparkles /> Write with AI
+                  </Button>
+                ) : undefined
               }
             />
             <CardBody className="space-y-3">
@@ -348,7 +398,17 @@ function Editor({ initial, editingId }: { initial: State; editingId: string | nu
           </>
         }
       >
-        <Textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="20% off all sneakers this weekend for returning customers, friendly tone" />
+        <div className="space-y-3">
+          <Textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="20% off all sneakers this weekend for returning customers" />
+          <Field label="Tone">
+            <Select value={tone} onChange={(e) => setTone(e.target.value as AiTone)}>
+              <option value="friendly">Friendly</option>
+              <option value="professional">Professional</option>
+              <option value="urgent">Urgent</option>
+              <option value="playful">Playful</option>
+            </Select>
+          </Field>
+        </div>
       </Dialog>
     </>
   )
@@ -376,5 +436,5 @@ export function TemplateEditorView() {
     : catalog.data
       ? fromComponents(catalog.data.components, { name: catalog.data.name, category: (catalog.data.category as State["category"]) ?? "MARKETING", language: catalog.data.language })
       : fromComponents([], {})
-  return <Editor key={id ?? from ?? "new"} initial={initial} editingId={id} />
+  return <Editor key={id ?? from ?? "new"} initial={initial} editingId={id} submitted={!!existing.data?.meta_template_id} />
 }

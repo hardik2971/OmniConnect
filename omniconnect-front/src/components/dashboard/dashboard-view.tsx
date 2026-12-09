@@ -159,7 +159,7 @@ export function DashboardView() {
           <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
             <ChartCard
               title="Message volume"
-              description="Sent and received each day"
+              description={`Sent and received each day, last ${range === "7d" ? 7 : range === "30d" ? 30 : 90} days`}
               data={d?.messages_by_day}
               loading={loading}
               series={[
@@ -190,10 +190,12 @@ export function DashboardView() {
                             <Avatar name={m.contact_name} size={34} />
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm font-medium">{m.contact_name || m.contact_phone}</span>
-                              <span className="block truncate text-xs text-muted">{m.text || (m.direction === "in" ? "Sent you a message" : "You replied")}</span>
+                              <span className="block truncate text-xs text-muted">
+                                {m.text || (m.type && m.type !== "text" ? `${m.type[0].toUpperCase()}${m.type.slice(1)} message` : m.direction === "inbound" ? "Sent you a message" : "You replied")}
+                              </span>
                             </span>
                             <span className="flex flex-col items-end gap-1">
-                              {m.direction === "in" ? <ArrowDownLeft className="size-3.5 text-primary" /> : <ArrowUpRight className="size-3.5 text-accent" />}
+                              {m.direction === "inbound" ? <ArrowDownLeft className="size-3.5 text-primary" /> : <ArrowUpRight className="size-3.5 text-accent" />}
                               <span className="text-[11px] text-muted">{timeAgo(m.created_at)}</span>
                             </span>
                           </Link>

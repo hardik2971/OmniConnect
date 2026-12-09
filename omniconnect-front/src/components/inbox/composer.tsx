@@ -5,11 +5,13 @@ import { useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
 import { FileText, Paperclip, SendHorizonal, Smile, Sparkles, X, Zap } from "lucide-react"
 import { toast } from "sonner"
-import { cannedResponsesApi } from "@/api/inbox.api"
+import { cannedResponsesApi, conversationsApi } from "@/api/inbox.api"
 import { aiApi } from "@/api/automations.api"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/http"
 import { cn } from "@/lib/utils"
+import { AI_NOT_CONFIGURED, isAiUnavailable } from "@/hooks/use-ai-status"
+import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import type { Message } from "@/types/models"
 
 const EMOJI = "😀 😂 😊 😍 🙏 👍 👏 🙌 🎉 🔥 ❤️ 💚 ✅ ❌ ⭐ 📦 🚚 💳 📞 📍 ⏰ 🛒 🎁 😉 🤝 👋 😅 🤔 😢 😎".split(" ")
@@ -37,8 +39,20 @@ export function Composer({
   const [emoji, setEmoji] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
+  // Hidden when no AI provider is configured on the server (from /auth/me features).
+  const aiEnabled = useAiEnabled()
   const fileRef = useRef<HTMLInputElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
+  const lastTypingPing = useRef(0)
+
+  /** Tells teammates (and, when enabled in inbox settings, the customer) that this agent is typing. At most every 4s. */
+  const pingTyping = (value: string) => {
+    if (!value.trim() || value.startsWith("/") || windowClosed) return
+    const now = Date.now()
+    if (now - lastTypingPing.current < 4000) return
+    lastTypingPing.current = now
+    conversationsApi.typing(conversationId).catch(() => undefined)
+  }
 
   const slash = text.startsWith("/") ? text.slice(1).toLowerCase() : null
   const canned = useQuery({ queryKey: ["canned-responses", "all"], queryFn: () => cannedResponsesApi.list({ per_page: 100 }), enabled: slash !== null })
@@ -71,10 +85,19 @@ export function Composer({
     setSuggesting(true)
     try {
       const r = await aiApi.suggestReply({ conversation_id: conversationId })
-      setText(r.reply)
-      requestAnimationFrame(resize)
+      if (!r.available) {
+        toast.info(AI_NOT_CONFIGURED)
+      } else if (!r.hasKnowledge) {
+        toast.info("Add knowledge base entries or AI agent notes so the AI can draft replies.")
+      } else if (!r.suggestion.trim()) {
+        toast.info("The AI couldn't draft a reply for this conversation yet.")
+      } else {
+        setText(r.suggestion)
+        requestAnimationFrame(resize)
+      }
     } catch (e) {
-      toast.error(errorMessage(e))
+      if (isAiUnavailable(e)) toast.info(AI_NOT_CONFIGURED)
+      else toast.error(errorMessage(e))
     } finally {
       setSuggesting(false)
     }
@@ -195,6 +218,7 @@ export function Composer({
           onChange={(e) => {
             setText(e.target.value)
             resize()
+            pingTyping(e.target.value)
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !matches.length) {
@@ -206,9 +230,11 @@ export function Composer({
           aria-label="Message"
           className="scrollbar-thin max-h-[180px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:truncate placeholder:text-muted/70"
         />
-        <Button variant="ghost" size="icon-sm" aria-label="Suggest a reply with AI" loading={suggesting} onClick={suggest} className="text-accent">
-          {!suggesting && <Sparkles />}
-        </Button>
+        {aiEnabled && (
+          <Button variant="ghost" size="icon-sm" aria-label="Suggest a reply with AI" loading={suggesting} onClick={suggest} className="text-accent">
+            {!suggesting && <Sparkles />}
+          </Button>
+        )}
         <motion.div whileTap={{ scale: 0.9 }}>
           <Button size="icon-sm" aria-label="Send" disabled={!text.trim()} onClick={send} className={cn("rounded-xl", text.trim() && "shadow-lift")}>
             <SendHorizonal />

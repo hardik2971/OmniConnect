@@ -3,19 +3,20 @@
 import { useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
-import { CalendarClock, RotateCw, Send } from "lucide-react"
+import { CalendarClock, CalendarX, RotateCw, Send } from "lucide-react"
 import { campaignsApi } from "@/api/campaigns.api"
 import { Button } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
 import { Dialog } from "@/components/ui/dialog"
-import { Field, Input, Select } from "@/components/ui/input"
+import { Field, Input } from "@/components/ui/input"
 import { StatusBadge } from "@/components/ui/badge"
+import { Tabs } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
-import { CampaignFunnel } from "@/components/campaigns/campaign-stats"
+import { CampaignFunnel, CampaignStatusBadge, audienceLabel } from "@/components/campaigns/campaign-stats"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatDate, formatNumber, humanize } from "@/lib/utils"
@@ -23,21 +24,23 @@ import type { CampaignRecipient } from "@/types/models"
 
 export function CampaignDetailsView() {
   const id = useSearchParams().get("id") ?? ""
-  const [status, setStatus] = useState("")
+  const [group, setGroup] = useState<"sent" | "not_sent">("sent")
   const [scheduling, setScheduling] = useState(false)
   const [when, setWhen] = useState("")
   const q = useQuery({
     queryKey: ["campaigns", id],
     queryFn: () => campaignsApi.get(id),
     enabled: !!id,
-    refetchInterval: (query) => (["running", "processing"].includes(query.state.data?.status ?? "") ? 5000 : false),
+    refetchInterval: (query) => (query.state.data?.status === "sending" ? 5000 : false),
   })
   const recipients = useList<CampaignRecipient>(["campaigns", id, "recipients"], (p) => campaignsApi.recipients(id, p), {
-    filters: { status: status || undefined },
+    filters: { group },
     enabled: !!id,
   })
+  const counts = (recipients.data as { counts?: { sent: number; not_sent: number } } | undefined)?.counts
   const inv = [["campaigns"]]
   const sendNow = useMutate(() => campaignsApi.sendNow(id), { success: "Campaign is sending", invalidate: inv })
+  const unschedule = useMutate(() => campaignsApi.unschedule(id), { success: "Schedule cleared, campaign moved to drafts", invalidate: inv })
   const resendFailed = useMutate(() => campaignsApi.resendFailed(id), { success: "Retrying failed messages", invalidate: inv })
   const resendOne = useMutate((cid: string) => campaignsApi.resendRecipient(id, cid), { success: "Message re-sent", invalidate: inv })
   const schedule = useMutate(() => campaignsApi.schedule(id, { scheduled_at: new Date(when).toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }), {
@@ -55,11 +58,16 @@ export function CampaignDetailsView() {
       <PageHeader
         back="/campaigns"
         title={q.isLoading ? <Skeleton className="h-8 w-64" /> : c?.name || "Untitled campaign"}
-        description={c ? `Template ${c.message_template?.name ?? "—"}, audience ${c.segment?.name ?? humanize(c.audience_type ?? "")}` : undefined}
+        description={c ? `${c.drip ? `Drip ${c.drip.name}` : `Template ${c.message_template?.name ?? "—"}`}, audience: ${audienceLabel(c)}` : undefined}
         actions={
           c && (
             <>
-              <StatusBadge status={c.status} />
+              <CampaignStatusBadge status={c.status} />
+              {c.status === "scheduled" && (
+                <Button variant="ghost" loading={unschedule.isPending} onClick={() => unschedule.mutate(undefined)}>
+                  <CalendarX /> Unschedule
+                </Button>
+              )}
               {["draft", "scheduled"].includes(c.status) && (
                 <>
                   <Button variant="outline" onClick={() => setScheduling(true)}>
@@ -96,7 +104,9 @@ export function CampaignDetailsView() {
             {c ? (
               <dl className="grid grid-cols-2 gap-y-3 text-sm">
                 <dt className="text-muted">Type</dt>
-                <dd>{humanize(c.campaign_type ?? "one_time")}</dd>
+                <dd>{c.campaign_type === "drip" ? "Drip series" : "One-time broadcast"}</dd>
+                <dt className="text-muted">Audience</dt>
+                <dd>{audienceLabel(c)}</dd>
                 <dt className="text-muted">Language</dt>
                 <dd>{c.template_language ?? c.message_template?.language ?? "—"}</dd>
                 <dt className="text-muted">Scheduled for</dt>
@@ -107,6 +117,8 @@ export function CampaignDetailsView() {
                 <dd>{formatDate(c.completed_at, true)}</dd>
                 <dt className="text-muted">Skipped</dt>
                 <dd>{formatNumber(c.skipped_count)}</dd>
+                <dt className="text-muted">Link clicks</dt>
+                <dd>{formatNumber(c.website_clicks ?? 0)}</dd>
               </dl>
             ) : (
               <Skeleton className="h-40" />
@@ -118,7 +130,7 @@ export function CampaignDetailsView() {
       <h2 className="mb-3 text-lg font-semibold">Recipients</h2>
       <DataTable<CampaignRecipient>
         rows={recipients.items}
-        rowKey={(r) => r.id}
+        rowKey={(r) => r.contact_id}
         loading={recipients.isLoading}
         fetching={recipients.isFetching}
         error={recipients.error}
@@ -129,24 +141,31 @@ export function CampaignDetailsView() {
         onSearch={recipients.setSearch}
         searchPlaceholder="Search recipients"
         toolbar={
-          <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36" aria-label="Recipient status">
-            <option value="">All statuses</option>
-            {["queued", "sent", "delivered", "read", "replied", "failed", "skipped"].map((s) => (
-              <option key={s} value={s}>
-                {humanize(s)}
-              </option>
-            ))}
-          </Select>
+          <Tabs<"sent" | "not_sent">
+            size="sm"
+            value={group}
+            onChange={(g) => {
+              setGroup(g)
+              recipients.setPage(1)
+            }}
+            items={[
+              { value: "sent", label: `Sent${counts ? ` (${formatNumber(counts.sent)})` : ""}` },
+              { value: "not_sent", label: `Not sent${counts ? ` (${formatNumber(counts.not_sent)})` : ""}` },
+            ]}
+          />
         }
-        empty={{ title: "No recipients yet", description: "Recipients appear once the campaign starts sending." }}
+        empty={{
+          title: group === "sent" ? "Nothing sent yet" : "Nothing pending or failed",
+          description: group === "sent" ? "Recipients appear here as messages leave." : "Queued, skipped and failed recipients show up here.",
+        }}
         columns={[
           {
             key: "name",
             header: "Contact",
             cell: (r) => (
               <span>
-                <span className="block font-medium">{r.contact_name ?? "—"}</span>
-                <span className="text-xs text-muted tabular-nums">{r.phone}</span>
+                <span className="block font-medium">{r.name ?? "—"}</span>
+                <span className="text-xs text-muted tabular-nums">{r.wa_id ? `+${String(r.wa_id).replace(/^\+/, "")}` : (r.contact_no ?? "")}</span>
               </span>
             ),
           },
@@ -159,11 +178,15 @@ export function CampaignDetailsView() {
             cell: (r) =>
               r.status === "failed" ? (
                 <span className="flex items-center gap-2">
-                  <span className="max-w-[220px] truncate text-xs text-danger">{r.error ?? "Failed"}</span>
+                  <span className="max-w-[220px] truncate text-xs text-danger" title={r.error_message ?? undefined}>
+                    {r.error_message ?? "Failed"}
+                  </span>
                   <Button variant="ghost" size="sm" onClick={() => resendOne.mutate(r.contact_id)}>
                     Retry
                   </Button>
                 </span>
+              ) : r.status === "skipped" ? (
+                <span className="text-xs text-muted">{humanize(r.skip_reason ?? "skipped")}</span>
               ) : null,
           },
         ]}

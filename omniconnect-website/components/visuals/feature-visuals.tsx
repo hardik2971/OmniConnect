@@ -4,20 +4,16 @@ import {
   Clock,
   CreditCard,
   FileText,
-  Heart,
   Mic,
-  MousePointerClick,
   Phone,
   PhoneOff,
   Send,
   ShoppingBag,
   Tag,
-  Timer,
   UserCheck,
   Zap,
 } from "lucide-react";
 import type { FeatureVisual } from "@/content/features";
-import { InstagramIcon } from "@/components/ui/icons";
 import { FlowBuilder } from "./flow-builder";
 import { cn } from "@/lib/utils";
 
@@ -42,10 +38,10 @@ function Frame({ children, className, title }: { children: React.ReactNode; clas
 
 function InboxVisual() {
   const rows = [
-    { name: "Aditi R.", msg: "Can I change my delivery address?", owner: "Neha", sla: "1m left", tag: "Support", hot: true },
-    { name: "Karan M.", msg: "Send me the 3BHK floor plan", owner: "Rahul", sla: "4m left", tag: "Hot lead" },
-    { name: "Sana (Instagram)", msg: "Is the sale still on?", owner: "Bot", sla: "Answered", tag: "Instagram" },
-    { name: "Dev P.", msg: "Payment done, please confirm", owner: "Neha", sla: "Answered", tag: "Billing" },
+    { name: "Aditi R.", msg: "Can I change my delivery address?", owner: "Neha", status: "Open", tag: "Support", open: true },
+    { name: "Karan M.", msg: "Send me the 3BHK floor plan", owner: "Rahul", status: "Open", tag: "Hot lead", open: true },
+    { name: "Sana K.", msg: "Is the sale still on?", owner: "Bot", status: "Pending", tag: "Campaign" },
+    { name: "Dev P.", msg: "Payment done, please confirm", owner: "Neha", status: "Resolved", tag: "Billing" },
   ];
   return (
     <Frame title="Team inbox: Support + Sales">
@@ -65,8 +61,8 @@ function InboxVisual() {
                 {r.owner === "Bot" ? <Bot className="size-3 text-volt-500" aria-hidden /> : <UserCheck className="size-3 text-brand-500" aria-hidden />}
                 {r.owner}
               </p>
-              <p className={cn("mt-0.5 flex items-center justify-end gap-1 text-[11px]", r.hot ? "font-semibold text-[#d9480f]" : "text-muted")}>
-                <Timer className="size-3" aria-hidden /> {r.sla}
+              <p className={cn("mt-0.5 flex items-center justify-end gap-1 text-[11px]", r.open ? "font-semibold text-brand-600" : "text-muted")}>
+                <span className={cn("size-1.5 rounded-full", r.open ? "bg-brand-500" : "bg-line")} aria-hidden /> {r.status}
               </p>
             </div>
           </li>
@@ -213,79 +209,8 @@ function CallingVisual() {
         </div>
       </Frame>
       <div className="absolute -right-6 bottom-10 hidden items-center gap-2 rounded-2xl bg-white px-3 py-2 text-xs font-semibold text-ink shadow-xl sm:flex">
-        <Mic className="size-4 text-brand-500" aria-hidden /> Recording on
+        <Mic className="size-4 text-brand-500" aria-hidden /> Answered in the browser
       </div>
-    </div>
-  );
-}
-
-function CtwaVisual() {
-  return (
-    <div className="grid items-center gap-4 sm:grid-cols-[1fr_auto_1fr]">
-      <Frame>
-        <div className="p-3">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="size-7 rounded-full bg-gradient-to-br from-brand-400 to-volt-500" />
-            <span className="font-semibold">Northwind Realty</span>
-            <span className="text-muted">Sponsored</span>
-          </div>
-          <div className="mt-2 h-32 rounded-xl bg-gradient-to-br from-lagoon-700 via-brand-600 to-brand-400" />
-          <p className="mt-2 text-[13px] font-semibold">3BHK homes from ₹1.2 Cr, 10 min from the metro</p>
-          <span className="mt-2 flex items-center justify-center gap-1.5 rounded-lg bg-brand-500 py-2 text-xs font-semibold text-white">
-            <MousePointerClick className="size-3.5" aria-hidden /> Send WhatsApp message
-          </span>
-        </div>
-      </Frame>
-      <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-white/10 text-brand-300 sm:rotate-0" aria-hidden>
-        <Send className="size-4" />
-      </div>
-      <Frame>
-        <div className="space-y-2 bg-[#efeae2] p-3 text-[13px] leading-snug">
-          <div className="bubble max-w-[85%] bg-white px-3 py-2 shadow-sm">Hi, I&apos;m interested in the 3BHK.</div>
-          <div className="bubble-r ml-auto max-w-[90%] bg-volt-100 px-3 py-2">Great choice! What is your budget?</div>
-          <div className="grid grid-cols-2 gap-1 text-center text-[12px] font-semibold text-tick">
-            <span className="rounded-xl bg-white py-1.5">Under ₹1.5 Cr</span>
-            <span className="rounded-xl bg-white py-1.5">₹1.5 Cr+</span>
-          </div>
-          <div className="mx-auto w-fit rounded-full bg-brand-500 px-3 py-1 text-[11px] font-semibold text-white">Qualified and routed to Rahul</div>
-        </div>
-      </Frame>
-    </div>
-  );
-}
-
-function InstagramVisual() {
-  return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <Frame>
-        <div className="aspect-[4/3] bg-gradient-to-br from-[#feda75] via-[#d62976] to-[#4f5bd5]" />
-        <div className="space-y-2 p-3 text-[13px]">
-          <p className="flex items-center gap-1.5">
-            <Heart className="size-4 text-[#d62976]" aria-hidden /> <span className="font-semibold">2,184 likes</span>
-          </p>
-          <p>
-            <span className="font-semibold">riya.styles</span> LINK please!
-          </p>
-          <p className="rounded-xl bg-paper px-2.5 py-1.5 text-xs">
-            <span className="font-semibold">kesarandco</span> Sent it to your DMs, Riya!
-            <span className="ml-1 text-[10px] text-volt-600">auto-reply</span>
-          </p>
-        </div>
-      </Frame>
-      <Frame title="Instagram DM">
-        <div className="space-y-2 p-3 text-[13px] leading-snug">
-          <div className="bubble-r ml-auto max-w-[90%] bg-gradient-to-br from-volt-500 to-[#d62976] px-3 py-2 text-white">
-            Here&apos;s the link to the saffron gift box. Want 10% off? Share your WhatsApp number.
-          </div>
-          <div className="bubble max-w-[60%] bg-paper px-3 py-2">+91 98xxx xxx21</div>
-          <div className="bubble-r ml-auto max-w-[90%] bg-gradient-to-br from-volt-500 to-[#d62976] px-3 py-2 text-white">
-            Done! Your code is on WhatsApp now.
-          </div>
-          <p className="flex items-center justify-center gap-1.5 pt-1 text-[11px] font-semibold text-brand-600">
-            <InstagramIcon className="size-3.5" /> Lead saved and moved to WhatsApp
-          </p>
-        </div>
-      </Frame>
     </div>
   );
 }
@@ -318,7 +243,7 @@ function AutomationVisual() {
       </ol>
       <div className="flex items-center justify-between border-t border-line bg-brand-50 px-5 py-3 text-xs">
         <span className="font-semibold text-brand-600">1,204 runs this week</span>
-        <span className="text-muted">18.6% recovered</span>
+        <span className="text-muted">Active</span>
       </div>
     </Frame>
   );
@@ -379,8 +304,8 @@ function AnalyticsVisual() {
         <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
           {[
             ["2m 10s", "First response"],
-            ["68%", "Bot resolved"],
-            ["4.8", "CSAT"],
+            ["18m", "Resolution time"],
+            ["312", "Solved by bot"],
           ].map(([v, l]) => (
             <div key={l} className="rounded-xl bg-paper py-2">
               <p className="font-display text-base font-semibold">{v}</p>
@@ -407,10 +332,6 @@ export function FeatureVisualView({ visual }: { visual: FeatureVisual }) {
       return <ApiVisual />;
     case "calling":
       return <CallingVisual />;
-    case "ctwa":
-      return <CtwaVisual />;
-    case "instagram":
-      return <InstagramVisual />;
     case "automation":
       return <AutomationVisual />;
     case "commerce":

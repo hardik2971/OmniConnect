@@ -339,6 +339,25 @@ class CampaignService
     }
 
     /**
+     * Scheduled → draft: clears the send time and frees the monthly quota slot. The pending recipient rows stay:
+     * for a contact_list audience they are the audience, and every other audience is re-resolved on the next send.
+     */
+    public function unschedule(Campaign $c): Campaign
+    {
+        if ($c->status !== Campaign::STATUS_SCHEDULED) {
+            throw new CampaignException('Only scheduled campaigns can be unscheduled.');
+        }
+        // Conditional, so a campaign the scheduler has just claimed for sending is never pulled back.
+        $moved = Campaign::query()->whereKey($c->id)->where('status', Campaign::STATUS_SCHEDULED)
+            ->update(['status' => Campaign::STATUS_DRAFT, 'schedule_type' => null, 'scheduled_at' => null, 'published_at' => null]);
+        if (! $moved) {
+            throw new CampaignException('This campaign has already started sending.');
+        }
+
+        return $this->findOrFail($c->id);
+    }
+
+    /**
      * Start every scheduled campaign whose time has come (all tenants). Called each minute by the
      * scheduler; claiming scheduled → sending first means a tick can never dispatch one twice.
      */

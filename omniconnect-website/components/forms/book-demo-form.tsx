@@ -9,7 +9,7 @@ import { FormSuccess } from "./form-success";
 import { useLeadGuard } from "./lead-guard";
 import { track } from "@/lib/analytics";
 
-const goals = ["Shared inbox", "Broadcasts", "Chatbots and AI", "Calling", "Ads", "Instagram", "Payments", "Integrations"];
+const goals = ["Shared inbox", "Broadcasts", "Chatbots and AI", "Calling", "Automation", "Payments", "Integrations"];
 
 function todayISO() {
   const d = new Date();

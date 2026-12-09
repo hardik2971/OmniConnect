@@ -13,11 +13,15 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 /** /backups — encrypted conversation backup export/import and WhatsApp chat (.txt) import. Administrators only. */
 class BackupController extends Controller
 {
-    /** POST /backups/export {email?} → the encrypted ZIP as a download (X-Filename header); also e-mailed when email is given. */
+    /** POST /backups/export {email?, modules?: conversations|contacts|tags|canned_responses|text_materials[]} → the encrypted ZIP as a download (X-Filename header); also e-mailed when email is given. */
     public function export(Request $request, BackupService $backups): BinaryFileResponse
     {
-        $data = $request->validate(['email' => ['sometimes', 'nullable', 'email', 'max:255']]);
-        $export = $backups->export($data['email'] ?? null);
+        $data = $request->validate([
+            'email' => ['sometimes', 'nullable', 'email', 'max:255'],
+            'modules' => ['sometimes', 'nullable', 'array', 'min:1'],
+            'modules.*' => ['string', 'in:'.implode(',', BackupService::MODULES)],
+        ]);
+        $export = $backups->export($data['email'] ?? null, $data['modules'] ?? null);
 
         $response = response()->download($export['path'], $export['filename'], [
             'Content-Type' => 'application/zip',

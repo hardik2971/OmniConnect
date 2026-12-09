@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 // Commerce → Orders (catalog orders received over WhatsApp).
 Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('orders')->group(function () {
     Route::get('/', [OrderController::class, 'index']);
+    Route::post('/', [OrderController::class, 'store']);
     Route::post('export', [OrderController::class, 'export']);
     Route::get('{id}', [OrderController::class, 'show'])->whereUuid('id');
     Route::patch('{id}/status', [OrderController::class, 'updateStatus'])->whereUuid('id');

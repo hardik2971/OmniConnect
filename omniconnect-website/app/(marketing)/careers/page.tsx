@@ -10,7 +10,7 @@ import { JsonLd } from "@/components/ui/json-ld";
 
 export const metadata: Metadata = buildMetadata({
   title: "Careers",
-  description: "Join OmniConnect and help millions of businesses talk to their customers better. Open roles in engineering, design, sales, customer success and marketing.",
+  description: "Join OmniConnect and help businesses talk to their customers better. Open roles in engineering, design, sales, customer success and marketing.",
   path: "/careers",
 });
 
@@ -32,7 +32,7 @@ export default function CareersPage() {
       <PageHero
         crumbs={[{ name: "Careers", path: "/careers" }]}
         title="Help businesses everywhere have better conversations"
-        subtitle="We're a small, senior team in Bengaluru building software that thousands of businesses use every day. If you like ownership and short feedback loops, you'll like it here."
+        subtitle="We're a small, senior team in Bengaluru building software that businesses use every day. If you like ownership and short feedback loops, you'll like it here."
         actions={
           <ButtonLink href="#roles" size="lg">
             See open roles

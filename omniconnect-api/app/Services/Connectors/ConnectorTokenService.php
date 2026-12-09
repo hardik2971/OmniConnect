@@ -5,6 +5,8 @@ namespace App\Services\Connectors;
 use App\Models\Business;
 use App\Models\ConnectorApiLog;
 use App\Models\ConnectorApiToken;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -49,19 +51,48 @@ class ConnectorTokenService
         ];
     }
 
-    /** Tokens of the current tenant, newest first, each with usage_count (its audit-log rows). */
-    public function list(): array
+    public const STATUSES = ['active', 'expired', 'revoked', 'all'];
+
+    /**
+     * One page of the current tenant's tokens, newest first, each with usage_count (its audit-log rows).
+     * Filters: status = active (default: not revoked, not expired) | expired | revoked | all; search on name/prefix.
+     */
+    public function paginate(array $query): LengthAwarePaginator
     {
-        $tokens = ConnectorApiToken::query()->orderByDesc('created_at')->get();
+        $status = in_array($query['status'] ?? null, self::STATUSES, true) ? $query['status'] : 'active';
+        $perPage = max(1, min(100, (int) ($query['per_page'] ?? 20)));
+        $q = $this->scoped(ConnectorApiToken::query(), $status)->orderByDesc('created_at')->orderByDesc('id');
+        if (($search = trim((string) ($query['search'] ?? ''))) !== '') {
+            $like = '%'.Str::lower($search).'%';
+            $q->where(fn ($w) => $w->whereRaw('LOWER(name) LIKE ?', [$like])->orWhereRaw('LOWER(token_prefix) LIKE ?', [$like]));
+        }
+        $page = $q->paginate($perPage, ['*'], 'page', max(1, (int) ($query['page'] ?? 1)));
         $counts = ConnectorApiLog::query()
-            ->whereNotNull('connector_api_token_id')
+            ->whereIn('connector_api_token_id', collect($page->items())->pluck('id')->all())
             ->select('connector_api_token_id', DB::raw('COUNT(*) as aggregate'))
             ->groupBy('connector_api_token_id')
             ->pluck('aggregate', 'connector_api_token_id');
-
-        return $tokens->map(fn (ConnectorApiToken $t) => $this->format($t) + [
+        $page->setCollection($page->getCollection()->map(fn (ConnectorApiToken $t) => $this->format($t) + [
             'usage_count' => (int) ($counts[$t->id] ?? 0),
-        ])->all();
+        ]));
+
+        return $page;
+    }
+
+    /** Token totals per status for the filter tabs and the "Active tokens" card. */
+    public function statusCounts(): array
+    {
+        return collect(self::STATUSES)->mapWithKeys(fn ($s) => [$s => $this->scoped(ConnectorApiToken::query(), $s)->count()])->all();
+    }
+
+    private function scoped(Builder $q, string $status): Builder
+    {
+        return match ($status) {
+            'revoked' => $q->whereNotNull('revoked_at'),
+            'expired' => $q->whereNull('revoked_at')->whereNotNull('expires_at')->where('expires_at', '<=', now()),
+            'active' => $q->whereNull('revoked_at')->where(fn ($w) => $w->whereNull('expires_at')->orWhere('expires_at', '>', now())),
+            default => $q,
+        };
     }
 
     /** Creates a token in the current tenant. Returns the metadata PLUS the raw token (only time it is visible). */

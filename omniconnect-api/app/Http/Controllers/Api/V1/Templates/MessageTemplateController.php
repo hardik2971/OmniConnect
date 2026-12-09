@@ -84,10 +84,13 @@ class MessageTemplateController extends Controller
             'components' => 'sometimes|array|min:1|max:10',
             'click_tracking_enabled' => 'sometimes|boolean',
             'submit' => 'sometimes|boolean',
+            'allow_category_change' => 'sometimes|boolean',
         ]);
+        $wasSubmitted = (bool) $t->meta_template_id;
         $t = $this->templates->update($this->business(), $t, $data);
+        $message = ! $wasSubmitted && $t->meta_template_id ? 'Template submitted to WhatsApp for review' : 'Updated';
 
-        return ApiResponse::success($this->templates->format($t->fresh()), 'Updated');
+        return ApiResponse::success($this->templates->format($t->fresh()), $message);
     }
 
     public function destroy(string $id): JsonResponse

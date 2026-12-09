@@ -59,6 +59,23 @@ class SequenceController extends Controller
         ));
     }
 
+    /** POST /sequences/{id}/enroll { contact_ids: uuid[] } — start the sequence for these contacts now. */
+    public function enroll(Request $request, string $id): JsonResponse
+    {
+        $sequence = $this->sequences->find($id);
+        $data = $request->validate([
+            'contact_ids' => ['required', 'array', 'min:1', 'max:500'],
+            'contact_ids.*' => ['required', 'uuid'],
+        ]);
+
+        return $this->attempt(function () use ($sequence, $data) {
+            $result = $this->sequences->enroll($sequence, $data['contact_ids']);
+            $n = $result['enrolled'];
+
+            return ApiResponse::success($result, $n === 1 ? '1 contact enrolled.' : "{$n} contacts enrolled.");
+        });
+    }
+
     public function destroy(string $id): JsonResponse
     {
         $this->sequences->delete($this->sequences->find($id));

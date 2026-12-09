@@ -17,9 +17,13 @@ export function ConnectorsNav() {
   )
 }
 
-/** Endpoints return either plain keys or `{ key, label }` objects; normalise to options. */
-export function toOptions(raw?: ({ key: string; label?: string; description?: string } | string)[]) {
-  return (raw ?? []).map((r) => (typeof r === "string" ? { value: r, label: r } : { value: r.key, label: r.label ?? r.key }))
+/** Normalises option lists (`{ value, label }`, `{ key, label }` or plain strings) into select options. */
+export function toOptions(raw?: ({ value?: string; key?: string; label?: string } | string)[]) {
+  return (raw ?? []).flatMap((r) => {
+    if (typeof r === "string") return [{ value: r, label: r }]
+    const value = r.value ?? r.key
+    return value ? [{ value, label: r.label ?? value }] : []
+  })
 }
 
 export function StatusCode({ code }: { code?: number | null }) {

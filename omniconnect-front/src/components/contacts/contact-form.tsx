@@ -1,5 +1,6 @@
 "use client"
 
+import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { tagsApi, contactSourcesApi } from "@/api/contacts.api"
 import { ResourceFormDialog, type FieldDef } from "@/components/shared/resource-form"
@@ -19,39 +20,68 @@ export function ContactFormDialog({
 }) {
   const tags = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names, enabled: open })
   const sources = useQuery({ queryKey: ["contact-sources", "all"], queryFn: () => contactSourcesApi.list({ per_page: 100 }), enabled: open })
-  const fields: FieldDef[] = [
-    { name: "name", label: "Name", required: true, full: true },
-    { name: "country_code", label: "Country code", required: true, placeholder: "91", hint: "Digits only, no +" },
-    { name: "contact_no", label: "WhatsApp number", type: "tel", required: true, placeholder: "9876543210" },
-    { name: "email", label: "Email", type: "email" },
-    {
-      name: "source",
-      label: "Source",
-      type: "select",
-      options: (sources.data?.items ?? []).map((s) => ({ value: s.name, label: s.name })),
-    },
-    { name: "tags", label: "Tags", type: "chips", suggestions: Array.isArray(tags.data) ? tags.data : [] },
-    { name: "allow_campaign", label: "Can receive campaigns", type: "switch", defaultValue: true, hint: "Turn off if this person opted out of marketing." },
-  ]
+  const tagNames = tags.data
+  const sourceRows = sources.data?.items
+  const currentSource = contact?.source
+  // Stable references: the dialog resets its form whenever `fields` or `initial` change identity.
+  const fields = useMemo<FieldDef[]>(() => {
+    const sourceOptions = (sourceRows ?? [])
+      .map((s) => (typeof s === "string" ? s : s?.name))
+      .filter((n): n is string => typeof n === "string" && n !== "")
+    if (currentSource && !sourceOptions.includes(currentSource)) sourceOptions.push(currentSource)
+    return [
+      { name: "name", label: "Name", required: true, full: true },
+      { name: "country_code", label: "Country code", required: true, placeholder: "91", hint: "Digits only, no +" },
+      { name: "contact_no", label: "WhatsApp number", type: "tel", required: true, placeholder: "9876543210" },
+      { name: "email", label: "Email", type: "email" },
+      { name: "source", label: "Source", type: "select", options: sourceOptions.map((n) => ({ value: n, label: n })) },
+      { name: "tags", label: "Tags", type: "chips", suggestions: Array.isArray(tagNames) ? tagNames : [] },
+      { name: "allow_campaign", label: "Can receive campaigns", type: "switch", defaultValue: true, hint: "Turn off if this person opted out of marketing." },
+    ]
+  }, [sourceRows, tagNames, currentSource])
+  const initial = useMemo(
+    () =>
+      contact
+        ? {
+            name: contact.name,
+            country_code: contact.country_code ?? "",
+            contact_no: contact.contact_no ?? "",
+            email: contact.email ?? "",
+            source: contact.source ?? "",
+            tags: Array.isArray(contact.tags) ? contact.tags : [],
+            allow_campaign: contact.allow_campaign !== false,
+          }
+        : null,
+    [contact],
+  )
+
   return (
     <ResourceFormDialog
       open={open}
       onClose={onClose}
       title={contact ? "Edit contact" : "Add a contact"}
       fields={fields}
-      initial={contact ? { ...contact, tags: contact.tags ?? [] } : null}
+      initial={initial}
       submitLabel={contact ? "Save" : "Add contact"}
-      onSubmit={(v) =>
-        onSubmit({
+      onSubmit={(v) => {
+        const body: ContactBody = {
           name: String(v.name),
           country_code: String(v.country_code ?? "").replace(/\D/g, ""),
           contact_no: String(v.contact_no ?? "").replace(/\D/g, ""),
-          email: (v.email as string) || undefined,
-          source: (v.source as string) || undefined,
+          email: (v.email as string) || null,
+          source: (v.source as string) || null,
           tags: (v.tags as string[]) ?? [],
           allow_campaign: Boolean(v.allow_campaign),
-        })
-      }
+        }
+        // Editing: only send the number when it changed (a masked number can't be saved back).
+        if (initial && String(v.contact_no ?? "") === initial.contact_no && String(v.country_code ?? "") === initial.country_code) {
+          const { country_code: _cc, contact_no: _no, ...rest } = body
+          void _cc
+          void _no
+          return onSubmit(rest as ContactBody)
+        }
+        return onSubmit(body)
+      }}
     />
   )
 }

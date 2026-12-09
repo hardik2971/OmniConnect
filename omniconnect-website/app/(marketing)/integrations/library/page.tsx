@@ -7,7 +7,7 @@ import { Section } from "@/components/ui/section";
 
 export const metadata: Metadata = buildMetadata({
   title: "Integration library",
-  description: "Search every OmniConnect integration by name or category: e-commerce, CRM, payments, productivity, automation, marketing, support and developer tools.",
+  description: "Search every OmniConnect integration by name or category: messaging, e-commerce, CRM, payments, productivity, AI and developer tools.",
   path: "/integrations/library",
 });
 

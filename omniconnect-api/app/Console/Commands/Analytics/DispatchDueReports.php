@@ -16,8 +16,8 @@ use Illuminate\Support\Str;
 /**
  * Finds due scheduled reports and queues their send jobs (replaces the reference RabbitMQ
  * delayed-message arming + report consumer and the 60s account-report setInterval).
- *  - inbox / calls weekly reports: report_day @ 09:00 in the schedule timezone, once per ISO week.
- *  - account reports: day / week / month @ 09:00 in the business timezone.
+ *  - inbox / calls weekly reports: report_day @ send_time (default 09:00) in the schedule timezone, once per ISO week.
+ *  - account reports: day / week / month @ send_time in the schedule timezone (else the business timezone).
  * Run every minute from the scheduler.
  */
 class DispatchDueReports extends Command
@@ -80,7 +80,7 @@ class DispatchDueReports extends Command
         }
 
         $weekKey = ReportScheduleMath::weekKey($dueAt->setTimezone($zone));
-        $next = ReportScheduleMath::nextWeeklyDue($schedule->report_day, $zone, $now);
+        $next = ReportScheduleMath::nextWeeklyDue($schedule->report_day, $zone, $now, $schedule->send_time);
         if (! ReportScheduleMath::unsentForWeek($schedule->last_sent_at, $zone, $weekKey)) {
             $schedule->forceFill(['next_run_at' => $next?->utc()])->save();
 
@@ -109,9 +109,9 @@ class DispatchDueReports extends Command
 
     private function processAccount(AccountReportSchedule $schedule, CarbonImmutable $now): bool
     {
-        $zone = AnalyticsSupport::businessZone($schedule->business_id);
+        $zone = ReportScheduleService::accountZone($schedule);
         [$from, $to] = ReportScheduleMath::accountPeriod($schedule->repeat_every, $zone, $now);
-        $next = ReportScheduleMath::accountNextDue($schedule->repeat_every, $schedule->report_day, $zone, $now);
+        $next = ReportScheduleMath::accountNextDue($schedule->repeat_every, $schedule->report_day, $zone, $now, $schedule->send_time);
 
         // Advance first (regardless of send outcome) so a bad row never tight-loops.
         $claimed = AccountReportSchedule::withoutGlobalScope('business')

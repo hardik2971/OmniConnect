@@ -57,4 +57,29 @@ class DashboardTest extends GrowthTestCase
             $this->assertSame(50, $data['campaigns'][0]['open_rate']);
         }
     }
+
+    /** The dashboard page: GET /dashboard/overview?range=7d|30d|90d (exact query the front sends). */
+    public function test_dashboard_overview_counts_open_chats_and_messages_by_day_for_the_range(): void
+    {
+        $this->seedInbox(); // c2 pending (op1), c3 open (op2), c1/c4 resolved
+        $this->makeConversation('919800000055', ['status' => 'open']); // open and unassigned
+
+        $week = $this->getJson('/api/v1/dashboard/overview?range=7d', $this->authHeaders())->assertOk()->json('data');
+        $this->assertSame('7d', $week['range']);
+        $this->assertSame(3, $week['open_conversations']);
+        $this->assertSame(1, $week['unassigned_conversations']);
+        $this->assertCount(7, $week['messages_by_day']);
+        $this->assertSame('2026-06-10', end($week['messages_by_day'])['date']);
+        $byDate = collect($week['messages_by_day'])->keyBy('date');
+        $this->assertSame(['date' => '2026-06-09', 'sent' => 1, 'received' => 2], $byDate['2026-06-09']);
+        $this->assertSame(['date' => '2026-06-08', 'sent' => 1, 'received' => 1], $byDate['2026-06-08']);
+        $this->assertSame('inbound', $week['recent_messages'][0]['direction']);
+        $this->assertArrayHasKey('text', $week['recent_messages'][0]);
+
+        $month = $this->getJson('/api/v1/dashboard/overview?range=30d', $this->authHeaders())->assertOk()->json('data');
+        $this->assertCount(30, $month['messages_by_day']);
+        $this->assertSame('30d', $month['range']);
+        $this->assertCount(90, $this->getJson('/api/v1/dashboard/overview?range=90d', $this->authHeaders())->json('data.messages_by_day'));
+        $this->getJson('/api/v1/dashboard/overview?range=1y', $this->authHeaders())->assertStatus(422);
+    }
 }

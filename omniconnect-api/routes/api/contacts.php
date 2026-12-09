@@ -46,6 +46,9 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(func
 
     Route::prefix('blocked-contacts')->group(function () {
         Route::get('/', [BlockedContactController::class, 'index']);
+        Route::post('/', [BlockedContactController::class, 'store'])->middleware('role:operator,contact_manager');
+        Route::delete('{id}', [BlockedContactController::class, 'destroyById'])->whereUuid('id')
+            ->middleware('role:operator,contact_manager');
         Route::delete('{waId}', [BlockedContactController::class, 'destroy'])->where('waId', '\+?[0-9]{6,20}')
             ->middleware('role:operator,contact_manager');
     });

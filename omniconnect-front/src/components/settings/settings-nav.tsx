@@ -33,7 +33,7 @@ export function SettingsNav() {
             href={s.href}
             className={cn(
               "shrink-0 rounded-full border px-3 py-1.5 text-[13px]",
-              pathname.startsWith(s.href) ? "border-primary bg-primary-soft text-primary-strong" : "border-border text-muted",
+              pathname === s.href || pathname.startsWith(s.href + "/") ?"border-primary bg-primary-soft text-primary-strong" : "border-border text-muted",
             )}
           >
             {s.label}
