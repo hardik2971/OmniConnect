@@ -118,10 +118,10 @@ export const companyValues = [
   { title: "Small team, high trust", body: "We write things down, decide quickly and give each other the context to act alone." },
 ];
 
-/** Company history: a true sequence, so it is numbered by year. */
-export const milestones = [
-  { year: "2023", text: "Started as a shared inbox for three D2C brands in Bengaluru." },
-  { year: "2024", text: "Became a Meta Business Partner and launched the no-code flow builder." },
-  { year: "2025", text: "Added the AI agent, WhatsApp Flows and Razorpay payments." },
-  { year: "2026", text: "Launched WhatsApp Business Calling." },
+/** What the platform is built around, in the order a customer conversation uses it. */
+export const productPillars = [
+  { label: "Inbox", text: "One shared WhatsApp inbox and calling for the whole team, with assignment, notes and the 24-hour window handled for you." },
+  { label: "Engage", text: "Approved templates, broadcast campaigns, drips and sequences sent to the segments you choose." },
+  { label: "Automate", text: "A no-code chatbot builder, automation rules, WhatsApp Flows and an AI agent that answers from your own knowledge base." },
+  { label: "Sell", text: "Catalog, orders, checkout and payment links with Razorpay or Creem, plus Shopify and HubSpot connectors." },
 ];

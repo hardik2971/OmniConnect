@@ -22,9 +22,7 @@ export function Footer() {
               The WhatsApp Business platform for teams who sell, support and grow in conversation.
             </p>
             <p className="mt-6 text-sm text-white/60">
-              Official Meta Business Partner
-              <br />
-              Data hosted in India
+              Built on the official WhatsApp Cloud API
             </p>
             <ul className="mt-6 flex gap-2">
               {socials.map(({ label, href, Icon }) => (

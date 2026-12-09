@@ -41,10 +41,10 @@ export const solutions: Solution[] = [
     blurb: "Capture leads in chat, nurture them automatically and re-engage past buyers.",
     metaTitle: "WhatsApp marketing platform for growth teams",
     metaDescription:
-      "Run WhatsApp broadcast campaigns, chatbots and automated nurture journeys. OmniConnect helps marketing teams turn conversations into measurable revenue.",
+      "Run WhatsApp broadcast campaigns, chatbots and automated nurture journeys. OmniConnect helps marketing teams turn conversations into measurable results.",
     title: "Marketing that starts conversations instead of chasing clicks.",
     subtitle:
-      "Move your best campaigns to the channel customers check fifty times a day. Capture leads in chat, nurture them automatically and measure revenue per message.",
+      "Move your best campaigns to the channel customers check fifty times a day. Capture leads in chat, nurture them automatically and see what every campaign delivered, read and clicked.",
     pains: [
       "Email open rates keep sliding and promotions land in a tab nobody opens.",
       "Website visitors bounce off forms before they ever talk to you.",
@@ -62,8 +62,8 @@ export const solutions: Solution[] = [
       { value: "Journeys", label: "that follow up on their own" },
     ],
     faqs: [
-      { q: "Can I import my existing contact list?", a: "Yes, as long as contacts have opted in to WhatsApp messages. Upload a CSV and record the opt-in source for each list." },
-      { q: "How do I measure campaign revenue?", a: "Connect your store or pass order events via API. OmniConnect attributes orders to the campaign and template that drove them." },
+      { q: "Can I import my existing contact list?", a: "Yes, as long as contacts have opted in to WhatsApp messages. Upload a CSV or Excel file and record the opt-in source for each list." },
+      { q: "How do I measure a campaign?", a: "Every campaign report shows sent, delivered, read, failed and link clicks, with a per-recipient list. Replies land in the team inbox." },
     ],
   },
   {

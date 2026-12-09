@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { buildMetadata } from "@/lib/seo";
-import { companyValues, milestones } from "@/content/resources";
+import { companyValues, productPillars } from "@/content/resources";
 import { homeStats } from "@/content/home";
 import { PageHero } from "@/components/marketing/page-hero";
 import { CtaBand } from "@/components/marketing/cta-band";
@@ -10,7 +10,7 @@ import { Reveal } from "@/components/ui/reveal";
 
 export const metadata: Metadata = buildMetadata({
   title: "About us",
-  description: "OmniConnect builds the WhatsApp Business platform for teams who sell and support in conversation. Meet the company, our values and our story.",
+  description: "OmniConnect is the WhatsApp Business platform for teams who sell and support in conversation. Learn what we believe and what the platform is built around.",
   path: "/about",
 });
 
@@ -20,7 +20,7 @@ export default function AboutPage() {
       <PageHero
         crumbs={[{ name: "About", path: "/about" }]}
         title="We think the best customer experience is a good conversation"
-        subtitle="OmniConnect started in 2023 when three Bengaluru D2C brands asked for one thing: a way for their whole team to answer WhatsApp without passing a phone around. We've been building on that idea ever since."
+        subtitle="OmniConnect is built around one idea: your whole team should be able to answer, sell and support on WhatsApp from one place, without passing a phone around."
         actions={
           <>
             <ButtonLink href="/careers" size="lg">
@@ -54,12 +54,12 @@ export default function AboutPage() {
         </div>
       </Section>
       <Section tone="white">
-        <SectionHeader title="Our story so far" />
+        <SectionHeader title="What OmniConnect is built around" />
         <ol className="relative mt-12 space-y-10 border-l border-line pl-8 sm:pl-12">
-          {milestones.map((m, i) => (
-            <Reveal as="li" key={m.year} delay={i * 0.08} className="relative">
+          {productPillars.map((m, i) => (
+            <Reveal as="li" key={m.label} delay={i * 0.08} className="relative">
               <span className="absolute top-1.5 -left-[2.4rem] size-3.5 rounded-full bg-brand-500 ring-4 ring-white sm:-left-[3.4rem]" aria-hidden />
-              <p className="font-display text-3xl font-semibold text-brand-600">{m.year}</p>
+              <p className="font-display text-3xl font-semibold text-brand-600">{m.label}</p>
               <p className="mt-1 max-w-2xl text-lg">{m.text}</p>
             </Reveal>
           ))}

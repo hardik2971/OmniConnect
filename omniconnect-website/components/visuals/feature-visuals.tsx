@@ -81,7 +81,6 @@ function CampaignVisual() {
     { label: "Delivered", value: 98 },
     { label: "Read", value: 94 },
     { label: "Clicked", value: 38 },
-    { label: "Ordered", value: 12 },
   ];
   return (
     <div className="grid gap-4 sm:grid-cols-[1fr_1.1fr]">
@@ -117,9 +116,10 @@ function CampaignVisual() {
             </div>
           ))}
           <div className="mt-4 rounded-2xl bg-brand-50 p-3">
-            <p className="text-xs text-muted">Attributed revenue</p>
-            <p className="font-display text-2xl font-semibold">₹4,82,300</p>
+            <p className="text-xs text-muted">Recipients</p>
+            <p className="font-display text-2xl font-semibold">4,820</p>
           </div>
+          <p className="text-center text-[10px] text-muted">Sample data</p>
         </div>
       </Frame>
     </div>
@@ -286,11 +286,11 @@ function AnalyticsVisual() {
   const data = [42, 55, 48, 66, 72, 61, 84, 78, 92, 88, 96, 104];
   const max = Math.max(...data);
   return (
-    <Frame title="Revenue from WhatsApp, last 12 weeks">
+    <Frame title="Conversations, last 12 weeks">
       <div className="p-5">
         <div className="flex items-baseline justify-between">
-          <p className="font-display text-3xl font-semibold">₹18.4L</p>
-          <p className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-600">+38% vs last quarter</p>
+          <p className="font-display text-3xl font-semibold">3,184</p>
+          <p className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-600">Sample data</p>
         </div>
         <div className="mt-5 flex h-40 items-end gap-1.5">
           {data.map((v, i) => (
@@ -305,7 +305,7 @@ function AnalyticsVisual() {
           {[
             ["2m 10s", "First response"],
             ["18m", "Resolution time"],
-            ["312", "Solved by bot"],
+            ["37", "Open chats"],
           ].map(([v, l]) => (
             <div key={l} className="rounded-xl bg-paper py-2">
               <p className="font-display text-base font-semibold">{v}</p>

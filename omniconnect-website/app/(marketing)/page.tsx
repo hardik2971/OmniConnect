@@ -70,7 +70,7 @@ export default function HomePage() {
               </ButtonLink>
             </div>
             <ul className="animate-page-in mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/65 [animation-delay:320ms]">
-              {["14-day free trial", "No card required", "Official Meta Business Partner"].map((t) => (
+              {["14-day free trial", "No card required", "Official WhatsApp Cloud API"].map((t) => (
                 <li key={t} className="flex items-center gap-2">
                   <DoubleTick className="h-2.5 w-4 text-brand-300" /> {t}
                 </li>
