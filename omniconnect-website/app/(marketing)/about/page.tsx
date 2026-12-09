@@ -23,8 +23,8 @@ export default function AboutPage() {
         subtitle="OmniConnect is built around one idea: your whole team should be able to answer, sell and support on WhatsApp from one place, without passing a phone around."
         actions={
           <>
-            <ButtonLink href="/careers" size="lg">
-              See open roles
+            <ButtonLink href="/book-a-demo" size="lg">
+              Book a demo
             </ButtonLink>
             <ButtonLink href="/contact-sales" variant="outline-light" size="lg">
               Get in touch

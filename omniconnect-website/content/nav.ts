@@ -123,6 +123,5 @@ export const navItems: NavItem[] = [
 
 export const companyLinks: NavLink[] = [
   { label: "About", href: "/about" },
-  { label: "Careers", href: "/careers" },
   { label: "Contact sales", href: "/contact-sales" },
 ];

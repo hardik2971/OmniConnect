@@ -32,7 +32,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     entry("/book-a-demo", 0.8),
     entry("/contact-sales", 0.7),
     entry("/about", 0.5),
-    entry("/careers", 0.5),
     ...featureSlugs.map((s) => entry(`/features/${s}`, 0.7)),
     ...solutionSlugs.map((s) => entry(`/solutions/${s}`, 0.7)),
     ...integrationSlugs.map((s) => entry(`/integrations/${s}`, 0.6)),

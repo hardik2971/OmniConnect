@@ -22,6 +22,7 @@ const nextConfig: NextConfig = {
       { source: "/terms", destination: "/legal/terms", permanent: true },
       { source: "/privacy", destination: "/legal/privacy", permanent: true },
       { source: "/contact", destination: "/contact-sales", permanent: true },
+      { source: "/careers", destination: "/about", permanent: true },
       // Retired feature pages (capabilities the platform does not offer)
       { source: "/features/instagram-automation", destination: "/features", permanent: true },
       { source: "/features/click-to-whatsapp-ads", destination: "/features", permanent: true },

@@ -92,24 +92,6 @@ export const ebooks: Ebook[] = [
   { title: "Support Teams on WhatsApp", description: "Response-time targets, staffing models and AI deflection for growing support teams.", pages: 31, topic: "Support", color: "#2fc596" },
 ];
 
-/* ---------- Careers ---------- */
-
-export const openRoles = [
-  { title: "Senior Frontend Engineer", team: "Engineering", location: "Bengaluru or remote (India)", type: "Full-time" },
-  { title: "Backend Engineer, Messaging", team: "Engineering", location: "Bengaluru", type: "Full-time" },
-  { title: "Product Designer", team: "Design", location: "Bengaluru or remote (India)", type: "Full-time" },
-  { title: "Account Executive, Mid-market", team: "Sales", location: "Mumbai", type: "Full-time" },
-  { title: "Customer Success Manager", team: "Customer Success", location: "Bengaluru", type: "Full-time" },
-  { title: "Content Marketer", team: "Marketing", location: "Remote (India)", type: "Full-time" },
-];
-
-export const careerPerks = [
-  { title: "Health cover for your family", body: "Medical insurance for you, your partner, children and parents." },
-  { title: "Flexible hours", body: "Core hours from 11am to 4pm. The rest is up to you." },
-  { title: "Learning budget", body: "₹50,000 a year for courses, books and conferences." },
-  { title: "Ownership", body: "Meaningful ESOPs for every full-time team member." },
-];
-
 /* ---------- About ---------- */
 
 export const companyValues = [
