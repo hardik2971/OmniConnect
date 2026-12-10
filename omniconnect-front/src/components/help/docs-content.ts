@@ -196,7 +196,7 @@ export const DOCS: DocArticle[] = [
     sections: [
       {
         heading: "API tokens",
-        body: ["Create a token with only the scopes you need. It's shown once, so store it in a secrets manager.", "Send it as a Bearer token to the public API."] },
+        body: ["Create a token with only the scopes you need. It's shown once, so store it in a secrets manager.", "Send it as a Bearer token to the public API.", "To limit where a token works, add the IP addresses or CIDR ranges of your servers. Requests from any other address are refused."] },
       { heading: "Webhooks", body: ["Add an HTTPS endpoint and choose the events to receive. Each delivery is signed so you can verify it came from OmniConnect."] },
     ],
   },

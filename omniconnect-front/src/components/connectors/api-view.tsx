@@ -2,11 +2,11 @@
 
 import { useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { Activity, Gauge, KeyRound, Plus, ShieldAlert, Trash2 } from "lucide-react"
+import { Activity, Gauge, KeyRound, Plus, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react"
 import { Badge, StatusBadge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
-import { Field, Input } from "@/components/ui/input"
+import { Field, Input, Textarea } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CopyButton } from "@/components/shared/copy-button"
 import { DataTable } from "@/components/shared/data-table"
@@ -34,6 +34,53 @@ function tomorrow() {
   return new Date(Date.now() + 86400_000).toISOString().slice(0, 10)
 }
 
+const IP_HINT = "One IP address or CIDR range per line, e.g. 203.0.113.10 or 203.0.113.0/24. Leave empty to allow any address."
+
+const parseIps = (text: string) => text.split(/[\s,]+/).filter(Boolean)
+
+/** Edit which IP addresses may use an existing token. */
+function AllowedIpsDialog({ token, onClose, onSave }: { token: ApiToken; onClose: () => void; onSave: (ips: string[]) => Promise<unknown> }) {
+  const [ips, setIps] = useState((token.allowed_ips ?? []).join("\n"))
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+
+  const submit = async () => {
+    setBusy(true)
+    setError("")
+    try {
+      await onSave(parseIps(ips))
+      onClose()
+    } catch (e) {
+      setError(e instanceof ApiError ? (Object.values(e.errors ?? {})[0]?.[0] ?? e.message) : "Couldn't save the allowed IPs")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Allowed IPs for “${token.name}”`}
+      description="Requests from any other address are refused as soon as you save."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button loading={busy} onClick={submit}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <Field label="Allowed IP addresses" hint={IP_HINT} error={error} htmlFor="edit-token-ips">
+        <Textarea id="edit-token-ips" rows={5} className="font-mono" value={ips} onChange={(e) => setIps(e.target.value)} />
+      </Field>
+    </Dialog>
+  )
+}
+
 /** Create-token dialog: name, scopes grouped exactly as ConnectorScopes::groups(), optional expiry date. */
 function CreateTokenDialog({
   open,
@@ -51,6 +98,7 @@ function CreateTokenDialog({
   const [name, setName] = useState("")
   const [scopes, setScopes] = useState<string[]>([])
   const [expires, setExpires] = useState("")
+  const [ips, setIps] = useState("")
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
@@ -58,6 +106,7 @@ function CreateTokenDialog({
     setName("")
     setScopes([])
     setExpires("")
+    setIps("")
     setErrors({})
   }
   const close = () => {
@@ -81,7 +130,7 @@ function CreateTokenDialog({
     try {
       // A date means "valid until the end of that day" in the user's timezone.
       const expires_at = expires ? new Date(`${expires}T23:59:59`).toISOString() : null
-      await onCreate({ name: name.trim(), scopes, expires_at })
+      await onCreate({ name: name.trim(), scopes, expires_at, allowed_ips: parseIps(ips) })
       reset()
       onClose()
     } catch (e) {
@@ -150,6 +199,9 @@ function CreateTokenDialog({
         <Field label="Expires on (optional)" hint="Leave empty for a token that never expires." error={errors.expires_at} htmlFor="token-expires">
           <Input id="token-expires" type="date" min={tomorrow()} value={expires} onChange={(e) => setExpires(e.target.value)} />
         </Field>
+        <Field label="Allowed IP addresses (optional)" hint={IP_HINT} error={errors.allowed_ips} htmlFor="token-ips">
+          <Textarea id="token-ips" rows={3} className="font-mono" value={ips} onChange={(e) => setIps(e.target.value)} />
+        </Field>
       </div>
     </Dialog>
   )
@@ -179,6 +231,12 @@ export function ApiAccessView() {
     success: "API token created",
     invalidate: [["connector-api"]],
     onSuccess: (t) => setRevealed(t),
+  })
+  const [editingIps, setEditingIps] = useState<ApiToken | null>(null)
+  const saveIps = useMutate((v: { id: string; ips: string[] }) => connectorApiApi.updateTokenIps(v.id, v.ips), {
+    success: "Allowed IPs updated",
+    invalidate: [["connector-api"]],
+    silent: true, // the dialog shows the error
   })
   const revoke = useMutate((id: string) => connectorApiApi.revokeToken(id), { success: "Token revoked", invalidate: [["connector-api"]] })
   const publicBase = `${env.apiUrl}/public`
@@ -303,6 +361,16 @@ export function ApiAccessView() {
           },
           { key: "status", header: "Status", cell: (t) => <StatusBadge status={t.status} /> },
           {
+            key: "ips",
+            header: "Allowed IPs",
+            hideOnMobile: true,
+            cell: (t) => (
+              <span className="text-muted" title={t.allowed_ips?.join(", ")}>
+                {t.allowed_ips?.length ? `${t.allowed_ips.length} allowed` : "Any"}
+              </span>
+            ),
+          },
+          {
             key: "used",
             header: "Last used",
             hideOnMobile: true,
@@ -323,26 +391,34 @@ export function ApiAccessView() {
           },
           {
             key: "revoke",
-            header: <span className="sr-only">Revoke</span>,
+            header: <span className="sr-only">Actions</span>,
             className: "text-right",
             cell: (t) =>
               t.status === "revoked" ? null : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-danger hover:bg-danger-soft hover:text-danger"
-                  onClick={async () => {
-                    if (await confirm({ title: `Revoke “${t.name}”?`, description: "Anything using this token stops working immediately.", danger: true, confirmLabel: "Revoke token" }))
-                      revoke.mutate(t.id)
-                  }}
-                >
-                  <Trash2 /> Revoke
-                </Button>
+                <div className="flex justify-end gap-1">
+                  <Button variant="ghost" size="sm" onClick={() => setEditingIps(t)}>
+                    <ShieldCheck /> Allowed IPs
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-danger hover:bg-danger-soft hover:text-danger"
+                    onClick={async () => {
+                      if (await confirm({ title: `Revoke “${t.name}”?`, description: "Anything using this token stops working immediately.", danger: true, confirmLabel: "Revoke token" }))
+                        revoke.mutate(t.id)
+                    }}
+                  >
+                    <Trash2 /> Revoke
+                  </Button>
+                </div>
               ),
           },
         ]}
       />
       <CreateTokenDialog open={creating} onClose={() => setCreating(false)} groups={scopes.data ?? []} loadingScopes={scopes.isLoading} onCreate={(body) => create.mutateAsync(body)} />
+      {editingIps && (
+        <AllowedIpsDialog key={editingIps.id} token={editingIps} onClose={() => setEditingIps(null)} onSave={(ips) => saveIps.mutateAsync({ id: editingIps.id, ips })} />
+      )}
       <Dialog
         open={!!revealed}
         onClose={() => setRevealed(null)}

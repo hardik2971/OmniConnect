@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\IpUtils;
 
 /**
  * Connector API token lifecycle. Token shape: wa_live_<43 url-safe chars>.
@@ -42,6 +43,7 @@ class ConnectorTokenService
             'name' => $token->name,
             'token_prefix' => $token->token_prefix,
             'scopes' => is_array($token->scopes) ? $token->scopes : [],
+            'allowed_ips' => $token->allowed_ips ?? [],
             'status' => $token->status(),
             'expires_at' => $token->expires_at,
             'revoked_at' => $token->revoked_at,
@@ -96,7 +98,7 @@ class ConnectorTokenService
     }
 
     /** Creates a token in the current tenant. Returns the metadata PLUS the raw token (only time it is visible). */
-    public function create(string $name, array $scopes, ?string $expiresAt, ?string $userId): array
+    public function create(string $name, array $scopes, ?string $expiresAt, ?string $userId, array $allowedIps = []): array
     {
         $name = trim($name);
         $scopes = array_values(array_unique(array_map('strval', $scopes)));
@@ -121,10 +123,39 @@ class ConnectorTokenService
             'token_prefix' => $generated['prefix'],
             'token_hash' => $generated['hash'],
             'scopes' => $scopes,
+            'allowed_ips' => self::normalizeIps($allowedIps),
             'expires_at' => $expiresAt,
         ]);
 
         return ['token' => $generated['raw']] + $this->format($token->fresh());
+    }
+
+    /** Replace a live token's IP allow-list ([] = any address). Null when the tenant has no such live token. */
+    public function updateAllowedIps(string $id, array $allowedIps): ?array
+    {
+        $token = ConnectorApiToken::query()->whereNull('revoked_at')->find($id);
+        if (! $token) {
+            return null;
+        }
+        $token->update(['allowed_ips' => self::normalizeIps($allowedIps)]);
+
+        return $this->format($token);
+    }
+
+    /** One IPv4/IPv6 address, or a CIDR range such as 203.0.113.0/24. */
+    public static function isValidIpRange(string $value): bool
+    {
+        [$ip, $prefix] = array_pad(explode('/', trim($value), 2), 2, null);
+        if (! filter_var($ip, FILTER_VALIDATE_IP)) {
+            return false;
+        }
+
+        return $prefix === null || (ctype_digit($prefix) && (int) $prefix <= (str_contains($ip, ':') ? 128 : 32));
+    }
+
+    private static function normalizeIps(array $ips): ?array
+    {
+        return array_values(array_unique(array_map('trim', $ips))) ?: null;
     }
 
     /** Idempotent soft revoke. False when the token does not belong to the tenant. */
@@ -142,11 +173,12 @@ class ConnectorTokenService
     }
 
     /**
-     * Authenticates a raw bearer token (system context, no tenant yet).
+     * Authenticates a raw bearer token used from $ip (system context, no tenant yet). A token
+     * refused for its address is returned as well, so the attempt can be logged.
      *
      * @return array{ok: bool, reason?: string, token?: ConnectorApiToken, business?: Business}
      */
-    public function authenticate(string $rawToken): array
+    public function authenticate(string $rawToken, ?string $ip): array
     {
         if ($rawToken === '') {
             return ['ok' => false, 'reason' => 'invalid'];
@@ -167,6 +199,10 @@ class ConnectorTokenService
         $business = Business::find($token->business_id);
         if (! $business || ! $business->is_active) {
             return ['ok' => false, 'reason' => 'revoked'];
+        }
+
+        if ($token->allowed_ips && ! IpUtils::checkIp((string) $ip, $token->allowed_ips)) {
+            return ['ok' => false, 'reason' => 'ip_not_allowed', 'token' => $token];
         }
 
         // Best-effort last-used stamp (never blocks auth).

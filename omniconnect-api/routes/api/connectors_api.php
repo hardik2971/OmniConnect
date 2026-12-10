@@ -12,5 +12,6 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:develo
         Route::get('usage', [ConnectorApiController::class, 'usage']);
         Route::get('limits', [ConnectorApiController::class, 'limits']);
         Route::post('tokens', [ConnectorApiController::class, 'store']);
+        Route::patch('tokens/{id}', [ConnectorApiController::class, 'update'])->whereUuid('id');
         Route::delete('tokens/{id}', [ConnectorApiController::class, 'revoke'])->whereUuid('id');
     });

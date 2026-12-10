@@ -14,6 +14,7 @@ Schedule::command('inbox:auto-resolve')->everyFifteenMinutes()->withoutOverlappi
 // ── Growth, commerce & reporting ──────────────────────────────────
 // Campaigns, drips & sequences
 Schedule::command('campaigns:dispatch-scheduled')->everyMinute()->withoutOverlapping();
+Schedule::command('campaigns:retry-failed')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('campaigns:reap-stuck')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('drips:reconcile')->everyFifteenMinutes()->withoutOverlapping();
 // Chatbot runtime (delayed jobs are primary; these are durable backstops + inactivity timers)

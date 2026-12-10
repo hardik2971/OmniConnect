@@ -11,6 +11,7 @@ use App\Support\Tenant;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -23,9 +24,10 @@ use Symfony\Component\HttpFoundation\Response;
 class AuthenticateConnectorToken
 {
     private const FAILURES = [
-        'invalid' => ['TOKEN_INVALID', 'Invalid API token.'],
-        'revoked' => ['TOKEN_REVOKED', 'This API token has been revoked.'],
-        'expired' => ['TOKEN_EXPIRED', 'This API token has expired.'],
+        'invalid' => ['TOKEN_INVALID', 'Invalid API token.', 401],
+        'revoked' => ['TOKEN_REVOKED', 'This API token has been revoked.', 401],
+        'expired' => ['TOKEN_EXPIRED', 'This API token has expired.', 401],
+        'ip_not_allowed' => ['IP_NOT_ALLOWED', 'This API token cannot be used from your IP address.', 403],
     ];
 
     public function __construct(
@@ -45,11 +47,17 @@ class AuthenticateConnectorToken
             return ApiResponse::error('Missing API token.', 401, ['code' => 'TOKEN_MISSING']);
         }
 
-        $result = $this->tokens->authenticate($raw);
+        $result = $this->tokens->authenticate($raw, $request->ip());
         if (! $result['ok']) {
-            [$code, $message] = self::FAILURES[$result['reason']];
+            [$code, $message, $status] = self::FAILURES[$result['reason']];
+            $response = ApiResponse::error($message, $status, ['code' => $code]);
+            // Show blocked addresses in the API logs: once a minute each, and never against the quota.
+            if ($result['reason'] === 'ip_not_allowed'
+                && Cache::add('connector-ip-blocked:'.$result['token']->id.':'.$request->ip(), true, 60)) {
+                $this->record($request, $response, $result['token'], 0, false);
+            }
 
-            return ApiResponse::error($message, 401, ['code' => $code]);
+            return $response;
         }
 
         /** @var ConnectorApiToken $token */
@@ -72,8 +80,8 @@ class AuthenticateConnectorToken
         return $response;
     }
 
-    /** Audit log + monthly usage. Never throws. */
-    private function record(Request $request, Response $response, ConnectorApiToken $token, int $ms): void
+    /** Audit log + monthly usage (unless $countUsage is off). Never throws. */
+    private function record(Request $request, Response $response, ConnectorApiToken $token, int $ms, bool $countUsage = true): void
     {
         try {
             $status = $response->getStatusCode();
@@ -94,6 +102,9 @@ class AuthenticateConnectorToken
                 'response_summary' => $this->summarize($body),
             ]);
 
+            if (! $countUsage) {
+                return;
+            }
             $outcome = $status >= 200 && $status < 300 ? 'success' : ($status === 429 ? 'rate_limited' : 'error');
             $limits = $request->attributes->get('connector_limits');
             $this->usage->increment($token->business_id, $token->id, $outcome,

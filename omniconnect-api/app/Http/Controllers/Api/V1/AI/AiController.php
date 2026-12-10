@@ -9,6 +9,7 @@ use App\Services\AI\AiAgentService;
 use App\Services\AI\AiCopywriterService;
 use App\Services\AI\AiFlowService;
 use App\Services\AI\AiImageService;
+use App\Services\Subscriptions\PlanLimitException;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -176,11 +177,13 @@ class AiController extends Controller
         return $this->guard(fn () => ApiResponse::success($agent->suggestReply($conversation), 'Suggestion generated.'), 'Failed to suggest a reply.');
     }
 
-    /** Map service failures to envelopes: AiAgentException keeps its status, anything else → 502. */
+    /** Map service failures to envelopes: plan limits and AiAgentException keep their status, anything else → 502. */
     private function guard(callable $fn, string $fallback): JsonResponse
     {
         try {
             return $fn();
+        } catch (PlanLimitException $e) {
+            throw $e;
         } catch (AiAgentException $e) {
             return ApiResponse::error($e->getMessage(), $e->status);
         } catch (\Throwable $e) {

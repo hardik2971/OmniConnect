@@ -626,6 +626,8 @@ export interface ApiToken {
   /** Display hint, e.g. `wa_live_AbCd1234`. */
   token_prefix: string
   scopes: string[]
+  /** IP addresses / CIDR ranges that may use the token; empty = any. */
+  allowed_ips?: string[]
   status: "active" | "expired" | "revoked"
   last_used_at?: string | null
   expires_at?: string | null

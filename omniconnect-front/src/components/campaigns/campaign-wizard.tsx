@@ -585,7 +585,7 @@ export function CampaignWizard() {
                       <Switch checked={d.auto_retry_enabled} onCheckedChange={(v) => set({ auto_retry_enabled: v })} label="Retry failed messages" />
                       <span>
                         <span className="block text-sm font-medium">Retry failed messages automatically</span>
-                        <span className="text-[13px] text-muted">Temporary failures (like a phone being offline) are retried for up to 24 hours.</span>
+                        <span className="text-[13px] text-muted">Temporary failures (like WhatsApp being busy or unreachable) are retried up to 4 times within 24 hours.</span>
                       </span>
                     </label>
                   </>

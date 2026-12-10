@@ -8,6 +8,7 @@ use App\Services\Connectors\ConnectorApiLimitService;
 use App\Services\Connectors\ConnectorApiLogService;
 use App\Services\Connectors\ConnectorScopes;
 use App\Services\Connectors\ConnectorTokenService;
+use App\Services\Subscriptions\EntitlementService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -52,11 +53,44 @@ class ConnectorApiController extends Controller
             'scopes' => ['required', 'array', 'min:1'],
             'scopes.*' => ['string', Rule::in(ConnectorScopes::all())],
             'expires_at' => ['nullable', 'date', 'after:now'],
-        ]);
+        ] + self::allowedIpRules());
+        $this->assertAllowListInPlan($data['allowed_ips'] ?? []);
 
-        $created = $this->tokens->create($data['name'], $data['scopes'], $data['expires_at'] ?? null, $request->user()?->id);
+        $created = $this->tokens->create($data['name'], $data['scopes'], $data['expires_at'] ?? null, $request->user()?->id, $data['allowed_ips'] ?? []);
 
         return ApiResponse::created($created, 'API token created successfully. Copy it now — it will not be shown again.');
+    }
+
+    /** Change which IP addresses may use a token; an empty list allows any address. */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate(['allowed_ips' => ['present', 'array', 'max:50']] + self::allowedIpRules());
+        $this->assertAllowListInPlan($data['allowed_ips']);
+        $token = $this->tokens->updateAllowedIps($id, $data['allowed_ips']);
+
+        return $token
+            ? ApiResponse::success($token, 'API token updated successfully.')
+            : ApiResponse::error('API token not found.', 404);
+    }
+
+    private static function allowedIpRules(): array
+    {
+        return [
+            'allowed_ips' => ['sometimes', 'nullable', 'array', 'max:50'],
+            'allowed_ips.*' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                if (! is_string($value) || ! ConnectorTokenService::isValidIpRange($value)) {
+                    $fail('Enter valid IP addresses or CIDR ranges, for example 203.0.113.10 or 203.0.113.0/24.');
+                }
+            }],
+        ];
+    }
+
+    /** Removing restrictions is always possible; adding them needs the plan feature. */
+    private function assertAllowListInPlan(array $ips): void
+    {
+        if ($ips) {
+            app(EntitlementService::class)->enforceFeature(Tenant::idOrFail(), 'ip_whitelisting');
+        }
     }
 
     public function revoke(string $id): JsonResponse

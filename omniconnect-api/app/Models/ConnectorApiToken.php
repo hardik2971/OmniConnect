@@ -13,6 +13,7 @@ class ConnectorApiToken extends TenantModel
     {
         return [
             'scopes' => 'array',
+            'allowed_ips' => 'array',
             'last_used_at' => 'datetime',
             'expires_at' => 'datetime',
             'revoked_at' => 'datetime',

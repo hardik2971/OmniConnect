@@ -71,6 +71,11 @@ namespace Tests\Feature\Growth\Automation {
                 {
                     return RuleEngineTest::$limit;
                 }
+
+                public function checkLimit(string $businessId, string $limitKey, int $adding = 1): array
+                {
+                    return ['allowed' => true, 'reason' => null];
+                }
             });
             $this->app->instance(SequenceEngine::class, new class
             {

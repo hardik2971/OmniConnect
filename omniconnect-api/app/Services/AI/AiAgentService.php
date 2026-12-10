@@ -3,12 +3,15 @@
 namespace App\Services\AI;
 
 use App\Models\AiAgentKnowledge;
+use App\Models\Business;
 use App\Models\KnowledgeBaseEntry;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
 use App\Services\Bot\BotEngine;
 use App\Services\Inbox\OutboundMessageService;
+use App\Services\Notifications\NotificationService;
+use App\Services\Subscriptions\EntitlementService;
 use App\Support\Tenant;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -216,6 +219,12 @@ class AiAgentService
 
                 return true;
             }
+            // Out of AI replies: end AI mode so the team and the rules take over instead of leaving the customer unanswered.
+            if (! $this->canReply($conversation)) {
+                $this->deactivate($conversation);
+
+                return false;
+            }
             $this->runReply($conversation);
 
             return true;
@@ -243,12 +252,12 @@ class AiAgentService
 
     /**
      * Rule action "start-ai-agent": answer the triggering message and turn AI mode on. Returns
-     * false (and does NOT activate) when unconfigured or without knowledge, so a rule never
-     * strands a conversation in a dead AI mode.
+     * false (and does NOT activate) when unconfigured, without knowledge or out of AI replies, so a
+     * rule never strands a conversation in a dead AI mode.
      */
     public function activateAndReply(Conversation $c): bool
     {
-        if (! $this->runReply($c)) {
+        if (! $this->canReply($c) || ! $this->runReply($c)) {
             return false;
         }
         $this->activate($c);
@@ -267,6 +276,8 @@ class AiAgentService
         if ($knowledge === null) {
             throw new AiAgentException('Add knowledge base entries or AI agent notes before starting the AI agent.', 422);
         }
+        app(EntitlementService::class)->enforceLimit($c->business_id, 'ai_replies_per_month', 1,
+            "You've used all {limit} AI replies included in your plan this month.");
         if (! $this->withLock($c, function () use ($c, $knowledge) {
             $greeting = $this->generateAnswer($knowledge, AiAgentPrompts::GREETING_INSTRUCTION, [], 'whatsapp');
 
@@ -326,6 +337,35 @@ class AiAgentService
                 return false;
             }
         });
+    }
+
+    /** Is there a reply left in the plan's monthly allowance? Tells the owner the first time there isn't. */
+    private function canReply(Conversation $c): bool
+    {
+        $check = app(EntitlementService::class)->checkLimit($c->business_id, 'ai_replies_per_month');
+        if ($check['allowed']) {
+            return true;
+        }
+        Log::info('[AiAgent] reply blocked by the plan', ['conversation_id' => $c->id, 'reason' => $check['reason']]);
+        if ($check['reason'] === 'plan_limit_reached') {
+            $this->notifyLimitReached($c->business_id, (int) $check['limit']);
+        }
+
+        return false;
+    }
+
+    /** One notification per business per month; never blocks message handling. */
+    private function notifyLimitReached(string $businessId, int $limit): void
+    {
+        try {
+            $owner = Business::query()->find($businessId)?->owner_user_id;
+            if ($owner && Cache::add('ai-reply-limit-notified:'.$businessId.':'.now()->format('Y-m'), true, now()->endOfMonth())) {
+                app(NotificationService::class)->notify($businessId, [$owner], 'system', 'AI reply limit reached',
+                    "Your AI agent has used all {$limit} replies included this month. New messages now go to your team.", ['link' => '/inbox']);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[AiAgent] limit notification failed', ['business_id' => $businessId, 'error' => $e->getMessage()]);
+        }
     }
 
     /** Guards against two parallel replies when a customer fires off messages seconds apart. */

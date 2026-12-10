@@ -59,6 +59,7 @@ export interface CreateTokenBody {
   name: string
   scopes: string[]
   expires_at?: string | null
+  allowed_ips?: string[]
 }
 
 export const connectorApiApi = {
@@ -77,6 +78,7 @@ export const connectorApiApi = {
   usage: () => http.get<ApiUsage>("/connectors/api/usage"),
   limits: () => http.get<ApiLimits>("/connectors/api/limits"),
   createToken: (body: CreateTokenBody) => http.post<ApiToken>("/connectors/api/tokens", body),
+  updateTokenIps: (id: string, allowed_ips: string[]) => http.patch<ApiToken>(`/connectors/api/tokens/${id}`, { allowed_ips }),
   revokeToken: (id: string) => http.delete(`/connectors/api/tokens/${id}`),
 }
 

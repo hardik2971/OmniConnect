@@ -6,6 +6,7 @@ use App\Jobs\Campaigns\SendDripStep;
 use App\Models\Business;
 use App\Models\Campaign;
 use App\Models\CampaignContact;
+use App\Models\Conversation;
 use App\Models\Drip;
 use App\Models\DripMessage;
 use App\Models\DripRecipient;
@@ -16,6 +17,7 @@ use App\Services\Inbox\OutboundMessageService;
 use App\Support\Tenant;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -303,6 +305,42 @@ class DripCampaignService
         Campaign::query()->whereKey($c->id)->update(['status' => Campaign::STATUS_SENDING, 'completed_at' => null]);
 
         return ['requeued' => $requeued];
+    }
+
+    /**
+     * Automatic retry (CampaignRetryService): requeue journeys that ended on a due temporary failure.
+     * Contacts who opted out, or replied to a stop-on-reply drip since the failure, are left alone.
+     *
+     * @param  callable(Builder): Builder  $due  limits deliveries to those due for a retry
+     */
+    public function autoRetry(Campaign $c, callable $due): int
+    {
+        $recipients = DripRecipient::query()->where('campaign_id', $c->id)->where('status', DripRecipient::STATUS_FAILED)
+            ->whereHas('contact', fn ($q) => $q->where('allow_campaign', true));
+        $deliveries = $due(DripRecipientMessage::query()->whereIn('drip_recipient_id', (clone $recipients)->select('id')))
+            ->with('dripMessage:id,sort_order')->get();
+        $recipients = $recipients->get()->keyBy('id');
+        $stopOnReply = (bool) $c->drip?->stop_on_reply;
+
+        $jobs = [];
+        foreach ($deliveries as $delivery) {
+            $recipient = $recipients->get($delivery->drip_recipient_id);
+            if (! $recipient || ($stopOnReply && Conversation::query()->where('contact_id', $recipient->contact_id)
+                ->where('last_inbound_at', '>=', $delivery->failed_at)->exists())) {
+                continue;
+            }
+            $this->requeue($recipient, $delivery);
+            $delivery->increment('retry_count');
+            $jobs[] = new SendDripStep($c->business_id, $c->id, $recipient->id, $delivery->drip_message_id);
+        }
+        if ($jobs) {
+            Campaign::query()->whereKey($c->id)->update(['status' => Campaign::STATUS_SENDING, 'completed_at' => null]);
+            foreach ($jobs as $job) {
+                dispatch($job);
+            }
+        }
+
+        return count($jobs);
     }
 
     public function resendRecipient(Campaign $c, string $contactId): array
