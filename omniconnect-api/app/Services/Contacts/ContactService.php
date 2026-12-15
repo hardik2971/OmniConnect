@@ -7,12 +7,13 @@ use App\Models\AttributeKey;
 use App\Models\AutomationRule;
 use App\Models\Contact;
 use App\Models\ContactSource;
+use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\Rules\RuleEngine;
 use App\Support\Phone;
 use App\Support\Tenant;
 use Illuminate\Database\Eloquent\Builder;
-use App\Services\Rules\RuleEngine;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -37,7 +38,7 @@ class ContactService
         if (($search = trim((string) ($f['search'] ?? ''))) !== '') {
             $digits = Phone::digits($search);
             $q->where(function (Builder $w) use ($search, $digits) {
-                $w->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%");
+                $w->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")->orWhere('company', 'like', "%{$search}%");
                 if ($digits !== '') {
                     $w->orWhere('wa_id', 'like', "%{$digits}%");
                 }
@@ -50,6 +51,9 @@ class ContactService
         if (! empty($f['source'])) {
             $q->where('source', $f['source']);
         }
+        if (! empty($f['lifecycle_stage'])) {
+            $q->where('lifecycle_stage', $f['lifecycle_stage']);
+        }
         if (isset($f['allow_campaign']) && $f['allow_campaign'] !== '') {
             $q->where('allow_campaign', filter_var($f['allow_campaign'], FILTER_VALIDATE_BOOLEAN));
         }
@@ -57,7 +61,7 @@ class ContactService
             $q->where('is_blocked', filter_var($f['is_blocked'], FILTER_VALIDATE_BOOLEAN));
         }
         if (! empty($f['segment_id'])) {
-            $segment = \App\Models\Segment::findOrFail($f['segment_id']);
+            $segment = Segment::findOrFail($f['segment_id']);
             app(SegmentService::class)->applySegment($q, $segment);
         }
         if (! empty($f['ids'])) {
@@ -82,9 +86,12 @@ class ContactService
             'name' => $c->name,
             'country_code' => $c->country_code,
             'contact_no' => $mask ? Phone::mask($c->phone) : $c->phone,
-            'phone' => $mask ? Phone::mask('+'.$c->wa_id) : '+'.$c->wa_id,
+            'phone' => $c->plusNumber($mask),
             'wa_id' => $mask ? Phone::mask($c->wa_id) : $c->wa_id,
             'email' => $c->email,
+            'company' => $c->company,
+            'lifecycle_stage' => $c->lifecycle_stage ?? 'lead',
+            'is_muted' => $c->muted_at !== null,
             'source' => $c->source,
             'allow_campaign' => (bool) $c->allow_campaign,
             'is_blocked' => (bool) $c->is_blocked,
@@ -114,6 +121,8 @@ class ContactService
                 'phone' => $phone['phone'],
                 'wa_id' => $phone['wa_id'],
                 'email' => $data['email'] ?? null,
+                'company' => $data['company'] ?? null,
+                'lifecycle_stage' => $data['lifecycle_stage'] ?? 'lead',
                 'source' => $this->ensureSource($data['source'] ?? 'App'),
                 'allow_campaign' => array_key_exists('allow_campaign', $data) ? (bool) $data['allow_campaign'] : true,
                 'attributes' => $this->normaliseAttributes($data['attributes'] ?? null) ?: null,
@@ -147,10 +156,13 @@ class ContactService
         if (array_key_exists('name', $data)) {
             $updates['name'] = $this->cleanName($data['name']) ?? $contact->name;
         }
-        foreach (['email', 'allow_campaign'] as $field) {
+        foreach (['email', 'company', 'lifecycle_stage', 'allow_campaign'] as $field) {
             if (array_key_exists($field, $data)) {
                 $updates[$field] = $data[$field];
             }
+        }
+        if (array_key_exists('is_muted', $data)) {
+            $updates['muted_at'] = $data['is_muted'] ? ($contact->muted_at ?? now()) : null;
         }
         if (array_key_exists('source', $data)) {
             $updates['source'] = $data['source'] ? $this->ensureSource($data['source']) : null;
@@ -369,6 +381,8 @@ class ContactService
                     $contact->update(array_filter([
                         'name' => $this->cleanName($row['name']),
                         'email' => $row['email'] ?: null,
+                        'company' => $row['company'],
+                        'lifecycle_stage' => $row['lifecycle_stage'],
                         'allow_campaign' => $row['allow_campaign'],
                         'attributes' => $attributes ? array_merge($contact->getAttribute('attributes') ?? [], $attributes) : null,
                     ], fn ($v) => $v !== null));
@@ -380,6 +394,8 @@ class ContactService
                         'phone' => $phone['phone'],
                         'wa_id' => $phone['wa_id'],
                         'email' => $row['email'] ?: null,
+                        'company' => $row['company'],
+                        'lifecycle_stage' => $row['lifecycle_stage'] ?? 'lead',
                         'source' => $row['source'] ? $this->ensureSource($row['source']) : $source,
                         'allow_campaign' => $row['allow_campaign'] ?? true,
                         'attributes' => $attributes ?: null,
@@ -415,7 +431,7 @@ class ContactService
         $keys = AttributeKey::orderBy('name')->pluck('name')->all();
         $out = fopen('php://temp', 'w+');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, array_merge(['Name', 'Country Code', 'Phone', 'WhatsApp Number', 'Email', 'Source', 'Tags', 'Allow Campaign', 'Blocked', 'Created At'], $keys));
+        fputcsv($out, array_merge(['Name', 'Country Code', 'Phone', 'WhatsApp Number', 'Email', 'Company', 'Lifecycle Stage', 'Source', 'Tags', 'Allow Campaign', 'Blocked', 'Created At'], $keys));
         $query->with('tags:tags.id,tags.name')->orderBy('created_at')->chunk(1000, function ($contacts) use ($out, $keys, $mask) {
             foreach ($contacts as $c) {
                 $attrs = $c->getAttribute('attributes') ?? [];
@@ -423,8 +439,10 @@ class ContactService
                     self::csvSafe($c->name),
                     $c->country_code,
                     $mask ? Phone::mask($c->phone) : $c->phone,
-                    $mask ? Phone::mask('+'.$c->wa_id) : '+'.$c->wa_id,
+                    $c->plusNumber($mask),
                     self::csvSafe($c->email),
+                    self::csvSafe($c->company),
+                    ucfirst((string) $c->lifecycle_stage),
                     self::csvSafe($c->source),
                     self::csvSafe($c->tags->pluck('name')->implode(', ')),
                     $c->allow_campaign ? 'Yes' : 'No',
@@ -491,7 +509,7 @@ class ContactService
             $attributes = [];
         }
         $known = ['name', 'full_name', 'contact_name', 'country_code', 'countrycode', 'contact_no', 'phone', 'phone_number', 'mobile', 'number', 'whatsapp_number', 'wa_id',
-            'email', 'email_address', 'source', 'tags', 'tag', 'allow_campaign', 'attributes', 'id', 'created_at', 'blocked'];
+            'email', 'email_address', 'company', 'company_name', 'lifecycle_stage', 'source', 'tags', 'tag', 'allow_campaign', 'attributes', 'id', 'created_at', 'blocked'];
         foreach ($lower as $k => $v) {
             if (! in_array($k, $known, true) && is_scalar($v) && trim((string) $v) !== '') {
                 $attributes[$k] = (string) $v; // extra CSV columns become attributes
@@ -499,18 +517,23 @@ class ContactService
         }
 
         $allow = $pick(['allow_campaign']);
+        $stage = strtolower(trim((string) $pick(['lifecycle_stage'])));
+        $company = trim((string) $pick(['company', 'company_name']));
 
         return [
             'name' => $pick(['name', 'full_name', 'contact_name']),
             'country_code' => $pick(['country_code', 'countrycode']),
             'contact_no' => (string) $pick(['contact_no', 'phone', 'phone_number', 'mobile', 'number', 'whatsapp_number', 'wa_id']),
             'email' => ($e = $pick(['email', 'email_address'])) ? trim((string) $e) : null,
+            'company' => $company === '' ? null : mb_substr($company, 0, 255),
+            'lifecycle_stage' => in_array($stage, Contact::LIFECYCLE_STAGES, true) ? $stage : null,
             'source' => $pick(['source']),
             'tags' => $pick(['tags', 'tag']) ?? [],
             'allow_campaign' => $allow === null ? null : filter_var($allow, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE),
             'attributes' => $attributes,
         ];
     }
+
     /** Fires attribute-added / attribute-changed automation rules for keys that changed. Never breaks the save. */
     private function fireAttributeRules(Contact $contact, array $before, array $after): void
     {

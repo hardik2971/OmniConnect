@@ -4,6 +4,7 @@ import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { AnimatePresence, motion } from "framer-motion"
 import { X } from "lucide-react"
+import { useT, useTn } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 const subscribe = () => () => {}
@@ -72,6 +73,8 @@ export interface DialogProps {
 const widths = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" }
 
 export function Dialog({ open, onClose, title, description, children, footer, size = "md", className }: DialogProps) {
+  const t = useT()
+  const tn = useTn()
   const panel = useRef<HTMLDivElement>(null)
   const mounted = useMounted()
   useOverlayBehaviour(open, onClose, panel)
@@ -105,10 +108,10 @@ export function Dialog({ open, onClose, title, description, children, footer, si
             {(title || description) && (
               <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
                 <div className="min-w-0">
-                  {title && <h2 className="text-lg font-semibold">{title}</h2>}
-                  {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+                  {title && <h2 className="text-lg font-semibold">{tn(title)}</h2>}
+                  {description && <p className="mt-0.5 text-sm text-muted">{tn(description)}</p>}
                 </div>
-                <button onClick={onClose} aria-label="Close" className="shrink-0 rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-fg pointer-coarse:-m-1.5 pointer-coarse:p-3">
+                <button onClick={onClose} aria-label={t("Close")} className="shrink-0 rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-fg pointer-coarse:-m-1.5 pointer-coarse:p-3">
                   <X className="size-4" />
                 </button>
               </div>
@@ -144,6 +147,8 @@ export function Sheet({
   className?: string
   footer?: ReactNode
 }) {
+  const t = useT()
+  const tn = useTn()
   const panel = useRef<HTMLDivElement>(null)
   const mounted = useMounted()
   useOverlayBehaviour(open, onClose, panel)
@@ -177,8 +182,8 @@ export function Sheet({
           >
             {title && (
               <div className="flex items-center justify-between border-b border-border px-5 py-4">
-                <h2 className="text-lg font-semibold">{title}</h2>
-                <button onClick={onClose} aria-label="Close" className="shrink-0 rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-fg pointer-coarse:-m-1.5 pointer-coarse:p-3">
+                <h2 className="text-lg font-semibold">{tn(title)}</h2>
+                <button onClick={onClose} aria-label={t("Close")} className="shrink-0 rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-fg pointer-coarse:-m-1.5 pointer-coarse:p-3">
                   <X className="size-4" />
                 </button>
               </div>

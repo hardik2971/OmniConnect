@@ -7,10 +7,13 @@ use App\Jobs\Campaigns\SendCampaignChunk;
 use App\Models\Business;
 use App\Models\Campaign;
 use App\Models\CampaignContact;
+use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\MessageTemplate;
 use App\Models\User;
 use App\Services\Inbox\ConversationService;
 use App\Services\Inbox\OutboundMessageService;
+use App\Support\ContactText;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -118,6 +121,7 @@ class CampaignDispatcher
             ! $contact || AudienceResolver::normalizeNumber($contact->wa_id) === null => 'invalid_phone',
             (bool) $contact->is_blocked => 'blocked',
             ! $contact->allow_campaign => 'opted_out',
+            $campaign->reach_method !== Campaign::REACH_TEMPLATE && ! $this->windowOpen($contact) => 'window_closed',
             default => null,
         };
         if ($skip) {
@@ -141,10 +145,10 @@ class CampaignDispatcher
                     $tpl = clone $template;
                     $tpl->language = $campaign->template_language;
                 }
-                $components = $this->builder->build($tpl, $campaign->template_variables, $contact);
+                $components = $this->builder->build($tpl, $campaign->template_variables, $contact, $recipient->id);
                 $message = $outbound->sendTemplate($conversation, $tpl, $components, $sender, 'campaign');
             } else {
-                $body = trim((string) $campaign->message_body);
+                $body = trim(ContactText::fill(ContactText::vary((string) $campaign->message_body, $recipient->id), $contact));
                 if ($body === '') {
                     $recipient->update(['status' => CampaignContact::STATUS_FAILED, 'failed_at' => now(), 'error_message' => 'Message body is empty.']);
 
@@ -190,6 +194,13 @@ class CampaignDispatcher
         ]);
 
         return 'sent';
+    }
+
+    /** WhatsApp takes a message that is not a template only within 24 hours of the customer's last one. */
+    private function windowOpen(Contact $contact): bool
+    {
+        return Conversation::withTrashed()->where('contact_id', $contact->id)->where('channel', Conversation::WHATSAPP)
+            ->where('window_expires_at', '>', now())->exists();
     }
 
     /**

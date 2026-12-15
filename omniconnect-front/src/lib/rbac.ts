@@ -7,11 +7,11 @@ import type { Role } from "@/types/models"
 
 export type AppModule =
   | "dashboard" | "inbox" | "campaigns" | "templates" | "contacts" | "commerce"
-  | "automation" | "analytics" | "connectors" | "settings" | "billing" | "user_management"
+  | "automation" | "analytics" | "connectors" | "settings" | "billing" | "user_management" | "crm"
 
 const ALL: AppModule[] = [
   "dashboard", "inbox", "campaigns", "templates", "contacts", "commerce",
-  "automation", "analytics", "connectors", "settings", "billing", "user_management",
+  "automation", "analytics", "connectors", "settings", "billing", "user_management", "crm",
 ]
 
 export const ROLE_MODULES: Record<string, AppModule[]> = {
@@ -19,8 +19,8 @@ export const ROLE_MODULES: Record<string, AppModule[]> = {
   administrator: ALL,
   broadcast_manager: ["campaigns", "templates"],
   template_manager: ["templates"],
-  contact_manager: ["contacts"],
-  operator: ["inbox"],
+  contact_manager: ["contacts", "crm"],
+  operator: ["inbox", "crm"],
   developer: ["connectors"],
   dashboard_viewer: ["dashboard", "analytics"],
   billing_manager: ["billing"],
@@ -61,9 +61,16 @@ const ROUTE_MODULES: [string, AppModule][] = [
   ["/inbox", "inbox"],
   ["/groups", "inbox"],
   ["/notifications", "inbox"],
+  ["/calling/voice-bots", "automation"],
+  ["/calling/voice-campaigns", "campaigns"],
+  ["/calling/numbers", "settings"],
   ["/calling", "inbox"],
   ["/campaigns", "campaigns"],
+  ["/contacts/details", "crm"],
+  ["/contacts/leads", "crm"],
   ["/contacts", "contacts"],
+  ["/pipelines", "crm"],
+  ["/calendar", "crm"],
   ["/commerce", "commerce"],
   ["/automations", "automation"],
   ["/knowledge-base", "automation"],
@@ -97,6 +104,7 @@ const MODULE_HOME: Record<AppModule, string> = {
   settings: "/settings",
   billing: "/billing",
   user_management: "/settings/team",
+  crm: "/pipelines",
 }
 
 export function homeFor(roles?: readonly string[] | null): string {

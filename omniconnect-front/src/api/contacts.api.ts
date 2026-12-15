@@ -1,7 +1,8 @@
 import { http } from "@/lib/http"
 import { crud } from "@/api/crud"
 import type { ListParams } from "@/types/api"
-import type { AttributeKey, Contact, Segment, Tag } from "@/types/models"
+import type { ActivityItem } from "@/types/crm"
+import type { AttributeKey, Contact, LifecycleStage, Segment, Tag } from "@/types/models"
 
 export interface ContactBody {
   name: string
@@ -10,15 +11,41 @@ export interface ContactBody {
   email?: string | null
   source?: string | null
   allow_campaign?: boolean
+  company?: string | null
+  lifecycle_stage?: LifecycleStage | null
+  is_muted?: boolean
   tags?: string[]
   attributes?: { key: string; value: string }[]
 }
 
 const contactsCrud = crud<Contact, ContactBody, Partial<ContactBody>>("/contacts")
 
+export interface ContactCommerce {
+  orders: {
+    id: string
+    /** omniconnect | shopify | woocommerce */
+    source: string
+    number: string
+    total: string | null
+    currency: string | null
+    status: string | null
+    payment_status: string | null
+    items: number
+    date: string | null
+  }[]
+  carts: { id: string; total: string | null; currency: string | null; items: number; recovery_url: string | null; date: string }[]
+}
+
 export const contactsApi = {
   ...contactsCrud,
+  /** Latest orders from every store, and open carts. */
+  commerce: (id: string) => http.get<ContactCommerce>(`/contacts/${id}/commerce`),
   list: (params?: ListParams & { tag?: string; segment_id?: string; source?: string }) => contactsCrud.list(params),
+  /** Newest first; pass `next_before` back to get older items. */
+  activity: (id: string, before?: string) =>
+    http.get<{ items: ActivityItem[]; next_before: string | null }>(`/contacts/${id}/activity`, { before }),
+  addNote: (id: string, body: string) => http.post(`/contacts/${id}/notes`, { body }),
+  removeNote: (id: string, noteId: string) => http.delete(`/contacts/${id}/notes/${noteId}`),
   bulkDelete: (ids: string[]) => http.post("/contacts/bulk-delete", { ids }),
   importValidate: (body: { contacts: ContactBody[] }) =>
     http.post<{ valid: number; invalid: number; duplicates: number; errors?: { row: number; message: string }[] }>(

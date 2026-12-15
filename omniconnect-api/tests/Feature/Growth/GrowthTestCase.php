@@ -233,7 +233,7 @@ abstract class GrowthTestCase extends TestCase
         {
             public function __construct() {}
 
-            public function complete(string $system, array $messages, int $maxTokens = 1024): string
+            public function complete(string $system, array $messages, int $maxTokens = 1024, ?float $temperature = null): string
             {
                 GrowthTestCase::$sent[] = ['claude.complete', $system, $messages];
 

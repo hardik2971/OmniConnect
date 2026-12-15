@@ -4,6 +4,7 @@ import { motion } from "framer-motion"
 import { TrendingDown, TrendingUp } from "lucide-react"
 import { AnimatedCounter } from "@/components/shared/animated-counter"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useT } from "@/lib/i18n"
 import { cn, formatNumber } from "@/lib/utils"
 
 export function StatCard({
@@ -27,6 +28,7 @@ export function StatCard({
   tone?: "primary" | "accent" | "info" | "warning" | "danger"
   className?: string
 }) {
+  const t = useT()
   const toneCls = {
     primary: "bg-primary-soft text-primary-strong",
     accent: "bg-accent-soft text-accent",
@@ -42,10 +44,10 @@ export function StatCard({
       className={cn("group relative overflow-hidden rounded-[var(--radius-lg)] border border-border bg-surface p-4 shadow-soft hover:shadow-lift", className)}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[13px] font-medium text-muted">{label}</p>
+        <p className="text-[13px] font-medium text-muted">{t(label)}</p>
         {icon && <span className={cn("flex size-8 items-center justify-center rounded-lg [&_svg]:size-4", toneCls)}>{icon}</span>}
       </div>
-      <div className="mt-2 font-display text-[28px] font-semibold leading-none tracking-tight tabular-nums text-fg">
+      <div className="mt-2 font-display text-[22px] font-semibold sm:text-[28px] leading-none tracking-tight tabular-nums text-fg">
         {loading ? <Skeleton className="h-7 w-24" /> : <AnimatedCounter value={Number(value ?? 0)} format={format} />}
       </div>
       <div className="mt-2 flex min-h-5 items-center gap-2 text-xs">
@@ -55,7 +57,7 @@ export function StatCard({
             {Math.abs(delta).toFixed(1)}%
           </span>
         )}
-        {hint && <span className="text-muted">{hint}</span>}
+        {hint && <span className="text-muted">{t(hint)}</span>}
       </div>
     </motion.div>
   )

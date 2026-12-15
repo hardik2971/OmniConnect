@@ -18,6 +18,7 @@ import { ContactsNav } from "@/components/contacts/contacts-nav"
 import { parseXlsx } from "@/components/contacts/xlsx"
 import { parseCsv } from "@/lib/csv"
 import { errorMessage } from "@/lib/http"
+import { T } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 /** Matches `ContactService::IMPORT_MAX_ROWS` on the API. */
@@ -232,7 +233,7 @@ export function ImportView() {
                     </tbody>
                   </table>
                 </div>
-                <div className="grid gap-4 md:grid-cols-[160px_1fr]">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-[160px_1fr]">
                   <Field label="Default country code" hint="For numbers without +">
                     <Input value={cc} onChange={(e) => setCc(e.target.value.replace(/\D/g, ""))} />
                   </Field>
@@ -259,7 +260,7 @@ export function ImportView() {
           {step === 2 && check && (
             <Card>
               <CardBody className="space-y-5">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {[
                     { label: "New contacts", value: check.new, cls: "text-success" },
                     {
@@ -318,7 +319,7 @@ export function ImportView() {
                 </div>
                 <div className="flex gap-2">
                   <Link href="/contacts" className={buttonClass("primary")}>
-                    View contacts
+                    <T>View contacts</T>
                   </Link>
                   <Button
                     variant="outline"

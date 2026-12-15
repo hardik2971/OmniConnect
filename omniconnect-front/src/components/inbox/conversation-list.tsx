@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
 import { Bot, MessageSquarePlus, Pin, Search, Star } from "lucide-react"
 import { conversationsApi, type ConversationListParams } from "@/api/inbox.api"
+import { usersApi } from "@/api/settings.api"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { NewChatDialog } from "@/components/inbox/new-chat-dialog"
@@ -13,6 +14,8 @@ import { Tabs } from "@/components/ui/tabs"
 import { SkeletonRows } from "@/components/ui/skeleton"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { useDebounce } from "@/hooks/use-debounce"
+import { CHANNELS, channelOf, type Channel } from "@/lib/channels"
+import { T } from "@/lib/i18n"
 import { cn, timeAgo } from "@/lib/utils"
 import { contactName, previewText } from "@/components/inbox/inbox-utils"
 import type { Conversation } from "@/types/models"
@@ -24,6 +27,10 @@ export interface ListFilters {
   status: string
   search: string
   unread: boolean
+  /** Only used in the "All" folder. */
+  assignee: string
+  /** "" = every channel. */
+  channel: string
 }
 
 export function useConversationList(filters: ListFilters) {
@@ -31,6 +38,8 @@ export function useConversationList(filters: ListFilters) {
   const params: ConversationListParams = {
     folder: filters.folder === "mine" ? "assigned" : filters.folder,
     status: filters.status || undefined,
+    channel: filters.channel || undefined,
+    assignee_id: filters.folder === "all" ? filters.assignee || undefined : undefined,
     search: search || undefined,
     filter: [filters.unread ? "unread" : null, filters.folder === "mine" ? "mine" : null].filter(Boolean).join(",") || undefined,
     per_page: 25,
@@ -56,6 +65,7 @@ export function ConversationList({
 }) {
   const q = useConversationList(filters)
   const summary = useQuery({ queryKey: ["inbox-summary"], queryFn: conversationsApi.summary })
+  const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names })
   const items = q.data?.pages.flatMap((p) => p.items) ?? []
   const sentinel = useRef<HTMLDivElement>(null)
   const [newChat, setNewChat] = useState(false)
@@ -71,19 +81,20 @@ export function ConversationList({
   }, [q])
 
   const s = summary.data
+  const channels = (Object.keys(CHANNELS) as Channel[]).filter((c) => c === "whatsapp" || !!s?.channels?.[c]?.total || filters.channel === c)
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-3 border-b border-border p-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <h1 className="text-lg font-semibold">Inbox</h1>
+            <h1 className="text-lg font-semibold"><T>Inbox</T></h1>
             <Button size="sm" variant="secondary" onClick={() => setNewChat(true)}>
               <MessageSquarePlus /> New chat
             </Button>
           </div>
           <label className="-my-2 flex min-h-10 cursor-pointer items-center gap-1.5 text-xs text-muted">
             <input type="checkbox" className="accent-[var(--primary)]" checked={filters.unread} onChange={(e) => onFilters({ ...filters, unread: e.target.checked })} />
-            Unread only
+            <T>Unread only</T>
           </label>
         </div>
         <Tabs<Folder>
@@ -97,17 +108,42 @@ export function ConversationList({
             { value: "unassigned", label: "Unassigned", count: s?.unassigned },
           ]}
         />
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <Input icon={<Search />} placeholder="Name or number" value={filters.search} onChange={(e) => onFilters({ ...filters, search: e.target.value })} className="h-9" aria-label="Search conversations" />
+        <Input icon={<Search />} placeholder="Name or number" value={filters.search} onChange={(e) => onFilters({ ...filters, search: e.target.value })} className="h-9" aria-label="Search conversations" />
+        <div className="flex flex-wrap gap-2">
+          {filters.folder === "all" && (
+            <div className="min-w-0 flex-1">
+              <Select value={filters.assignee} onChange={(e) => onFilters({ ...filters, assignee: e.target.value })} className="h-9 w-full" aria-label="Assigned to">
+                <option value="">Anyone</option>
+                {(users.data ?? []).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <Select value={filters.status} onChange={(e) => onFilters({ ...filters, status: e.target.value })} className="h-9 w-full" aria-label="Status">
+              <option value="">Any status</option>
+              <option value="open">Open</option>
+              <option value="pending">Pending</option>
+              <option value="solved">Solved</option>
+              <option value="blocked">Blocked</option>
+            </Select>
           </div>
-          <Select value={filters.status} onChange={(e) => onFilters({ ...filters, status: e.target.value })} className="h-9 w-[110px]" aria-label="Status">
-            <option value="">Any status</option>
-            <option value="open">Open</option>
-            <option value="pending">Pending</option>
-            <option value="solved">Solved</option>
-            <option value="blocked">Blocked</option>
-          </Select>
+          {/* Offered once the workspace has chats from somewhere other than WhatsApp. */}
+          {(channels.length > 1 || !!filters.channel) && (
+            <div className="min-w-0 basis-full">
+              <Select value={filters.channel} onChange={(e) => onFilters({ ...filters, channel: e.target.value })} className="h-9 w-full" aria-label="Channel">
+                <option value="">Any channel</option>
+                {channels.map((c) => (
+                  <option key={c} value={c}>
+                    {CHANNELS[c].label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
         </div>
       </div>
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
@@ -117,8 +153,8 @@ export function ConversationList({
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : items.length === 0 ? (
           <EmptyState
-            title={filters.search ? "No conversations match" : "Inbox zero"}
-            description={filters.search ? "Try a name or the last digits of the number." : "New WhatsApp messages land here the moment they arrive."}
+            title={filters.search || filters.assignee || filters.channel ? "No conversations match" : "Inbox zero"}
+            description={filters.search ? "Try a name or the last digits of the number." : "New messages land here the moment they arrive."}
           />
         ) : (
           <ul className="p-1.5">
@@ -148,6 +184,8 @@ export function ConversationList({
 
 function ConversationRow({ c, active, onClick }: { c: Conversation; active: boolean; onClick: () => void }) {
   const unread = c.unread_count > 0
+  const channel = channelOf(c)
+  const ChannelIcon = CHANNELS[channel].icon
   return (
     <button
       onClick={onClick}
@@ -168,6 +206,7 @@ function ConversationRow({ c, active, onClick }: { c: Conversation; active: bool
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className={cn("flex-1 truncate text-sm", unread ? "font-semibold" : "font-medium")}>{contactName(c)}</span>
+          {channel !== "whatsapp" && <ChannelIcon className="size-3 shrink-0 text-muted" aria-label={CHANNELS[channel].label} />}
           {c.is_pinned && <Pin className="size-3 text-muted" />}
           {c.is_favorite && <Star className="size-3 fill-warning text-warning" />}
           <span className={cn("shrink-0 text-[11px]", unread ? "text-primary" : "text-muted")}>{timeAgo(c.last_message?.created_at ?? c.updated_at)}</span>

@@ -3,6 +3,7 @@
 import { useId } from "react"
 import { motion } from "framer-motion"
 import Link from "next/link"
+import { useTn } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 export interface TabItem<T extends string = string> {
@@ -27,6 +28,7 @@ export function Tabs<T extends string>({
   size?: "sm" | "md"
 }) {
   const id = useId()
+  const tn = useTn()
   return (
     <div role="tablist" className={cn("scrollbar-thin inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-surface-2 p-1", className)}>
       {items.map((item) => {
@@ -41,7 +43,7 @@ export function Tabs<T extends string>({
               />
             )}
             <span className="relative flex items-center gap-1.5">
-              {item.label}
+              {tn(item.label)}
               {item.count !== undefined && (
                 <span className={cn("rounded-full px-1.5 text-[11px] tabular-nums", active ? "bg-primary-soft text-primary-strong" : "bg-border/60 text-muted")}>
                   {item.count}

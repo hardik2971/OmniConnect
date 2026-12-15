@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api\V1\Campaigns;
 
 use App\Http\Controllers\Controller;
+use App\Models\Campaign;
 use App\Services\Campaigns\CampaignDispatcher;
 use App\Services\Campaigns\CampaignException;
 use App\Services\Campaigns\CampaignService;
 use App\Support\ApiResponse;
+use App\Support\Timezones;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -23,7 +25,7 @@ class CampaignController extends Controller
             'search' => ['sometimes', 'nullable', 'string', 'max:255'],
             'sort' => ['sometimes', 'nullable', 'string', 'max:64'],
             'order' => ['sometimes', 'nullable', Rule::in(['asc', 'desc'])],
-            'status' => ['sometimes', 'nullable', Rule::in(\App\Models\Campaign::STATUSES)],
+            'status' => ['sometimes', 'nullable', Rule::in(Campaign::STATUSES)],
             'type' => ['sometimes', 'nullable', Rule::in(['single_send', 'drip'])],
             'channel' => ['sometimes', 'nullable', Rule::in(['whatsapp'])],
             'from' => ['sometimes', 'nullable', 'date'],
@@ -134,7 +136,7 @@ class CampaignController extends Controller
     {
         $data = $request->validate([
             'scheduled_at' => ['required', 'date'],
-            'timezone' => ['sometimes', 'nullable', 'string', 'max:64', 'timezone:all'],
+            'timezone' => ['sometimes', 'nullable', 'string', 'max:64', Timezones::rule()],
         ]);
         $campaign = $this->campaigns->findOrFail($id);
 

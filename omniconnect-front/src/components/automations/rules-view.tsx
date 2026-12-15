@@ -11,6 +11,7 @@ import { messageTemplatesApi, templateCatalogApi } from "@/api/templates.api"
 import { attributeKeysApi } from "@/api/contacts.api"
 import { usersApi, teamsApi, notificationMaterialsApi, mediaMaterialsApi, type MediaType } from "@/api/settings.api"
 import { googleApi } from "@/api/connectors.api"
+import { AiBotSelect } from "@/components/ai/ai-bot-select"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Field, Input, Select, Textarea } from "@/components/ui/input"
@@ -222,7 +223,7 @@ function ConditionEditor({
         </Button>
       </div>
       {c.type === "incoming-message" && (
-        <div className="grid gap-2 sm:grid-cols-[1fr_170px]">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_170px]">
           <ChipInput value={(Array.isArray(v.keywords) ? v.keywords : []) as string[]} onChange={(keywords) => set({ keywords })} placeholder="price, menu, hours" />
           <Select aria-label="Matching" value={str(v.matchingMethod) || "contains"} onChange={(e) => set({ matchingMethod: e.target.value })}>
             <option value="contains">Contains</option>
@@ -250,7 +251,7 @@ function ConditionEditor({
         </div>
       )}
       {c.type === "timestamp" && (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Select aria-label="Period" className="h-9" value={str(v.timePeriod) || "working-hours"} onChange={(e) => set({ timePeriod: e.target.value, operator: "is-within" })}>
             <option value="working-hours">Working hours</option>
             <option value="specific-time">A specific time</option>
@@ -282,7 +283,7 @@ function ConditionEditor({
         </div>
       )}
       {c.type === "contact-attribute" && (
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <Select aria-label="Attribute" className="h-9" value={str(v.attribute)} onChange={(e) => set({ attribute: e.target.value })}>
             <option value="">Choose an attribute</option>
             {attributes.map((a) => (
@@ -399,11 +400,16 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
         </Select>
       )
     case "start-ai-agent":
-      return <p className="text-sm text-muted">The AI agent replies from your knowledge base and hands the chat to your team when it can&apos;t help.</p>
+      return (
+        <div className="space-y-2">
+          <AiBotSelect value={str(config.ai_chatbot_id)} onChange={(id) => set({ ai_chatbot_id: id })} />
+          <p className="text-sm text-muted">The AI agent replies from your knowledge base and hands the chat to your team when the customer asks for a person.</p>
+        </div>
+      )
     case "route-chat":
       return (
         <div className="space-y-2">
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Select aria-label="Teammate" value={str(config.assignee_id)} onChange={(e) => set({ assignee_id: e.target.value, team_id: e.target.value ? "" : config.team_id })}>
               <option value="">No specific teammate</option>
               {opts(users.data)}
@@ -421,7 +427,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
       )
     case "update-contact-attribute":
       return (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Select aria-label="Attribute" value={str(config.key)} onChange={(e) => set({ key: e.target.value })}>
             <option value="">Choose an attribute</option>
             {(Array.isArray(attrs.data) ? attrs.data : []).map((a) => (
@@ -467,7 +473,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
     case "send-payment-request":
     case "send-creem-payment-request":
       return (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Field label="Amount" required>
             <Input type="number" min={1} step="0.01" value={str(config.amount)} onChange={(e) => set({ amount: e.target.value === "" ? "" : Number(e.target.value) })} />
           </Field>
@@ -625,7 +631,7 @@ function RuleDialog({ open, rule, onClose }: { open: boolean; rule: Rule | null;
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
           <Field label="Rule name" required>
             <Input value={name} disabled={builtIn} onChange={(e) => setName(e.target.value)} placeholder="Reply to pricing questions" />
           </Field>

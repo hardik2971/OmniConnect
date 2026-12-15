@@ -10,8 +10,10 @@ use App\Models\Conversation;
 use App\Models\MediaUpload;
 use App\Models\Message;
 use App\Models\MessageTemplate;
+use App\Models\TeamInboxSetting;
 use App\Models\User;
 use App\Services\Campaigns\TrackedLinkService;
+use App\Services\Channels\ChannelSender;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use App\Support\Realtime;
 use App\Support\Tenant;
@@ -19,7 +21,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * The single outbound path to WhatsApp for every module (inbox, bot, campaigns, sequences, public API).
+ * The single outbound path for every module (inbox, bot, campaigns, sequences, public API): WhatsApp here, every other
+ * channel through ChannelSender.
  * Persists the Message (pending → sent | failed), updates the conversation preview/timestamps and
  * broadcasts. Never throws for Meta/business-rule errors: the returned Message carries status=failed
  * with error_code/error_message instead.
@@ -34,6 +37,10 @@ class OutboundMessageService
     public const ERR_BLOCKED = 'CONTACT_BLOCKED';
 
     public const ERR_WINDOW = '131047';
+
+    public const ERR_NO_NUMBER = 'NO_NUMBER';
+
+    public const ERR_WHATSAPP_ONLY = 'WHATSAPP_ONLY';
 
     public function __construct(
         private WhatsAppCloudService $cloud,
@@ -61,7 +68,7 @@ class OutboundMessageService
         if ($senderType !== 'user' || ! $sender || ! $businessId || trim((string) $sender->name) === '') {
             return $body;
         }
-        $on = \App\Models\TeamInboxSetting::withoutGlobalScope('business')
+        $on = TeamInboxSetting::withoutGlobalScope('business')
             ->where('business_id', $businessId)->where('user_id', $sender->id)->value('show_agent_name');
 
         return $on ? '*'.trim($sender->name)."*:\n".$body : $body;
@@ -168,6 +175,9 @@ class OutboundMessageService
     public function react(Message $target, string $emoji, ?User $sender): Message
     {
         $conversation = $target->conversation()->with('contact')->firstOrFail();
+        if (! $conversation->isWhatsapp()) {
+            throw new WhatsAppException('Reactions are only available in WhatsApp chats.', null, 422);
+        }
         $business = Business::findOrFail($conversation->business_id);
         if (! $target->wamid) {
             throw new WhatsAppException('This message has no WhatsApp id yet and cannot be reacted to.', null, 422);
@@ -262,17 +272,17 @@ class OutboundMessageService
     {
         $c->loadMissing('contact');
         $business = Business::find($c->business_id);
-        $error = $this->precheck($business, $c, $needsWindow);
+        $error = $c->isWhatsapp() ? $this->precheck($business, $c, $needsWindow) : $this->precheckChannel($c, $message);
 
         if ($error === null) {
             try {
-                $result = $send($business, $c->contact->wa_id, $message->reply_to_wamid);
+                $result = $c->isWhatsapp() ? $send($business, $c->contact->wa_id, $message->reply_to_wamid) : app(ChannelSender::class)->deliver($c, $message, $sender);
                 $message->forceFill(['wamid' => $result['wamid'] ?? null, 'status' => 'sent', 'sent_at' => now(), 'error_code' => null, 'error_message' => null])->save();
             } catch (WhatsAppException $e) {
                 $error = [$e->metaCode ? (string) $e->metaCode : 'SEND_FAILED', $e->getMessage()];
             } catch (\Throwable $e) {
-                Log::warning('Outbound WhatsApp send failed', ['message_id' => $message->id, 'error' => $e->getMessage()]);
-                $error = ['SEND_FAILED', 'Could not reach WhatsApp: '.$e->getMessage()];
+                Log::warning('Outbound send failed', ['message_id' => $message->id, 'channel' => $c->channel, 'error' => $e->getMessage()]);
+                $error = ['SEND_FAILED', $c->isWhatsapp() ? 'Could not reach WhatsApp: '.$e->getMessage() : 'The message could not be sent. Try again.'];
             }
         }
 
@@ -291,12 +301,32 @@ class OutboundMessageService
     }
 
     /** @return array{0: string, 1: string}|null [code, message] */
+    private function precheckChannel(Conversation $c, Message $message): ?array
+    {
+        if ($c->contact?->is_blocked) {
+            return [self::ERR_BLOCKED, 'This contact is blocked. Unblock them to send messages.'];
+        }
+        $kind = $message->payload['interactive']['type'] ?? null;
+        if ($message->type === 'template' || ($kind && ! in_array($kind, ['button', 'list'], true))) {
+            return [self::ERR_WHATSAPP_ONLY, 'WhatsApp templates, forms and product cards can\'t be shown in this chat. They only work on WhatsApp.'];
+        }
+        if (! $c->isWindowOpen()) {
+            return [self::ERR_WINDOW, (Conversation::CHANNELS[$c->channel] ?? 'This channel').' only allows answers for 24 hours after the customer\'s last message. Wait until they write again.'];
+        }
+
+        return null;
+    }
+
+    /** @return array{0: string, 1: string}|null [code, message] */
     private function precheck(?Business $business, Conversation $c, bool $needsWindow): ?array
     {
         if (! $business || ! $business->phone_number_id || ! $business->access_token) {
             return [self::ERR_NOT_CONNECTED, 'WhatsApp is not connected for this business. Connect a WhatsApp Business Account first.'];
         }
-        if ($c->contact?->is_blocked) {
+        if (! $c->contact?->wa_id) {
+            return [self::ERR_NO_NUMBER, 'This contact has no WhatsApp number.'];
+        }
+        if ($c->contact->is_blocked) {
             return [self::ERR_BLOCKED, 'This contact is blocked. Unblock them to send messages.'];
         }
         if ($needsWindow && ! $c->isWindowOpen()) {

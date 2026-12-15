@@ -42,6 +42,18 @@
   --bubble-in: #ffffff;
   --chat-wall: #e8efe9;
 
+  /* Categorical tints a workspace picks for pipeline stages and staff. */
+  --tint-green: #12a150;
+  --tint-blue: #2f6fe4;
+  --tint-indigo: #5b5bd6;
+  --tint-purple: #8e4ec6;
+  --tint-pink: #d6409f;
+  --tint-amber: #c27c0e;
+  --tint-teal: #0d9488;
+  --tint-cyan: #0891b2;
+  --tint-red: #e5484d;
+  --tint-slate: #64748b;
+
   --shadow-sm: 0 1px 2px rgba(6, 43, 42, 0.06), 0 1px 1px rgba(6, 43, 42, 0.04);
   --shadow-md: 0 8px 24px -12px rgba(6, 43, 42, 0.22), 0 2px 6px -2px rgba(6, 43, 42, 0.08);
   --shadow-lg: 0 24px 60px -24px rgba(6, 43, 42, 0.35);
@@ -83,6 +95,17 @@
   --bubble-out: #0f4436;
   --bubble-in: #12302b;
   --chat-wall: #071917;
+
+  --tint-green: #34d37c;
+  --tint-blue: #6d9cff;
+  --tint-indigo: #9494ff;
+  --tint-purple: #c08aec;
+  --tint-pink: #f27ac2;
+  --tint-amber: #f2b544;
+  --tint-teal: #2dd4bf;
+  --tint-cyan: #38c8e6;
+  --tint-red: #ff6b70;
+  --tint-slate: #94a3b8;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 8px 24px -12px rgba(0, 0, 0, 0.6);

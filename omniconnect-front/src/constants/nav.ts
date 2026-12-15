@@ -1,6 +1,6 @@
 import {
-  BarChart3, Bell, BookOpen, Bot, Cable, CreditCard, HelpCircle, LayoutDashboard, Megaphone,
-  MessagesSquare, Phone, Settings, ShoppingBag, Users, UsersRound, Workflow,
+  BarChart3, Bell, BookOpen, Bot, Cable, CalendarDays, CreditCard, HelpCircle, LayoutDashboard, Megaphone,
+  Kanban, MessagesSquare, Phone, Settings, ShoppingBag, Users, UsersRound, Workflow,
   type LucideIcon,
 } from "lucide-react"
 import type { AppModule } from "@/lib/rbac"
@@ -34,7 +34,19 @@ export const NAV: NavGroup[] = [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, module: "dashboard" },
       { label: "Team inbox", href: "/inbox", icon: MessagesSquare, module: "inbox", badge: "inbox" },
       { label: "Groups", href: "/groups", icon: UsersRound, module: "inbox" },
-      { label: "Calls", href: "/calling", icon: Phone, module: "inbox" },
+      {
+        label: "Calls",
+        href: "/calling",
+        icon: Phone,
+        anyOf: ["inbox", "automation", "campaigns"],
+        children: [
+          { label: "WhatsApp calls", href: "/calling", module: "inbox" },
+          { label: "Phone calls", href: "/calling/phone", module: "inbox" },
+          { label: "Voice bots", href: "/calling/voice-bots", module: "automation" },
+          { label: "Voice campaigns", href: "/calling/voice-campaigns", module: "campaigns" },
+          { label: "Phone numbers", href: "/calling/numbers", module: "settings" },
+        ],
+      },
       { label: "Notifications", href: "/notifications", icon: Bell, module: "inbox", badge: "notifications" },
     ],
   },
@@ -48,9 +60,22 @@ export const NAV: NavGroup[] = [
         module: "contacts",
         children: [
           { label: "All contacts", href: "/contacts" },
+          { label: "Ad leads", href: "/contacts/leads" },
           { label: "Segments", href: "/contacts/segments" },
           { label: "Attributes", href: "/contacts/attributes" },
           { label: "Import", href: "/contacts/import" },
+        ],
+      },
+      { label: "Pipelines", href: "/pipelines", icon: Kanban, module: "crm" },
+      {
+        label: "Calendar",
+        href: "/calendar",
+        icon: CalendarDays,
+        module: "crm",
+        children: [
+          { label: "Appointments", href: "/calendar" },
+          { label: "Booking links", href: "/calendar/links" },
+          { label: "Staff", href: "/calendar/staff" },
         ],
       },
       {
@@ -61,6 +86,8 @@ export const NAV: NavGroup[] = [
         children: [
           { label: "All campaigns", href: "/campaigns", module: "campaigns" },
           { label: "Scheduled", href: "/campaigns/scheduled", module: "campaigns" },
+          { label: "Meta ads", href: "/campaigns/ads", module: "campaigns" },
+          { label: "Social posts", href: "/campaigns/social", module: "campaigns" },
           { label: "Template library", href: "/campaigns/templates", module: "templates" },
           { label: "Your templates", href: "/campaigns/templates/your", module: "templates" },
         ],
@@ -73,6 +100,7 @@ export const NAV: NavGroup[] = [
         children: [
           { label: "Rules", href: "/automations" },
           { label: "Chatbots", href: "/automations/chatbots" },
+          { label: "AI agents", href: "/automations/ai-agents" },
           { label: "Drips", href: "/automations/drips" },
           { label: "Sequences", href: "/automations/sequences" },
           { label: "WhatsApp Flows", href: "/automations/whatsapp-flows" },
@@ -95,6 +123,8 @@ export const NAV: NavGroup[] = [
           { label: "Order automations", href: "/commerce/order-automations" },
           { label: "Checkout", href: "/commerce/checkout" },
           { label: "Payments", href: "/commerce/payments" },
+          { label: "Discounts", href: "/commerce/discounts" },
+          { label: "WooCommerce", href: "/commerce/woocommerce" },
           { label: "Shopify store", href: "/commerce/shopify" },
           { label: "Shopify orders", href: "/commerce/shopify-orders" },
           { label: "Abandoned carts", href: "/commerce/abandoned-carts" },
@@ -109,6 +139,7 @@ export const NAV: NavGroup[] = [
         children: [
           { label: "API access", href: "/connectors/api" },
           { label: "Webhooks", href: "/connectors/webhooks" },
+          { label: "API reference", href: "/connectors/reference" },
           { label: "Integrations", href: "/connectors/integrations" },
         ],
       },
@@ -120,6 +151,7 @@ export const NAV: NavGroup[] = [
         children: [
           { label: "Inbox", href: "/analytics/inbox" },
           { label: "WhatsApp calls", href: "/analytics/whatsapp-calls" },
+          { label: "Cart recovery", href: "/analytics/cart-recovery" },
         ],
       },
     ],
@@ -140,7 +172,15 @@ export const NAV: NavGroup[] = [
         ],
       },
       { label: "Settings", href: "/settings", icon: Settings },
-      { label: "Help", href: "/help", icon: HelpCircle },
+      {
+        label: "Help",
+        href: "/help",
+        icon: HelpCircle,
+        children: [
+          { label: "Guides", href: "/help" },
+          { label: "Support tickets", href: "/help/tickets" },
+        ],
+      },
     ],
   },
 ]

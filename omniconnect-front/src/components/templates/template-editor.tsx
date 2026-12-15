@@ -17,6 +17,9 @@ import { Tabs } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
+import { MediaField } from "@/components/shared/media-field"
+import { CarouselEditor, blankCarousel, carouselComponent, carouselFrom, carouselProblem, type CarouselState } from "@/components/templates/carousel-editor"
+import { ownMedia } from "@/components/templates/template-values"
 import { WhatsAppPreview, templateVariables } from "@/components/templates/whatsapp-preview"
 import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { ApiError, errorMessage } from "@/lib/http"
@@ -31,16 +34,38 @@ interface State {
   language: string
   headerFormat: HeaderFormat
   headerText: string
+  /** Sample file of a media header. */
+  headerMedia: string
   body: string
   footer: string
   buttons: TemplateButton[]
   samples: Record<string, string>
+  /** Set = the message carries a row of cards in place of a header, footer and buttons. */
+  carousel: CarouselState | null
 }
 
 const LANGUAGES = [
   ["en", "English"], ["en_US", "English (US)"], ["en_GB", "English (UK)"], ["hi", "Hindi"], ["es", "Spanish"], ["pt_BR", "Portuguese (BR)"],
   ["ar", "Arabic"], ["fr", "French"], ["de", "German"], ["id", "Indonesian"], ["it", "Italian"], ["ta", "Tamil"], ["te", "Telugu"], ["mr", "Marathi"], ["bn", "Bengali"],
 ]
+
+/** Key of the header variable's sample; the body's own {{1}} is a different value. */
+const HEADER_SAMPLE = "header"
+const EDITABLE = ["HEADER", "BODY", "FOOTER", "BUTTONS", "CAROUSEL"]
+const EDITABLE_BUTTONS = ["QUICK_REPLY", "URL", "PHONE_NUMBER", "COPY_CODE"]
+/** WhatsApp's caps; quick replies only count towards the total of 10. */
+const BUTTON_CAPS: Partial<Record<TemplateButton["type"], number>> = { URL: 2, PHONE_NUMBER: 1, COPY_CODE: 1 }
+
+/** True when saving from this editor would drop part of the template (limited-time offer, flow button …). */
+function hasMore(components: TemplateComponent[]): boolean {
+  return components.some(
+    (c) =>
+      !EDITABLE.includes(c.type) ||
+      c.format === "LOCATION" ||
+      (c.buttons ?? []).some((b) => !EDITABLE_BUTTONS.includes(b.type)) ||
+      (c.cards ?? []).some((card) => hasMore(card.components) || card.components.some((x) => x.format === "TEXT" || x.format === "DOCUMENT")),
+  )
+}
 
 /** Sample values Meta saw at review time (`example.body_text[0]`), keyed by variable name. */
 function samplesFrom(body?: TemplateComponent): Record<string, string> {
@@ -49,6 +74,11 @@ function samplesFrom(body?: TemplateComponent): Record<string, string> {
   const out: Record<string, string> = {}
   if (Array.isArray(ex)) names.forEach((n, i) => (ex[i] !== undefined && ex[i] !== null ? (out[n] = String(ex[i])) : null))
   return out
+}
+
+function headerSample(h?: TemplateComponent): Record<string, string> {
+  const v = (h?.example as { header_text?: unknown[] } | undefined)?.header_text?.[0]
+  return v === undefined || v === null ? {} : { [HEADER_SAMPLE]: String(v) }
 }
 
 function fromComponents(components: TemplateComponent[], base: Partial<State>): State {
@@ -60,18 +90,25 @@ function fromComponents(components: TemplateComponent[], base: Partial<State>): 
     language: base.language ?? "en",
     headerFormat: (h?.format as HeaderFormat) ?? "NONE",
     headerText: h?.text ?? "",
+    headerMedia: ownMedia(h),
     body: components.find((c) => c.type === "BODY")?.text ?? "",
     footer: components.find((c) => c.type === "FOOTER")?.text ?? "",
     buttons: components.find((c) => c.type === "BUTTONS")?.buttons ?? [],
-    samples: samplesFrom(body),
+    samples: { ...samplesFrom(body), ...headerSample(h) },
+    carousel: ((c) => (c ? carouselFrom(c) : null))(components.find((c) => c.type === "CAROUSEL")),
   }
 }
 
 function toComponents(s: State): TemplateComponent[] {
   const out: TemplateComponent[] = []
   const vars = templateVariables([{ type: "BODY", text: s.body }])
-  if (s.headerFormat !== "NONE") out.push({ type: "HEADER", format: s.headerFormat, text: s.headerFormat === "TEXT" ? s.headerText : undefined })
-  out.push({ type: "BODY", text: s.body, example: vars.length ? { body_text: [vars.map((v) => s.samples[v] || v)] } : undefined })
+  const text: TemplateComponent = { type: "BODY", text: s.body, example: vars.length ? { body_text: [vars.map((v) => s.samples[v] || v)] } : undefined }
+  if (s.carousel) return [text, carouselComponent(s.carousel)]
+  if (s.headerFormat === "TEXT") {
+    const inHeader = templateVariables([{ type: "HEADER", format: "TEXT", text: s.headerText }])
+    out.push({ type: "HEADER", format: "TEXT", text: s.headerText, example: inHeader.length ? { header_text: [s.samples[HEADER_SAMPLE] || inHeader[0]] } : undefined })
+  } else if (s.headerFormat !== "NONE") out.push({ type: "HEADER", format: s.headerFormat, media_url: s.headerMedia || undefined })
+  out.push(text)
   if (s.footer.trim()) out.push({ type: "FOOTER", text: s.footer })
   if (s.buttons.length) out.push({ type: "BUTTONS", buttons: s.buttons })
   return out
@@ -94,6 +131,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
   const body = useRef<HTMLTextAreaElement>(null)
   const set = (p: Partial<State>) => setS((x) => ({ ...x, ...p }))
   const vars = templateVariables([{ type: "BODY", text: s.body }])
+  const headerVars = s.headerFormat === "TEXT" ? templateVariables([{ type: "HEADER", format: "TEXT", text: s.headerText }]) : []
   const components = toComponents(s)
 
   const wrap = (mark: string) => {
@@ -117,6 +155,8 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
 
   const addButton = (type: TemplateButton["type"]) => {
     if (s.buttons.length >= 10) return toast.error("WhatsApp allows up to 10 buttons.")
+    const cap = BUTTON_CAPS[type]
+    if (cap && s.buttons.filter((b) => b.type === type).length >= cap) return toast.error(`WhatsApp allows ${cap === 1 ? "one button" : `${cap} buttons`} of this kind.`)
     const b: TemplateButton =
       type === "URL" ? { type, text: "Visit website", url: "https://" } : type === "PHONE_NUMBER" ? { type, text: "Call us", phone_number: "+" } : type === "COPY_CODE" ? { type, example: "SAVE20" } : { type: "QUICK_REPLY", text: "" }
     set({ buttons: [...s.buttons, b] })
@@ -130,7 +170,14 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
     if (!s.body.trim()) e.body = "The message body is required."
     if (s.body.length > LIMITS.body) e.body = `Keep the body under ${LIMITS.body} characters.`
     if (/^\s*\{\{|\}\}\s*$/.test(s.body)) e.body = "Meta rejects bodies that start or end with a variable."
-    if (s.headerFormat === "TEXT" && !s.headerText.trim()) e.header = "Add header text or choose no header."
+    if (s.carousel) {
+      const problem = carouselProblem(s.carousel, false)
+      if (problem) e.cards = problem
+    } else if (s.buttons.some((b) => b.type === "URL" && b.url.includes("{{") && !b.example?.[0]?.trim())) e.buttons = "Give a sample of the full address, so Meta can review the link."
+    if (!s.carousel && s.headerFormat === "TEXT" && !s.headerText.trim()) e.header = "Add header text or choose no header."
+    if (s.carousel) delete e.header
+    else if (headerVars.length > 1) e.header = "WhatsApp allows one variable in the header."
+    else if (headerVars.length && !s.samples[HEADER_SAMPLE]?.trim()) e.header = "Give a sample value for the header variable so Meta can review it."
     if (vars.some((v) => !s.samples[v]?.trim())) e.samples = "Give a sample value for every variable so Meta can review it."
     setErrors(e)
     return Object.keys(e).length === 0
@@ -143,6 +190,11 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
       return
     }
     if (submit && !validate()) return
+    const cards = s.carousel && carouselProblem(s.carousel, true)
+    if (cards) {
+      setErrors({ cards })
+      return
+    }
     setSaving(submit ? "submit" : "draft")
     try {
       const saved = editingId
@@ -212,11 +264,11 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
         }
       />
       {connected === false && !submitted && <ConnectWhatsAppNotice className="mb-5" />}
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-5">
           <Card>
             <CardHeader title="Basics" />
-            <CardBody className="grid gap-4 sm:grid-cols-3">
+            <CardBody className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field label="Name" error={errors.name} hint="e.g. order_shipped_v2" className="sm:col-span-3" required>
                 <Input
                   value={s.name}
@@ -228,7 +280,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
                 <Tabs<State["category"]>
                   size="sm"
                   value={s.category}
-                  onChange={(category) => set({ category })}
+                  onChange={(category) => set({ category, ...(category === "AUTHENTICATION" ? { carousel: null } : {}) })}
                   items={[
                     { value: "MARKETING", label: "Marketing" },
                     { value: "UTILITY", label: "Utility" },
@@ -245,16 +297,30 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
                   ))}
                 </Select>
               </Field>
+              {s.category !== "AUTHENTICATION" && (
+                <Field label="Format" className="sm:col-span-3" hint={s.carousel ? "A message with 2 to 10 cards, each with a picture or video and buttons." : undefined}>
+                  <Tabs<"standard" | "carousel">
+                    size="sm"
+                    value={s.carousel ? "carousel" : "standard"}
+                    onChange={(f) => set({ carousel: f === "carousel" ? (s.carousel ?? blankCarousel()) : null })}
+                    items={[
+                      { value: "standard", label: "One message" },
+                      { value: "carousel", label: "Carousel" },
+                    ]}
+                  />
+                </Field>
+              )}
             </CardBody>
           </Card>
 
+          {!s.carousel && (
           <Card>
             <CardHeader title="Header" description="Optional. A title line or a photo, video or document." />
             <CardBody className="space-y-3">
               <Tabs<HeaderFormat>
                 size="sm"
                 value={s.headerFormat}
-                onChange={(headerFormat) => set({ headerFormat })}
+                onChange={(headerFormat) => set({ headerFormat, headerMedia: "" })}
                 items={[
                   { value: "NONE", label: "None" },
                   { value: "TEXT", label: "Text" },
@@ -268,11 +334,22 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
                   <Input value={s.headerText} maxLength={LIMITS.header} onChange={(e) => set({ headerText: e.target.value })} placeholder="Your order is on its way" />
                 </Field>
               )}
+              {headerVars.length > 0 && (
+                <Input
+                  aria-label="Sample for the header variable"
+                  placeholder={`Sample for {{${headerVars[0]}}} in the header`}
+                  value={s.samples[HEADER_SAMPLE] ?? ""}
+                  onChange={(e) => set({ samples: { ...s.samples, [HEADER_SAMPLE]: e.target.value } })}
+                />
+              )}
               {["IMAGE", "VIDEO", "DOCUMENT"].includes(s.headerFormat) && (
-                <p className="text-[13px] text-muted">You attach the actual file when you send a campaign with this template.</p>
+                <Field hint="Meta looks at this file during the review. You can send another one with each campaign.">
+                  <MediaField label="Header file" format={s.headerFormat} value={s.headerMedia} onChange={(headerMedia) => set({ headerMedia })} />
+                </Field>
               )}
             </CardBody>
           </Card>
+          )}
 
           <Card>
             <CardHeader
@@ -313,7 +390,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
                 {vars.length > 0 && (
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
                     <p className="mb-2 text-[13px] font-medium">Sample values for review</p>
-                    <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {vars.map((v) => (
                         <Input key={v} aria-label={`Sample for ${v}`} placeholder={`Sample for {{${v}}}`} value={s.samples[v] ?? ""} onChange={(e) => set({ samples: { ...s.samples, [v]: e.target.value } })} />
                       ))}
@@ -325,6 +402,10 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
             </CardBody>
           </Card>
 
+          {s.carousel ? (
+            <CarouselEditor value={s.carousel} onChange={(carousel) => { set({ carousel }); if (errors.cards) setErrors(({ cards: _, ...rest }) => rest) }} error={errors.cards} />
+          ) : (
+          <>
           <Card>
             <CardHeader title="Footer" description="Optional small print, like how to opt out." />
             <CardBody>
@@ -335,7 +416,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
           </Card>
 
           <Card>
-            <CardHeader title="Buttons" description="Up to 10. Quick replies come back to your inbox as messages." />
+            <CardHeader title="Buttons" description="Up to 10, of which 2 websites, 1 call and 1 copy code. Quick replies come back to your inbox as messages." />
             <CardBody className="space-y-3">
               <AnimatePresence initial={false}>
                 {s.buttons.map((b, i) => (
@@ -345,6 +426,9 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
                       <Input className="h-9 flex-1" maxLength={LIMITS.button} placeholder="Button text" value={b.text ?? ""} onChange={(e) => setButton(i, { text: e.target.value })} aria-label="Button text" />
                     )}
                     {b.type === "URL" && <Input className="h-9 flex-1" placeholder="https://" value={b.url} onChange={(e) => setButton(i, { url: e.target.value } as Partial<TemplateButton>)} aria-label="URL" />}
+                    {b.type === "URL" && b.url.includes("{{") && (
+                      <Input className="order-last h-9 w-full" placeholder="Sample of the full address, for Meta's review" value={b.example?.[0] ?? ""} onChange={(e) => setButton(i, { example: [e.target.value] } as Partial<TemplateButton>)} aria-label="Sample address" />
+                    )}
                     {b.type === "PHONE_NUMBER" && (
                       <Input className="h-9 flex-1" placeholder="+14155550100" value={b.phone_number} onChange={(e) => setButton(i, { phone_number: e.target.value } as Partial<TemplateButton>)} aria-label="Phone number" />
                     )}
@@ -357,6 +441,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
                   </motion.div>
                 ))}
               </AnimatePresence>
+              {errors.buttons && <p className="text-xs text-danger">{errors.buttons}</p>}
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => addButton("QUICK_REPLY")}>
                   <Reply /> Quick reply
@@ -376,10 +461,12 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
               </div>
             </CardBody>
           </Card>
+          </>
+          )}
         </div>
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <p className="mb-3 text-center text-[13px] text-muted">Live preview</p>
-          <WhatsAppPreview components={components} variables={s.samples} />
+          <WhatsAppPreview components={components} variables={s.samples} cards={s.carousel?.cards.map((c) => ({ vars: c.samples }))} />
         </aside>
       </div>
       <Dialog
@@ -430,6 +517,21 @@ export function TemplateEditorView() {
       </div>
     )
   if (q?.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
+
+  const source = existing.data?.components ?? catalog.data?.components
+  if (source && hasMore(source))
+    return (
+      <>
+        <PageHeader
+          back="/campaigns/templates/your"
+          title={existing.data?.name ?? catalog.data?.name ?? "Template"}
+          description="This template has parts this editor can't change, like a form button or a limited-time offer. Edit it in Meta's WhatsApp Manager, then sync your templates."
+        />
+        <div className="mx-auto max-w-sm">
+          <WhatsAppPreview components={source} />
+        </div>
+      </>
+    )
 
   const initial: State = existing.data
     ? fromComponents(existing.data.components, existing.data as Partial<State>)

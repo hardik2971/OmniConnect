@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
-import { ArrowDownLeft, ArrowUpRight, Bot, Clock, Inbox, Megaphone, MessageCircleReply, Plus, Send, Users } from "lucide-react"
+import { ArrowDownLeft, ArrowUpRight, Bot, CheckCheck, Clock, Inbox, Megaphone, MessageCircleReply, MessagesSquare, Plus, RefreshCw, Send, Users } from "lucide-react"
 import { dashboardApi } from "@/api/dashboard.api"
 import { PageHeader } from "@/components/shared/page-header"
 import { pctChange, StatCard } from "@/components/shared/stat-card"
@@ -18,8 +18,11 @@ import { Avatar } from "@/components/ui/avatar"
 import { StatusBadge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton, SkeletonRows } from "@/components/ui/skeleton"
-import { buttonClass } from "@/components/ui/button"
-import { cn, formatDuration, formatPercent, timeAgo } from "@/lib/utils"
+import { Button, buttonClass } from "@/components/ui/button"
+import { FunnelBars } from "@/components/campaigns/campaign-stats"
+import { activityText } from "@/lib/activity"
+import { T, useT } from "@/lib/i18n"
+import { cn, formatDuration, formatNumber, formatPercent, timeAgo } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
 
 function greeting() {
@@ -36,23 +39,23 @@ function LivePulse({ open, unassigned, bot, loading }: { open?: number; unassign
           <span className="absolute inline-flex size-full animate-pulse-ring rounded-full bg-primary" />
           <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
         </span>
-        Live in your inbox
+        <T>Live in your inbox</T>
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-x-10 gap-y-4">
         <div>
           <div className="font-display text-[56px] font-semibold leading-none tracking-tight tabular-nums">
             {loading ? <Skeleton className="h-14 w-28 opacity-30" /> : <AnimatedCounter value={open ?? 0} />}
           </div>
-          <p className="mt-1 text-sm text-lagoon-fg/75">open conversations</p>
+          <p className="mt-1 text-sm text-lagoon-fg/75"><T>open conversations</T></p>
         </div>
         <div className="flex gap-8 pb-1">
           <div>
             <p className="font-display text-2xl font-semibold tabular-nums">{loading ? "–" : <AnimatedCounter value={unassigned ?? 0} />}</p>
-            <p className="text-xs text-lagoon-fg/70">waiting for an agent</p>
+            <p className="text-xs text-lagoon-fg/70"><T>waiting for an agent</T></p>
           </div>
           <div>
             <p className="font-display text-2xl font-semibold tabular-nums">{loading ? "–" : <AnimatedCounter value={bot ?? 0} />}</p>
-            <p className="text-xs text-lagoon-fg/70">handled by chatbots</p>
+            <p className="text-xs text-lagoon-fg/70"><T>handled by chatbots</T></p>
           </div>
         </div>
       </div>
@@ -60,7 +63,7 @@ function LivePulse({ open, unassigned, bot, loading }: { open?: number; unassign
         href="/inbox"
         className="mt-6 inline-flex items-center gap-2 rounded-[10px] bg-white px-4 py-2 text-sm font-semibold text-lagoon transition-transform hover:-translate-y-0.5 active:scale-[0.98]"
       >
-        <Inbox className="size-4" /> Open team inbox
+        <Inbox className="size-4" /> <T>Open team inbox</T>
       </Link>
       {/* drifting bubbles */}
       <div aria-hidden className="pointer-events-none absolute -right-6 top-6 hidden w-56 space-y-2 md:block">
@@ -80,21 +83,28 @@ function LivePulse({ open, unassigned, bot, loading }: { open?: number; unassign
 
 export function DashboardView() {
   const user = useAuthStore((s) => s.user)
+  const t = useT()
   const [range, setRange] = useState<RangeKey>("7d")
   const q = useQuery({ queryKey: ["dashboard", range], queryFn: () => dashboardApi.overview({ range }) })
   const d = q.data
   const loading = q.isLoading
+  const days = range === "7d" ? 7 : range === "30d" ? 30 : 90
+  const funnel = d?.campaign_funnel
+  const automated = d?.conversations_in_range ? ((d.automated_conversations ?? 0) / d.conversations_in_range) * 100 : 0
 
   return (
     <>
       <PageHeader
-        title={`${greeting()}, ${user?.name?.split(" ")[0] ?? "there"}`}
+        title={`${t(greeting())}${user?.name ? `, ${user.name.split(" ")[0]}` : ""}`}
         description="Here's how your WhatsApp channel is doing."
         actions={
           <>
             <DateRange value={range} onChange={setRange} />
+            <Button variant="outline" size="icon" aria-label="Refresh" loading={q.isFetching && !loading} onClick={() => void q.refetch()}>
+              {(!q.isFetching || loading) && <RefreshCw />}
+            </Button>
             <Link href="/campaigns/new" className={buttonClass("primary", "md")}>
-              <Plus /> New campaign
+              <Plus /> <T>New campaign</T>
             </Link>
           </>
         }
@@ -106,7 +116,7 @@ export function DashboardView() {
         </Card>
       ) : (
         <div className="space-y-6">
-          <div className="grid gap-6 xl:grid-cols-[1.25fr_1fr]">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.25fr_1fr]">
             <LivePulse open={d?.open_conversations} unassigned={d?.unassigned_conversations} bot={d?.bot_conversations} loading={loading} />
             <Stagger className="grid grid-cols-2 gap-4">
               <StaggerItem>
@@ -150,30 +160,91 @@ export function DashboardView() {
                   value={d?.average_response_time_seconds}
                   format={(n) => formatDuration(n)}
                   loading={loading}
-                  hint={`${d?.live_campaigns ?? 0} live campaigns`}
+                  hint={`${d?.live_campaigns ?? 0} live ${d?.live_campaigns === 1 ? "campaign" : "campaigns"}`}
                 />
               </StaggerItem>
             </Stagger>
           </div>
 
-          <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+          <Stagger className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <StaggerItem>
+              <StatCard label="Conversations" icon={<MessagesSquare />} value={d?.conversations_in_range} loading={loading} hint={`Last ${days} days`} />
+            </StaggerItem>
+            <StaggerItem>
+              <StatCard
+                label="Automated"
+                icon={<Bot />}
+                tone="accent"
+                value={automated}
+                format={(n) => formatPercent(n)}
+                loading={loading}
+                hint={`${formatNumber(d?.automated_conversations ?? 0)} ${d?.automated_conversations === 1 ? "chat" : "chats"} with a bot or AI reply`}
+              />
+            </StaggerItem>
+            <StaggerItem>
+              <StatCard label="Solved" icon={<CheckCheck />} tone="info" value={d?.resolved_in_range} loading={loading} hint={`Last ${days} days`} />
+            </StaggerItem>
+            <StaggerItem>
+              <StatCard
+                label="Delivered"
+                icon={<Send />}
+                value={d?.messages_in_range?.delivered}
+                loading={loading}
+                hint={`of ${formatNumber(d?.messages_in_range?.sent ?? 0)} sent, ${formatNumber(d?.messages_in_range?.failed ?? 0)} failed`}
+              />
+            </StaggerItem>
+          </Stagger>
+
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <ChartCard
+              title="Conversations"
+              description={`Chats customers wrote in each day, last ${days} days`}
+              data={d?.conversations_by_day}
+              loading={loading}
+              kind="bar"
+              series={[
+                { key: "total", label: t("All") },
+                { key: "automated", label: t("With a bot or AI reply") },
+              ]}
+            />
+            <Card>
+              <CardHeader title="Campaign results" description={`All campaigns, last ${days} days`} />
+              <CardBody>
+                {loading ? (
+                  <SkeletonRows rows={4} />
+                ) : !funnel?.sent ? (
+                  <EmptyState compact icon={<Megaphone />} title="No campaign messages" description="Nothing went out in this period." />
+                ) : (
+                  <FunnelBars
+                    total={funnel.sent}
+                    stages={[
+                      { label: t("Sent"), value: funnel.sent, color: "bg-primary/60" },
+                      { label: t("Delivered"), value: funnel.delivered, color: "bg-primary" },
+                      { label: t("Read"), value: funnel.opened, color: "bg-info" },
+                      { label: t("Replied"), value: funnel.replied, color: "bg-accent" },
+                    ]}
+                  />
+                )}
+              </CardBody>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <ChartCard
               title="Message volume"
-              description={`Sent and received each day, last ${range === "7d" ? 7 : range === "30d" ? 30 : 90} days`}
+              description={`Sent and received each day, last ${days} days`}
               data={d?.messages_by_day}
               loading={loading}
               series={[
-                { key: "sent", label: "Sent" },
-                { key: "received", label: "Received" },
+                { key: "sent", label: t("Sent") },
+                { key: "received", label: t("Received") },
               ]}
             />
             <Card>
               <CardHeader
                 title="Latest activity"
                 action={
-                  <Link href="/inbox" className="text-[13px] font-medium text-primary hover:underline">
-                    Inbox
-                  </Link>
+                  <Link href="/inbox" className="text-[13px] font-medium text-primary hover:underline"><T>Inbox</T></Link>
                 }
               />
               <CardBody className="pt-3">
@@ -191,7 +262,7 @@ export function DashboardView() {
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm font-medium">{m.contact_name || m.contact_phone}</span>
                               <span className="block truncate text-xs text-muted">
-                                {m.text || (m.type && m.type !== "text" ? `${m.type[0].toUpperCase()}${m.type.slice(1)} message` : m.direction === "inbound" ? "Sent you a message" : "You replied")}
+                                {activityText(m.text ?? null) || (m.type && m.type !== "text" ? `${m.type[0].toUpperCase()}${m.type.slice(1)} message` : m.direction === "inbound" ? "Sent you a message" : "You replied")}
                               </span>
                             </span>
                             <span className="flex flex-col items-end gap-1">
@@ -213,9 +284,7 @@ export function DashboardView() {
               title="Campaign performance"
               description="Your most recent broadcasts"
               action={
-                <Link href="/campaigns" className="text-[13px] font-medium text-primary hover:underline">
-                  All campaigns
-                </Link>
+                <Link href="/campaigns" className="text-[13px] font-medium text-primary hover:underline"><T>All campaigns</T></Link>
               }
             />
             <CardBody>
@@ -229,14 +298,14 @@ export function DashboardView() {
                   description="Send an approved template to a segment to start a conversation at scale."
                   action={
                     <Link href="/campaigns/new" className={buttonClass("primary", "sm")}>
-                      Create a campaign
+                      <T>Create a campaign</T>
                     </Link>
                   }
                 />
               ) : (
                 <div className="divide-y divide-border">
                   {d.campaigns.map((c) => (
-                    <Link key={c.id} href={`/campaigns/details?id=${c.id}`} className="grid items-center gap-3 py-3 sm:grid-cols-[1.4fr_1fr_repeat(3,90px)]">
+                    <Link key={c.id} href={`/campaigns/details?id=${c.id}`} className="grid grid-cols-1 items-center gap-3 py-3 sm:grid-cols-[1.4fr_1fr_repeat(3,90px)]">
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{c.name}</span>
                         <StatusBadge status={c.status} className="mt-1" />
@@ -275,7 +344,7 @@ function QuickStart() {
     { href: "/automations/chatbots", icon: Bot, title: "Build a chatbot", body: "Answer the common questions without an agent." },
   ]
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
       {items.map((i) => (
         <Link
           key={i.href}

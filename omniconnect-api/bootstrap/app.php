@@ -3,6 +3,8 @@
 use App\Http\Middleware\EnsureBusiness;
 use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\ResolveBusiness;
+use App\Http\Middleware\ThrottlePerRoute;
+use App\Http\Middleware\WidgetCors;
 use App\Support\ApiResponse;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -29,8 +31,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'business' => ResolveBusiness::class,
             'business.required' => EnsureBusiness::class,
             'role' => EnsureRole::class,
+            'throttle' => ThrottlePerRoute::class,
         ]);
+        // There is no "login" route here: API callers get a 401 (rendered below), anyone else goes to the app's sign-in page.
+        $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : rtrim((string) config('services.frontend_url'), '/').'/signin');
         $middleware->validateCsrfTokens(except: ['api/*']);
+        $middleware->prepend(WidgetCors::class); // before the app's own CORS rules, which allow only our two sites
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
@@ -57,7 +63,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return ApiResponse::error($e->getMessage() ?: 'Request failed.', $e->getStatusCode());
             }
         });
-        $exceptions->render(function (\Throwable $e, Request $request) {
+        $exceptions->render(function (Throwable $e, Request $request) {
             if ($request->is('api/*') && ! config('app.debug')) {
                 return ApiResponse::error('Something went wrong. Please try again.', 500);
             }

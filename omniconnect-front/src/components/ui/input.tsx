@@ -2,6 +2,7 @@
 
 import { forwardRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react"
 import { ChevronDown } from "lucide-react"
+import { useOptionTexts, useT, useTn } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 const field =
@@ -12,7 +13,9 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   trailing?: ReactNode
 }
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ className, icon, trailing, ...props }, ref) {
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ className, icon, trailing, ...rest }, ref) {
+  const t = useT()
+  const props = { ...rest, placeholder: rest.placeholder && t(rest.placeholder), "aria-label": rest["aria-label"] && t(rest["aria-label"]) }
   if (!icon && !trailing) return <input ref={ref} className={cn(field, "h-10", className)} {...props} />
   return (
     <div className="relative">
@@ -27,17 +30,19 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   { className, ...props },
   ref,
 ) {
-  return <textarea ref={ref} className={cn(field, "min-h-[96px] py-2.5 leading-relaxed", className)} {...props} />
+  const t = useT()
+  return <textarea ref={ref} className={cn(field, "min-h-[96px] py-2.5 leading-relaxed", className)} {...props} placeholder={props.placeholder && t(props.placeholder)} />
 })
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function Select(
   { className, children, ...props },
   ref,
 ) {
+  const options = useOptionTexts()
   return (
     <div className="relative">
       <select ref={ref} className={cn(field, "h-10 appearance-none pr-9", className)} {...props}>
-        {children}
+        {options(children)}
       </select>
       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
     </div>
@@ -65,16 +70,18 @@ export function Field({
   className?: string
   required?: boolean
 }) {
+  const t = useT()
+  const tn = useTn()
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       {label && (
         <Label htmlFor={htmlFor}>
-          {label}
+          {tn(label)}
           {required && <span className="ml-0.5 text-danger">*</span>}
         </Label>
       )}
       {children}
-      {error ? <p className="text-xs text-danger">{error}</p> : hint ? <p className="text-xs text-muted">{hint}</p> : null}
+      {error ? <p className="text-xs text-danger">{t(error)}</p> : hint ? <p className="text-xs text-muted">{tn(hint)}</p> : null}
     </div>
   )
 }

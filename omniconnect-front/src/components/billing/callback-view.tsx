@@ -9,6 +9,7 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react"
 import { buttonClass } from "@/components/ui/button"
 import { subscriptionsApi } from "@/api/billing.api"
 import { errorMessage } from "@/lib/http"
+import { T } from "@/lib/i18n"
 
 /** Landing page after the payment provider's checkout. Verifies, then returns to the plan page. */
 export function BillingCallbackView() {
@@ -65,7 +66,7 @@ export function BillingCallbackView() {
       </div>
       {state.kind === "failed" && (
         <Link href="/billing/your-plan" className={buttonClass("outline")}>
-          Back to billing
+          <T>Back to billing</T>
         </Link>
       )}
     </div>

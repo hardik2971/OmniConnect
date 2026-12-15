@@ -1,3 +1,6 @@
+"use client"
+
+import { useT } from "@/lib/i18n"
 import { cn, humanize } from "@/lib/utils"
 
 export type Tone = "neutral" | "primary" | "accent" | "success" | "warning" | "danger" | "info"
@@ -36,15 +39,16 @@ const STATUS_TONES: Record<string, Tone> = {
   connected: "success", published: "success", success: "success", solved: "neutral", answered: "success", captured: "success",
   sent: "primary", running: "primary", processing: "primary", open: "primary", live: "primary", fulfilled: "success",
   pending: "warning", scheduled: "accent", draft: "neutral", queued: "neutral", paused: "warning", created: "neutral", issued: "info",
-  failed: "danger", rejected: "danger", error: "danger", cancelled: "danger", canceled: "danger", expired: "danger", missed: "danger",
+  failed: "danger", rejected: "danger", error: "danger", cancelled: "danger", canceled: "danger", recovered: "success", "on-hold": "warning", expired: "danger", missed: "danger",
   blocked: "danger", disabled: "neutral", inactive: "neutral", refunded: "accent", deprecated: "neutral", unpaid: "warning",
 }
 
 export function StatusBadge({ status, className }: { status?: string | null; className?: string }) {
+  const t = useT()
   const key = (status ?? "").toLowerCase()
   return (
     <Badge tone={STATUS_TONES[key] ?? "neutral"} dot className={className}>
-      {humanize(status ?? "unknown")}
+      {t(humanize(status ?? "unknown"))}
     </Badge>
   )
 }

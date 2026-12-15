@@ -49,6 +49,7 @@ class DeliverConnectorWebhook implements ShouldQueue
         $body = json_encode($log->request_payload ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $timestamp = (string) time();
         $statusCode = null;
+        $started = microtime(true);
         try {
             $response = Http::timeout(15)->connectTimeout(5)
                 ->withHeaders([
@@ -69,6 +70,7 @@ class DeliverConnectorWebhook implements ShouldQueue
         $log->update([
             'status_code' => $statusCode,
             'response_body' => $responseBody,
+            'response_time_ms' => (int) round((microtime(true) - $started) * 1000),
             'retries_count' => max(0, $attempt - 1),
             'last_attempt_at' => now(),
         ]);

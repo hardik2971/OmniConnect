@@ -4,20 +4,20 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { clearAuthCookies, setAuthCookies, setRolesCookie } from "@/lib/auth-token"
 import { registerUnauthorizedHandler } from "@/lib/http"
-import type { AuthPayload, Business, Role, User } from "@/types/models"
+import type { AuthPayload, Business, Role, User, WorkspaceAccount } from "@/types/models"
 
 interface AuthState {
   token: string | null
   user: User | null
   business: Business | null
   roles: Role[]
-  /** Pending multi-business choice after login. */
-  accounts: (Business & { roles?: Role[] })[]
+  /** Every workspace this person belongs to. */
+  accounts: WorkspaceAccount[]
   challengeToken: string | null
   pendingEmail: string | null
   setSession: (p: AuthPayload) => void
-  setProfile: (p: { user: User; business: Business | null; roles: Role[] }) => void
-  setPending: (p: { accounts?: AuthState["accounts"]; challengeToken?: string | null; email?: string | null }) => void
+  setProfile: (p: { user: User; business: Business | null; roles: Role[]; accounts?: WorkspaceAccount[] }) => void
+  setPending: (p: { challengeToken?: string | null; email?: string | null }) => void
   updateUser: (patch: Partial<User>) => void
   updateBusiness: (patch: Partial<Business>) => void
   logout: () => void
@@ -41,17 +41,16 @@ export const useAuthStore = create<AuthState>()(
           user: p.user,
           business: p.business ?? null,
           roles,
-          accounts: [],
+          accounts: p.accounts ?? [],
           challengeToken: null,
         })
       },
-      setProfile: ({ user, business, roles }) => {
+      setProfile: ({ user, business, roles, accounts }) => {
         setRolesCookie(roles)
-        set({ user, business, roles })
+        set((s) => ({ user, business, roles, accounts: accounts ?? s.accounts }))
       },
-      setPending: ({ accounts, challengeToken, email }) =>
+      setPending: ({ challengeToken, email }) =>
         set((s) => ({
-          accounts: accounts ?? s.accounts,
           challengeToken: challengeToken === undefined ? s.challengeToken : challengeToken,
           pendingEmail: email === undefined ? s.pendingEmail : email,
         })),

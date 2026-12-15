@@ -8,8 +8,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class WhatsappFlowField extends TenantModel
 {
     public const TYPES = [
-        'short-answer', 'paragraph', 'single-choice', 'multi-choice', 'large-heading', 'small-text', 'opt-in', 'date',
+        'short-answer', 'paragraph', 'dropdown', 'single-choice', 'multi-choice', 'rating', 'large-heading', 'small-text', 'opt-in', 'date',
     ];
+
+    /** Types that need a list of options. */
+    public const CHOICE_TYPES = ['dropdown', 'single-choice', 'multi-choice'];
 
     /** Display-only types render text but collect no answer. */
     public const DISPLAY_TYPES = ['large-heading', 'small-text'];

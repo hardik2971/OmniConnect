@@ -7,11 +7,11 @@ use App\Models\Conversation;
 use App\Models\MediaUpload;
 use App\Models\Message;
 use App\Models\MessageTemplate;
+use App\Models\User;
 use App\Services\Connectors\DomainEvents;
 use App\Services\Connectors\PhoneNumber;
 use App\Services\Inbox\ConversationService;
 use App\Services\Inbox\OutboundMessageService;
-use App\Models\User;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -64,10 +64,11 @@ class PublicMessageController extends PublicApiController
         ]);
         $q = Message::query()->with('media');
         if ($request->filled('conversation_id')) {
-            if (! Str::isUuid($request->query('conversation_id')) || ! Conversation::query()->whereKey($request->query('conversation_id'))->exists()) {
+            $conversation = Str::isUuid($request->query('conversation_id')) ? Conversation::find($request->query('conversation_id')) : null;
+            if (! $conversation) {
                 return ApiResponse::error('Conversation not found.', 404);
             }
-            $q->where('conversation_id', $request->query('conversation_id'));
+            $q->visibleIn($conversation);
         }
         if ($request->filled('contact_id')) {
             if (! Str::isUuid($request->query('contact_id')) || ! Contact::query()->whereKey($request->query('contact_id'))->exists()) {

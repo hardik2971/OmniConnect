@@ -154,7 +154,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Name" required>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="VIP customers" />
           </Field>
@@ -186,7 +186,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
                     initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, x: 20 }}
-                    className="grid gap-2 sm:grid-cols-[1fr_1fr_1.2fr_auto]"
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1.2fr_auto]"
                   >
                     <Select
                       aria-label="Field"

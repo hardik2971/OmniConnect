@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query"
 import { tagsApi, contactSourcesApi } from "@/api/contacts.api"
 import { ResourceFormDialog, type FieldDef } from "@/components/shared/resource-form"
 import type { ContactBody } from "@/api/contacts.api"
-import type { Contact } from "@/types/models"
+import { LIFECYCLE } from "@/components/contacts/lifecycle"
+import type { Contact, LifecycleStage } from "@/types/models"
 
 export function ContactFormDialog({
   open,
@@ -34,6 +35,8 @@ export function ContactFormDialog({
       { name: "country_code", label: "Country code", required: true, placeholder: "91", hint: "Digits only, no +" },
       { name: "contact_no", label: "WhatsApp number", type: "tel", required: true, placeholder: "9876543210" },
       { name: "email", label: "Email", type: "email" },
+      { name: "company", label: "Company", max: 255 },
+      { name: "lifecycle_stage", label: "Stage", type: "select", placeholder: "Not set", options: Object.entries(LIFECYCLE).map(([value, s]) => ({ value, label: s.label })) },
       { name: "source", label: "Source", type: "select", options: sourceOptions.map((n) => ({ value: n, label: n })) },
       { name: "tags", label: "Tags", type: "chips", suggestions: Array.isArray(tagNames) ? tagNames : [] },
       { name: "allow_campaign", label: "Can receive campaigns", type: "switch", defaultValue: true, hint: "Turn off if this person opted out of marketing." },
@@ -47,6 +50,8 @@ export function ContactFormDialog({
             country_code: contact.country_code ?? "",
             contact_no: contact.contact_no ?? "",
             email: contact.email ?? "",
+            company: contact.company ?? "",
+            lifecycle_stage: contact.lifecycle_stage ?? "",
             source: contact.source ?? "",
             tags: Array.isArray(contact.tags) ? contact.tags : [],
             allow_campaign: contact.allow_campaign !== false,
@@ -69,6 +74,8 @@ export function ContactFormDialog({
           country_code: String(v.country_code ?? "").replace(/\D/g, ""),
           contact_no: String(v.contact_no ?? "").replace(/\D/g, ""),
           email: (v.email as string) || null,
+          company: (v.company as string) || null,
+          lifecycle_stage: (v.lifecycle_stage as LifecycleStage) || null,
           source: (v.source as string) || null,
           tags: (v.tags as string[]) ?? [],
           allow_campaign: Boolean(v.allow_campaign),

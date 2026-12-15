@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\AI;
 
 use App\Http\Controllers\Controller;
+use App\Models\BotNode;
 use App\Models\Conversation;
 use App\Services\AI\AiAgentException;
 use App\Services\AI\AiAgentService;
@@ -11,6 +12,7 @@ use App\Services\AI\AiFlowService;
 use App\Services\AI\AiImageService;
 use App\Services\Subscriptions\PlanLimitException;
 use App\Support\ApiResponse;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -102,6 +104,26 @@ class AiController extends Controller
         return $this->guard(fn () => ApiResponse::success($flows->generate($data['goal'], $data['language'] ?? null), 'Flow generated.'), 'Failed to generate flow.');
     }
 
+    /** The builder's copilot: the whole graph with the asked change. Nothing is saved. */
+    public function editFlow(Request $request, AiFlowService $flows): JsonResponse
+    {
+        $data = $request->validate([
+            'instruction' => ['required', 'string', 'max:'.AiFlowService::MAX_INPUT_CHARS, 'regex:/\S/'],
+            'nodes' => ['present', 'array', 'max:'.AiFlowService::MAX_EDIT_NODES],
+            'nodes.*.client_id' => ['required', 'string', 'max:64'],
+            'nodes.*.node_type' => ['required', Rule::in(BotNode::TYPES)],
+            'edges' => ['present', 'array', 'max:300'],
+            'edges.*.source_node_id' => ['required', 'string'],
+            'edges.*.target_node_id' => ['required', 'string'],
+            'edges.*.condition_value' => ['nullable', 'string', 'max:255'],
+        ], ['nodes.max' => 'The AI can change chatbots of up to '.AiFlowService::MAX_EDIT_NODES.' steps.']);
+        if (! AiFlowService::isConfigured()) {
+            return ApiResponse::success(['available' => false, 'nodes' => [], 'edges' => []], 'AI flow generator is not configured.');
+        }
+
+        return $this->guard(fn () => ApiResponse::success($flows->edit($data['instruction'], $request->input('nodes'), $data['edges']), 'Flow changed.'), 'Failed to change the flow.');
+    }
+
     // ─── AI agent ───────────────────────────────────────────────────────────
 
     public function getKnowledge(AiAgentService $agent): JsonResponse
@@ -137,20 +159,21 @@ class AiController extends Controller
             'history' => ['nullable', 'array', 'max:50'],
             'history.*.role' => ['required_with:history', 'string', Rule::in(['user', 'assistant'])],
             'history.*.content' => ['required_with:history', 'string'],
+            'ai_chatbot_id' => ['nullable', 'uuid'],
         ]);
         if (! AiAgentService::isConfigured()) {
             return ApiResponse::success(['available' => false, 'hasKnowledge' => false, 'answer' => ''], 'AI agent is not configured.');
         }
 
         return $this->guard(
-            fn () => ApiResponse::success(['available' => true] + $agent->ask($data['question'], $data['history'] ?? []), 'Answer generated.'),
+            fn () => ApiResponse::success(['available' => true] + $agent->ask($data['question'], $data['history'] ?? [], $data['ai_chatbot_id'] ?? null), 'Answer generated.'),
             'Failed to answer the question.'
         );
     }
 
     public function triggerConversation(Request $request, AiAgentService $agent): JsonResponse
     {
-        $data = $request->validate(['conversation_id' => ['required', 'uuid']]);
+        $data = $request->validate(['conversation_id' => ['required', 'uuid'], 'ai_chatbot_id' => ['nullable', 'uuid']]);
         if (! AiAgentService::isConfigured()) {
             return ApiResponse::error('The AI agent is not configured.', 501);
         }
@@ -159,8 +182,8 @@ class AiController extends Controller
             return ApiResponse::error('Conversation not found.', 404);
         }
 
-        return $this->guard(function () use ($agent, $conversation) {
-            $agent->startManually($conversation);
+        return $this->guard(function () use ($agent, $conversation, $data) {
+            $agent->startManually($conversation, $data['ai_chatbot_id'] ?? null);
 
             return ApiResponse::success(null, 'AI agent started for the conversation.');
         }, 'Failed to start the AI agent.');
@@ -177,12 +200,30 @@ class AiController extends Controller
         return $this->guard(fn () => ApiResponse::success($agent->suggestReply($conversation), 'Suggestion generated.'), 'Failed to suggest a reply.');
     }
 
+    /** Rewrite the agent's draft in another tone. */
+    public function rewrite(Request $request, AiAgentService $agent): JsonResponse
+    {
+        $data = $request->validate([
+            'text' => ['required', 'string', 'max:4096'],
+            'tone' => ['required', Rule::in(array_keys(AiAgentService::TONES))],
+        ]);
+        if (! AiAgentService::isConfigured()) {
+            return ApiResponse::error(self::NOT_CONFIGURED, 501);
+        }
+
+        return $this->guard(function () use ($agent, $data) {
+            $text = $agent->rewrite($data['text'], $data['tone']);
+
+            return $text === '' ? ApiResponse::error('Failed to rewrite the draft.', 502) : ApiResponse::success(['text' => $text], 'Draft rewritten.');
+        }, 'Failed to rewrite the draft.');
+    }
+
     /** Map service failures to envelopes: plan limits and AiAgentException keep their status, anything else → 502. */
     private function guard(callable $fn, string $fallback): JsonResponse
     {
         try {
             return $fn();
-        } catch (PlanLimitException $e) {
+        } catch (PlanLimitException|ModelNotFoundException $e) {
             throw $e;
         } catch (AiAgentException $e) {
             return ApiResponse::error($e->getMessage(), $e->status);

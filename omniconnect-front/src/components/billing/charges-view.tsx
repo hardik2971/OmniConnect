@@ -121,7 +121,7 @@ function MetaChargesPanel() {
           </p>
         </div>
       )}
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Total cost" value={d?.totals.cost ?? null} loading={q.isLoading} format={(v) => money(v, d)} />
         <StatCard label="Conversations / messages" value={d?.totals.volume} loading={q.isLoading} tone="accent" />
         <StatCard label="Paid" value={d?.totals.paid_volume} loading={q.isLoading} tone="info" />

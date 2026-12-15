@@ -23,6 +23,15 @@ export interface DashboardOverview {
   range?: string
   /** One row per business-local day in the range, zero-filled. */
   messages_by_day?: { date: string; sent: number; received: number }[]
+  /** Chats with at least one customer message in the range. */
+  conversations_in_range?: number
+  /** Of those, the ones a chatbot or the AI agent replied in. */
+  automated_conversations?: number
+  resolved_in_range?: number
+  conversations_by_day?: { date: string; total: number; automated: number }[]
+  messages_in_range?: { sent: number; delivered: number; failed: number }
+  /** All campaigns sent in the range. */
+  campaign_funnel?: { sent: number; delivered: number; opened: number; replied: number }
   recent_messages?: {
     id: string
     conversation_id: string

@@ -1,7 +1,11 @@
 "use client"
 
 import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Activity, CircleCheck, Timer, TriangleAlert } from "lucide-react"
+import { Dialog } from "@/components/ui/dialog"
 import { Select } from "@/components/ui/input"
+import { StatCard } from "@/components/shared/stat-card"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { ConnectorsNav, StatusCode } from "@/components/connectors/connectors-nav"
@@ -9,13 +13,64 @@ import { connectorApiApi, type ApiLog } from "@/api/connectors.api"
 import { useList } from "@/hooks/use-list"
 import { formatDate } from "@/lib/utils"
 
+const pretty = (v: unknown) => (v == null || v === "" ? "" : typeof v === "string" ? v : JSON.stringify(v, null, 2))
+
+function LogDetails({ log }: { log: ApiLog }) {
+  const body = pretty(log.request_body)
+  const response = pretty(log.response_summary)
+  return (
+    <div className="space-y-4 text-sm">
+      <dl className="grid grid-cols-[110px_1fr] gap-y-2">
+        <dt className="text-muted">Status</dt>
+        <dd>
+          <StatusCode code={log.status_code} />
+        </dd>
+        <dt className="text-muted">Token</dt>
+        <dd>{log.token_name ?? "—"}</dd>
+        <dt className="text-muted">Time taken</dt>
+        <dd>{log.response_time_ms != null ? `${log.response_time_ms} ms` : "—"}</dd>
+        <dt className="text-muted">IP address</dt>
+        <dd className="font-mono text-xs">{log.ip_address ?? "—"}</dd>
+        <dt className="text-muted">Client</dt>
+        <dd className="break-words">{log.user_agent ?? "—"}</dd>
+      </dl>
+      {log.error_message && <p className="rounded-lg bg-danger-soft px-3 py-2 text-danger">{log.error_message}</p>}
+      {[
+        ["Request body", body],
+        ["Response", response],
+      ].map(([title, text]) => (
+        <div key={title}>
+          <p className="mb-1.5 text-[13px] font-medium">{title}</p>
+          <pre className="scrollbar-thin max-h-60 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-3 font-mono text-xs">{text || "Nothing was recorded."}</pre>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function ApiLogsView() {
   const [status, setStatus] = useState("")
+  const [open, setOpen] = useState<ApiLog | null>(null)
+  const stats = useQuery({ queryKey: ["connector-api", "log-stats"], queryFn: () => connectorApiApi.logStats({ days: 30 }) })
+  const s = stats.data
   const list = useList<ApiLog>(["connector-api", "logs"], (p) => connectorApiApi.logs(p), { filters: { status: status || undefined }, perPage: 50 })
   return (
     <>
       <PageHeader title="API logs" description="Every request made with your API tokens, newest first." />
       <ConnectorsNav />
+      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatCard label="Requests" value={s?.total} loading={stats.isLoading} icon={<Activity />} hint="Last 30 days" />
+        <StatCard label="Success rate" value={s?.success_rate ?? 0} format={(n) => (s && s.success_rate === null ? "—" : `${n.toFixed(1)}%`)} loading={stats.isLoading} tone="info" icon={<CircleCheck />} hint="Answered with a 2xx code" />
+        <StatCard label="Average time" value={s?.average_ms ?? 0} format={(n) => (s && s.average_ms === null ? "—" : `${Math.round(n)} ms`)} loading={stats.isLoading} tone="accent" icon={<Timer />} />
+        <StatCard
+          label="Errors"
+          value={(s?.by_class["4xx"] ?? 0) + (s?.by_class["5xx"] ?? 0)}
+          loading={stats.isLoading}
+          tone="danger"
+          icon={<TriangleAlert />}
+          hint={s ? `${s.by_class["4xx"]} from requests, ${s.by_class["5xx"]} from our server` : undefined}
+        />
+      </div>
       <DataTable<ApiLog>
         rows={list.items}
         rowKey={(l) => l.id}
@@ -28,6 +83,7 @@ export function ApiLogsView() {
         search={list.search}
         onSearch={list.setSearch}
         searchPlaceholder="Search by path"
+        onRowClick={setOpen}
         toolbar={
           <Select aria-label="Result" value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-36">
             <option value="">All results</option>
@@ -57,6 +113,9 @@ export function ApiLogsView() {
           { key: "at", header: "When", cell: (l) => <span className="text-muted">{formatDate(l.created_at, true)}</span> },
         ]}
       />
+      <Dialog open={!!open} onClose={() => setOpen(null)} title={open ? `${open.method} ${open.endpoint}` : ""} description={open ? formatDate(open.created_at, true) : undefined} size="lg">
+        {open && <LogDetails log={open} />}
+      </Dialog>
     </>
   )
 }

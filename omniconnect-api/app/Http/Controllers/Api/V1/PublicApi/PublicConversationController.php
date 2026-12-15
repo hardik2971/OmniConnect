@@ -60,7 +60,7 @@ class PublicConversationController extends PublicApiController
 
     public static function format(Conversation $c, bool $pinned = false): array
     {
-        $last = Message::query()->where('conversation_id', $c->id)->orderByDesc('created_at')
+        $last = Message::visibleIn($c)->orderByDesc('created_at')
             ->first(['id', 'text', 'type', 'direction', 'status', 'created_at']);
         $expired = ! $c->isWindowOpen();
 
@@ -191,9 +191,9 @@ class PublicConversationController extends PublicApiController
         if (! $c) {
             return ApiResponse::error('Conversation not found.', 404);
         }
-        $name = $c->contact?->name ?: ('+'.$c->contact?->wa_id);
-        $lines = ["Conversation with {$name} (+{$c->contact?->wa_id})", 'Exported: '.now()->toDateTimeString().' UTC', str_repeat('-', 40)];
-        Message::query()->where('conversation_id', $c->id)->orderBy('created_at')
+        $name = $c->contact?->label();
+        $lines = ["Conversation with {$name}".($c->contact?->wa_id ? " (+{$c->contact->wa_id})" : ''), 'Exported: '.now()->toDateTimeString().' UTC', str_repeat('-', 40)];
+        Message::visibleIn($c)->orderBy('created_at')
             ->chunk(500, function ($messages) use (&$lines, $name) {
                 foreach ($messages as $m) {
                     $who = $m->direction === 'inbound' ? $name : match ($m->sender_type) {

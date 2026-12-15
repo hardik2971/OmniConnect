@@ -12,7 +12,7 @@ class BotNode extends TenantModel
         'message', 'question', 'condition', 'whatsapp_flow', 'google_sheet', 'webhook', 'subscribe', 'unsubscribe',
         'update_attribute', 'set_tags', 'assign_team', 'assign_user', 'trigger_chatbot', 'update_chat_status',
         'template', 'time_delay', 'catalog', 'product', 'start-ai-agent', 'notify_number', 'collect_payment',
-        'collect_payment_creem',
+        'collect_payment_creem', 'wait_reply', 'end_session', 'search_product', 'create_deal',
     ];
 
     /** Every column the builder may write (also the shape returned to the builder). */
@@ -34,7 +34,9 @@ class BotNode extends TenantModel
         'notify_template_variables', 'notify_material_id', 'notify_fallback_template_id',
         'notify_fallback_template_variables',
         'payment_kind', 'payment_amount_mode', 'payment_amount', 'payment_amount_variable',
-        'payment_description', 'payment_expiry_minutes', 'payment_source', 'payment_request_id',
+        'payment_description', 'payment_expiry_minutes', 'payment_source', 'payment_request_id', 'ai_chatbot_id',
+        'wait_minutes', 'search_source', 'search_variable', 'search_limit',
+        'deal_pipeline_id', 'deal_stage_id', 'deal_title', 'deal_value',
     ];
 
     protected function casts(): array
@@ -70,6 +72,8 @@ class BotNode extends TenantModel
             'notify_fallback_template_variables' => 'array',
             'payment_amount' => 'float',
             'payment_expiry_minutes' => 'integer',
+            'wait_minutes' => 'integer',
+            'search_limit' => 'integer',
         ];
     }
 

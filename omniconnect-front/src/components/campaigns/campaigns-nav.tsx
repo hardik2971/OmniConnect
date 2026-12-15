@@ -11,6 +11,8 @@ export function CampaignsNav() {
       ? [
           { label: "All campaigns", href: "/campaigns" },
           { label: "Scheduled", href: "/campaigns/scheduled" },
+          { label: "Meta ads", href: "/campaigns/ads" },
+          { label: "Social posts", href: "/campaigns/social" },
         ]
       : []),
     ...(canAccess(roles, "templates")

@@ -2,6 +2,8 @@
    Fields the UI does not strictly need are optional so the UI degrades
    gracefully while the Laravel API is built in parallel. */
 
+import type { Channel } from "@/lib/channels"
+
 export type Role =
   | "owner"
   | "administrator"
@@ -21,6 +23,8 @@ export interface User {
   phone?: string | null
   avatar_url?: string | null
   profile_picture?: string | null
+  /** Interface language: en, hi or es. */
+  language?: string | null
   roles?: Role[]
   status?: string
   two_factor_enabled?: boolean
@@ -38,10 +42,21 @@ export interface Business {
   logo_url?: string | null
   timezone?: string | null
   currency?: string | null
+  /** Currency of deal values. */
+  crm_currency?: string | null
   /** False until the owner finishes (or skips) /onboarding; derived from onboarding_completed_at. */
   onboarding_completed?: boolean
   onboarding_completed_at?: string | null
   whatsapp_connected?: boolean
+  roles?: Role[]
+}
+
+/** A workspace the signed-in user belongs to (`accounts` on auth payloads and /auth/me). */
+export interface WorkspaceAccount {
+  business_id: string
+  business_code?: string | null
+  name: string
+  logo_url?: string | null
   roles?: Role[]
 }
 
@@ -56,7 +71,7 @@ export interface AuthPayload {
   challenge_token?: string
   /** Set when the user belongs to several businesses and must pick one. */
   requires_account_selection?: boolean
-  accounts?: (Business & { roles?: Role[] })[]
+  accounts?: WorkspaceAccount[]
   /** Server capabilities (same object as `GET /auth/config`). */
   features?: ServerFeatures
   /** Social sign-in created a new account. */
@@ -77,6 +92,7 @@ export interface Me {
   business: Business | null
   roles: Role[]
   features?: ServerFeatures
+  accounts?: WorkspaceAccount[]
 }
 
 // ─── Contacts ────────────────────────────────────────────────────────────────
@@ -84,6 +100,8 @@ export interface ContactAttribute {
   key: string
   value: string
 }
+export type LifecycleStage = "lead" | "opportunity" | "customer"
+
 export interface Contact {
   id: string
   name: string
@@ -95,6 +113,10 @@ export interface Contact {
   source?: string | null
   allow_campaign?: boolean
   is_blocked?: boolean
+  /** No alerts for this contact's messages; they still arrive in the inbox. */
+  is_muted?: boolean
+  company?: string | null
+  lifecycle_stage?: LifecycleStage | null
   tags?: string[]
   attributes?: ContactAttribute[] | Record<string, string>
   last_message_at?: string | null
@@ -141,6 +163,7 @@ export interface ConversationContact {
   country_code?: string
   contact_no?: string
   phone?: string
+  email?: string | null
   source?: string | null
   allow_campaign?: boolean
 }
@@ -149,7 +172,9 @@ export interface Conversation {
   id: string
   contact_id: string
   contact: ConversationContact | null
-  channel?: "whatsapp" | "instagram"
+  channel?: Channel
+  /** Website chats only. */
+  web_visitor?: { widget_name: string | null; page_url: string | null; last_seen_at: string | null } | null
   status: ConversationStatus
   folder?: "unassigned" | "assigned" | "all"
   assignee_id: string | null
@@ -158,6 +183,7 @@ export interface Conversation {
   teams?: { id: string; name: string }[]
   is_bot_active?: boolean
   ai_agent_active?: boolean
+  ai_chatbot_id?: string | null
   is_favorite?: boolean
   is_pinned?: boolean
   is_expired?: boolean
@@ -186,7 +212,7 @@ export interface InboxSummary {
   pending?: number
   solved?: number
   unread?: number
-  [key: string]: number | undefined
+  channels?: Partial<Record<"all" | Channel, { total: number; unread: number }>>
 }
 
 export interface MessageMedia {
@@ -212,7 +238,9 @@ export interface Message {
   text: string | null
   media?: MessageMedia | null
   template?: { name: string; language?: string; body?: string; variables?: Record<string, string> } | null
-  interactive?: { buttons?: string[]; variant?: string } | null
+  interactive?: { buttons?: string[]; variant?: string; flow_response?: Record<string, unknown> } | null
+  /** Set on the first message of a chat that came from a click-to-WhatsApp ad or post. */
+  referral?: { source_type?: string; source_id?: string; headline?: string; body?: string } | null
   location?: { latitude: number; longitude: number; name?: string | null; address?: string | null } | null
   /** `[{emoji, by: "contact"|"business", user_id?, at}]` from the API. */
   reactions?: MessageReaction[] | Record<string, string> | null
@@ -239,6 +267,13 @@ export interface CannedResponse {
   title: string
   shortcut?: string | null
   body: string
+  usage_count?: number
+  last_used_at?: string | null
+  /** With auto_reply on, a customer message matching these words is answered with this response. */
+  trigger_keywords?: string[] | null
+  match_type?: "contains" | "exact" | "fuzzy"
+  auto_reply?: boolean
+  is_active?: boolean
   created_at?: string
 }
 
@@ -256,6 +291,8 @@ export interface Campaign {
   segment_id?: string | null
   tag_ids?: string[] | null
   reach_method?: "template" | "session_message" | string | null
+  /** The text of a `session_message` campaign, with its wordings and contact fields. */
+  message_body?: string | null
   drip?: { id: string; name: string } | null
   segment?: { id: string; name: string } | null
   contact_ids?: string[]
@@ -331,17 +368,23 @@ export interface CampaignAudienceCounts {
   opted_out_count: number
   blocked_count: number
   invalid_number_count: number
+  /** Of the eligible contacts: wrote in the last 24 hours, so a message that is not a template can reach them. */
+  window_open_count: number
 }
 
 export type TemplateCategory = "MARKETING" | "UTILITY" | "AUTHENTICATION"
 export type TemplateButton =
   | { type: "QUICK_REPLY"; text: string }
-  | { type: "URL"; text: string; url: string }
+  | { type: "URL"; text: string; url: string; example?: string[] }
   | { type: "PHONE_NUMBER"; text: string; phone_number: string }
   | { type: "COPY_CODE"; text?: string; example?: string }
 
 export interface TemplateComponent {
-  type: "HEADER" | "BODY" | "FOOTER" | "BUTTONS"
+  type: "HEADER" | "BODY" | "FOOTER" | "BUTTONS" | "CAROUSEL"
+  /** Our link to the file in a media header; Meta never sees it. */
+  media_url?: string
+  /** Carousel only. */
+  cards?: { components: TemplateComponent[] }[]
   format?: "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION"
   text?: string
   buttons?: TemplateButton[]
@@ -468,15 +511,22 @@ export interface Sequence {
 }
 
 /** GET /bot/flows(/:id). The list adds the run funnel (triggered / steps_finished / finished). */
+export type BotTrigger = "keyword" | "any_message" | "first_message" | "checkout_abandoned" | "manual"
+
 export interface BotFlow {
   id: string
   name: string
   description?: string | null
   trigger_keywords?: string[] | null
   trigger_match?: "exact" | "contains" | null
+  trigger_type?: BotTrigger
   is_active?: boolean
   nodes?: BotNode[]
   edges?: BotEdge[]
+  /** A live chatbot has changes customers don't see yet. */
+  has_draft?: boolean
+  /** Those changes; only in the single-chatbot response. */
+  draft?: { nodes: BotNode[]; edges: BotEdge[]; updated_at: string | null } | null
   triggered?: number
   steps_finished?: number
   finished?: number
@@ -505,15 +555,81 @@ export interface BotEdge {
   sort_order?: number | null
 }
 
+export type FormFieldType =
+  | "short-answer"
+  | "paragraph"
+  | "dropdown"
+  | "single-choice"
+  | "multi-choice"
+  | "rating"
+  | "date"
+  | "opt-in"
+  | "large-heading"
+  | "small-text"
+
+export interface WhatsAppFlowScreen {
+  id?: string
+  title: string
+  subtitle?: string | null
+  button_label: string
+  fields: { id?: string; type: FormFieldType; label: string; required: boolean; supporting_text?: string | null; options?: (string | null)[] }[]
+}
+
 export interface WhatsAppFlow {
   id: string
   name: string
+  description?: string | null
+  screens?: WhatsAppFlowScreen[]
+  /** Written as JSON or built in Meta: saving `screens` replaces that document. */
+  custom_json?: boolean
+  updated_at?: string
   status: "DRAFT" | "PUBLISHED" | "DEPRECATED" | string
   categories?: string[]
   meta_flow_id?: string | null
   json?: unknown
   preview_url?: string | null
+  /** Answers from customers (tests excluded). Only on the list. */
+  submissions_count?: number
   created_at: string
+}
+
+/** `GET /whatsapp-flows/{id}/submissions` row. */
+export interface FlowSubmission {
+  id: string
+  contact_id: string
+  contact_name?: string | null
+  contact_phone?: string | null
+  conversation_id?: string | null
+  answers: Record<string, unknown>
+  is_test: boolean
+  submitted_at: string | null
+}
+
+/** `GET /leads` row: someone who wrote after tapping an ad or post. */
+export interface AdLead {
+  id: string
+  contact_id: string
+  contact_name?: string | null
+  contact_phone?: string | null
+  conversation_id?: string | null
+  source_type: "ad" | "post"
+  source_id?: string | null
+  source_url?: string | null
+  headline?: string | null
+  body?: string | null
+  referred_at: string | null
+}
+
+/** `GET /bot/flows/{id}/runs` row. */
+export interface BotRun {
+  id: string
+  status: "running" | "completed" | "handed_off" | "expired" | "error" | "replaced"
+  step_count: number
+  started_at: string | null
+  ended_at?: string | null
+  duration_seconds?: number | null
+  conversation_id?: string | null
+  contact_name?: string | null
 }
 
 // ─── Commerce ────────────────────────────────────────────────────────────────
@@ -533,8 +649,30 @@ export interface Product {
   retailer_id?: string | null
   meta_synced_at?: string | null
   meta_sync_error?: string | null
+  /** "woocommerce" for products copied from the store; null for those added here. */
+  source?: string | null
+  product_url?: string | null
   created_at: string
   updated_at?: string
+}
+
+export interface DiscountCode {
+  id: string
+  code: string
+  type: "percent" | "fixed"
+  value: string
+  /** Set on fixed amounts. */
+  currency: string | null
+  min_order_amount: string | null
+  max_uses: number | null
+  once_per_customer: boolean
+  expires_at: string | null
+  is_active: boolean
+  woocommerce_coupon_id: string | null
+  /** Why the code is not in the connected store. */
+  store_error: string | null
+  uses_count?: number
+  created_at: string
 }
 
 export interface OrderItem {
@@ -554,6 +692,8 @@ export interface Order {
   conversation_id?: string | null
   items?: OrderItem[]
   total_amount: number | string | null
+  discount_code?: string | null
+  discount_amount?: number | string | null
   shipping_amount?: number | string | null
   currency?: string | null
   note?: string | null
@@ -628,7 +768,8 @@ export interface ApiToken {
   scopes: string[]
   /** IP addresses / CIDR ranges that may use the token; empty = any. */
   allowed_ips?: string[]
-  status: "active" | "expired" | "revoked"
+  status: "active" | "paused" | "expired" | "revoked"
+  is_active?: boolean
   last_used_at?: string | null
   expires_at?: string | null
   revoked_at?: string | null
@@ -647,6 +788,9 @@ export interface WebhookEndpoint {
   /** HMAC-SHA256 signing secret (whsec_…). */
   secret?: string | null
   signature_header?: string
+  /** From the last three finished deliveries; null before the first one. */
+  health?: "healthy" | "degraded" | "failing" | null
+  last_dispatched_at?: string | null
   created_at: string
   updated_at?: string
 }
@@ -734,7 +878,14 @@ export interface Call {
   started_at?: string | null
   answered_at?: string | null
   ended_at?: string | null
+  /** agent_hangup | customer_hangup | rejected | no_answer | failed (null on older calls). */
+  end_reason?: string | null
   error?: string | null
+  /** Null when the call isn't written out. */
+  transcript_status?: "working" | "ready" | "failed" | null
+  /** Only on a single call; `at` is seconds from the start. */
+  transcript?: { speaker: "agent" | "customer"; at: number; text: string }[] | null
+  transcript_error?: string | null
   created_at: string
 }
 
@@ -778,6 +929,7 @@ export interface KnowledgeBase {
   entries_count?: number
   /** Entries the AI agent reads. */
   active_entries_count?: number
+  sources_count?: number
   categories?: { id: string; name: string }[]
   created_at: string
   updated_at?: string | null

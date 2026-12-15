@@ -163,7 +163,7 @@ function PrefsEditor({ initial }: { initial: NotificationPreferences | null }) {
 
       <Card>
         <CardHeader title="Alert types" description="Turn a type off to keep it out of your bell and off your devices." />
-        <CardBody className={cn("grid gap-2 sm:grid-cols-2", !state.in_app_enabled && !state.allow_desktop && "pointer-events-none opacity-50")}>
+        <CardBody className={cn("grid grid-cols-1 gap-2 sm:grid-cols-2", !state.in_app_enabled && !state.allow_desktop && "pointer-events-none opacity-50")}>
           {TYPES.map((t) => (
             <div key={t.key} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
               <span className="text-sm">{t.label}</span>

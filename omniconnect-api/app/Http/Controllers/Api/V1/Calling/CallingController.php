@@ -6,13 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Call;
 use App\Models\Contact;
+use App\Services\Analytics\AnalyticsSupport;
 use App\Services\Calling\CallService;
 use App\Services\Contacts\ContactService;
+use App\Services\Inbox\ConversationService;
 use App\Support\ApiResponse;
 use App\Support\Phone;
 use App\Support\Tenant;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /** /calling — WhatsApp Business Calling. */
 class CallingController extends Controller
@@ -32,6 +38,7 @@ class CallingController extends Controller
             'call_auto_assign_user_id' => 'sometimes|nullable|uuid',
             'call_icon_visibility' => 'sometimes|in:DEFAULT,DISABLE_ALL',
             'callback_permission_status' => 'sometimes|in:ENABLED,DISABLED',
+            'call_transcripts_enabled' => 'sometimes|boolean',
         ]);
 
         return ApiResponse::success($this->calls->updateSettings($this->business(), $data), 'Calling settings saved');
@@ -48,6 +55,34 @@ class CallingController extends Controller
     }
 
     public function index(Request $request): JsonResponse
+    {
+        [$q, $data] = $this->filtered($request);
+
+        return ApiResponse::paginated($q->paginate((int) ($data['per_page'] ?? 20)), 'OK', fn (Call $c) => $this->calls->format($c));
+    }
+
+    /** GET /calling/calls/export — the list as CSV, with the same filters. */
+    public function export(Request $request): Response
+    {
+        [$q] = $this->filtered($request);
+        $mask = app(ConversationService::class)->shouldMaskPhones($request->user());
+        $rows = $q->limit(10000)->get()->map(function (Call $c) use ($mask) {
+            $row = $this->calls->format($c);
+            $phone = $row['contact']['phone'] ?? null;
+
+            return ['name' => $row['contact']['name'] ?? null, 'phone' => $mask ? Phone::mask($phone) : $phone, 'agent' => $row['agent']['name'] ?? null] + $row;
+        });
+        $headers = array_map(fn ($k, $v) => ['key' => $k, 'label' => $v],
+            ['name', 'phone', 'direction', 'status', 'agent', 'duration_seconds', 'created_at', 'answered_at', 'ended_at', 'end_reason', 'meta_call_id'],
+            ['Contact', 'Phone', 'Direction', 'Status', 'Agent', 'Duration (seconds)', 'Started', 'Answered', 'Ended', 'End reason', 'Call ID']);
+
+        return response(AnalyticsSupport::toCsv($headers, $rows), 200, [
+            'Content-Type' => 'text/csv; charset=utf-8', 'Content-Disposition' => 'attachment; filename="calls.csv"',
+        ]);
+    }
+
+    /** @return array{0: Builder, 1: array} */
+    private function filtered(Request $request): array
     {
         $data = $request->validate([
             'direction' => 'nullable|in:inbound,outbound,incoming,outgoing',
@@ -78,19 +113,36 @@ class CallingController extends Controller
                 $q->where($f, $data[$f]);
             }
         }
+        // A plain date means that whole day in the workspace timezone.
+        $tz = AnalyticsSupport::businessZone(Tenant::idOrFail());
+        $at = fn (string $value, bool $end) => preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)
+            ? ($end ? Carbon::parse($value, $tz)->endOfDay() : Carbon::parse($value, $tz)->startOfDay())->utc()
+            : Carbon::parse($value)->utc();
         if (! empty($data['from'])) {
-            $q->where('created_at', '>=', $data['from']);
+            $q->where('created_at', '>=', $at($data['from'], false));
         }
         if (! empty($data['to'])) {
-            $q->where('created_at', '<=', $data['to']);
+            $q->where('created_at', '<=', $at($data['to'], true));
         }
 
-        return ApiResponse::paginated($q->orderByDesc('created_at')->paginate((int) ($data['per_page'] ?? 20)), 'OK', fn (Call $c) => $this->calls->format($c));
+        return [$q->orderByDesc('created_at'), $data];
     }
 
     public function show(string $id): JsonResponse
     {
-        return ApiResponse::success($this->calls->format(Call::findOrFail($id)));
+        $call = Call::findOrFail($id);
+
+        return ApiResponse::success($this->calls->format($call) + ['transcript' => $call->transcript, 'transcript_error' => $call->transcript_error]);
+    }
+
+    /** POST /calling/calls/{id}/recording — the sound of each side, to be written out and then deleted. */
+    public function recording(Request $request, string $id): JsonResponse
+    {
+        $sound = ['nullable', 'file', 'max:24000', 'mimetypes:audio/webm,video/webm,audio/ogg,video/ogg,application/ogg,audio/mp4,video/mp4,audio/wav,audio/x-wav'];
+        $request->validate(['agent' => ['required_without:customer', ...$sound], 'customer' => $sound]);
+        $this->calls->transcribe($this->business(), Call::findOrFail($id), $request->user(), array_filter(['agent' => $request->file('agent'), 'customer' => $request->file('customer')]));
+
+        return ApiResponse::success(null, 'The call is being written out');
     }
 
     public function initiate(Request $request): JsonResponse
@@ -138,7 +190,7 @@ class CallingController extends Controller
     {
         $parsed = Phone::parse($phone);
         if (! $parsed['valid']) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['phone' => 'Enter a valid phone number with country code.']);
+            throw ValidationException::withMessages(['phone' => 'Enter a valid phone number with country code.']);
         }
 
         return app(ContactService::class)->findOrCreateInbound(Tenant::idOrFail(), $parsed['wa_id'], null)[0];

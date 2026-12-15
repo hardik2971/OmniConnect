@@ -1,6 +1,6 @@
 import { MarkerType, type Edge, type Node } from "@xyflow/react"
 import type { BotGraphEdge, BotGraphNode, ChatbotTemplate, GeneratedFlow } from "@/api/automations.api"
-import type { BotFlow } from "@/types/models"
+import type { BotFlow, BotTrigger } from "@/types/models"
 import { NODE_SPECS, START_ID, isNodeKind, missingConfig, outputsFor, rows, strings, text, type BotNodeKind, type Condition } from "@/components/bot-builder/node-types"
 
 export type FlowNode = Node<Record<string, unknown>, BotNodeKind>
@@ -19,11 +19,13 @@ const COLUMNS = [
   "delay_seconds", "catalog_set_ids", "product_ids", "notify_country_code", "notify_phone", "notify_message_type",
   "notify_template_id", "notify_template_variables", "notify_material_id", "notify_fallback_template_id",
   "notify_fallback_template_variables", "payment_kind", "payment_amount_mode", "payment_amount", "payment_amount_variable",
-  "payment_description", "payment_expiry_minutes", "payment_source", "payment_request_id",
+  "payment_description", "payment_expiry_minutes", "payment_source", "payment_request_id", "ai_chatbot_id", "wait_minutes",
+  "search_source", "search_variable", "search_limit", "deal_pipeline_id", "deal_stage_id", "deal_title", "deal_value",
 ] as const
 
 const UUID_COLUMNS = new Set([
   "whatsapp_flow_id", "trigger_flow_id", "template_id", "notify_template_id", "notify_material_id", "notify_fallback_template_id", "payment_request_id",
+  "ai_chatbot_id", "deal_pipeline_id", "deal_stage_id",
 ])
 
 /** A Google Sheets URL or a bare id → the id. */
@@ -55,8 +57,12 @@ function columnsOf(kind: BotNodeKind, data: Record<string, unknown>): Record<str
   if ("product_ids" in out) out.product_ids = strings(out.product_ids).filter(Boolean)
   if ("conditions" in out)
     out.conditions = rows<Condition>(out.conditions)
-      .filter((c) => text(c.variable))
-      .map((c) => ({ variable: text(c.variable), operator: c.operator || "equals", value: String(c.value ?? "") }))
+      .filter((c) => (c.source === "tag" ? text(c.value) : text(c.variable)))
+      .map((c) =>
+        c.source === "tag"
+          ? { source: "tag", variable: "", operator: c.operator === "has_not" ? "has_not" : "has", value: text(c.value) }
+          : { variable: text(c.variable), operator: c.operator || "equals", value: String(c.value ?? "") },
+      )
   if ("row_values" in out)
     out.row_values = rows<{ name?: string; value?: string }>(out.row_values)
       .filter((r) => text(r.name))
@@ -77,7 +83,7 @@ function columnsOf(kind: BotNodeKind, data: Record<string, unknown>): Record<str
       .map((m) => ({ bot_media_id: m.bot_media_id, sys_filename: m.sys_filename, filename: m.filename ?? m.sys_filename, media_type: m.media_type ?? "document" }))
   if (typeof out.spreadsheet_id === "string") out.spreadsheet_id = spreadsheetIdOf(out.spreadsheet_id)
   for (const col of ["header_text", "footer_text"] as const) if (typeof out[col] === "string") out[col] = (out[col] as string).slice(0, 60)
-  for (const col of ["delay_seconds", "payment_expiry_minutes", "days_ahead", "fallback_trigger_count"] as const)
+  for (const col of ["delay_seconds", "payment_expiry_minutes", "days_ahead", "fallback_trigger_count", "wait_minutes", "search_limit"] as const)
     if (col in out) out[col] = out[col] === null || out[col] === "" || Number.isNaN(Number(out[col])) ? null : Math.round(Number(out[col]))
   if ("payment_amount" in out) out.payment_amount = Number(out.payment_amount) > 0 ? Number(out.payment_amount) : null
   if (kind === "google_sheet") out.data_action = "append"
@@ -152,15 +158,65 @@ export function toGraph(nodes: FlowNode[], edges: Edge[]): { nodes: BotGraphNode
   return { nodes: graphNodes, edges: graphEdges }
 }
 
+/** Steps in columns from left to right by how far they are from Start; loose steps come last. */
+export function arrange(nodes: FlowNode[], edges: Edge[]): FlowNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const next = (n: FlowNode) => {
+    const order = outputsFor(n.type as BotNodeKind, n.data).map((o) => o.id)
+    return edges
+      .filter((e) => e.source === n.id && byId.has(e.target))
+      .sort((a, b) => order.indexOf(a.sourceHandle ?? "next") - order.indexOf(b.sourceHandle ?? "next"))
+      .map((e) => e.target)
+  }
+  const depth = new Map<string, number>([[START_ID, 0]])
+  const queue = [START_ID]
+  while (queue.length) {
+    const id = queue.shift()!
+    const n = byId.get(id)
+    for (const t of n ? next(n) : [])
+      if (!depth.has(t)) {
+        depth.set(t, depth.get(id)! + 1)
+        queue.push(t)
+      }
+  }
+  const loose = Math.max(...depth.values()) + 1
+  const columns: string[][] = []
+  // `depth` keeps the order steps were reached in, so branches stay in the order of their outputs.
+  for (const id of [...depth.keys(), ...nodes.filter((n) => !depth.has(n.id)).map((n) => n.id)]) (columns[depth.get(id) ?? loose] ??= []).push(id)
+  const height = (id: string) => byId.get(id)?.measured?.height ?? 150
+  const place = new Map<string, { x: number; y: number }>()
+  for (const [x, ids] of columns.entries()) {
+    if (!ids) continue
+    let y = -(ids.reduce((sum, id) => sum + height(id), 0) + (ids.length - 1) * 48) / 2
+    for (const id of ids) {
+      place.set(id, { x: x * 320, y: Math.round(y) })
+      y += height(id) + 48
+    }
+  }
+  return nodes.map((n) => ({ ...n, position: place.get(n.id) ?? n.position }))
+}
+
+/** The AI's answer to "change this chatbot" → canvas; kept steps stay, everything is laid out again. */
+export function editedCanvas(g: GeneratedFlow, before: FlowNode[]): { nodes: FlowNode[]; edges: Edge[] } {
+  const old = new Map(before.map((n) => [n.id, n]))
+  const flow = toCanvas({
+    nodes: g.nodes.map(({ key, ...rest }) => ({ ...rest, id: key, position_x: old.get(key)?.position.x ?? 0, position_y: old.get(key)?.position.y ?? 0 })),
+    edges: g.edges.map((e) => ({ source_node_id: e.source_key, target_node_id: e.target_key, condition_value: e.condition_value })),
+  })
+  return { nodes: arrange(flow.nodes.map((n) => ({ ...n, measured: old.get(n.id)?.measured })), flow.edges), edges: flow.edges }
+}
+
 const stepName = (n: FlowNode) => text(n.data.label) || NODE_SPECS[n.type as BotNodeKind]?.label || "Step"
 
 /** Everything that keeps the flow from going live. Empty = ready. */
-export function flowProblems(nodes: FlowNode[], edges: Edge[]): string[] {
+export function flowProblems(nodes: FlowNode[], edges: Edge[], trigger: BotTrigger = "keyword"): string[] {
   const real = nodes.filter((n) => n.type !== "start")
   if (!real.length) return ["Add at least one step and connect it to Start."]
   const problems: string[] = []
   const start = edges.find((e) => e.source === START_ID && real.some((n) => n.id === e.target))
   if (!start) problems.push("Connect a step to Start.")
+  else if (trigger === "checkout_abandoned" && real.find((n) => n.id === start.target)?.type !== "template")
+    problems.push("Start an abandoned cart chatbot with a template step. The customer hasn't written to you in the last 24 hours, so WhatsApp allows nothing else.")
 
   const reached = new Set<string>()
   const queue = start ? [start.target] : []

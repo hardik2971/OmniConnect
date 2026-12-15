@@ -81,7 +81,7 @@ class BackupService
         $modules = array_values(array_intersect(self::MODULES, $modules ?: ['conversations']));
 
         $conversations = in_array('conversations', $modules, true)
-            ? DB::table('conversations')->where('business_id', $businessId)->orderBy('created_at')->get()
+            ? DB::table('conversations')->where('business_id', $businessId)->whereNull('deleted_at')->orderBy('created_at')->get()
             : collect();
         $date = now()->format('Y-m-d');
         $slug = preg_replace('/[^A-Za-z0-9_-]+/', '_', trim((string) $business->name)) ?: 'backup';
@@ -348,6 +348,7 @@ class BackupService
         $row = $this->row('conversations', $conv, $businessId);
         unset($row['id']);
         $row['updated_at'] = now();
+        $row['deleted_at'] = $row['history_from'] = null; // an imported chat is shown with all its messages
         if ($existing) {
             DB::table('conversations')->where('id', $conversationId)->update($row);
         } elseif (DB::table('conversations')->where('id', $conv['id'])->exists()) {

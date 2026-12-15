@@ -9,6 +9,7 @@ use App\Events\Realtime\MessageCreated;
 use App\Exceptions\WhatsAppException;
 use App\Models\Business;
 use App\Models\BusinessUser;
+use App\Models\ChatWidgetVisitor;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\ConversationPin;
@@ -17,6 +18,7 @@ use App\Models\Message;
 use App\Models\Tag;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Bot\BotEngine;
 use App\Services\Notifications\NotificationService;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use App\Support\Phone;
@@ -43,16 +45,20 @@ class ConversationService
     ) {}
 
     /**
-     * The contact's WhatsApp conversation, created when missing (no status change, no activity log).
-     * Used by campaigns, automations and agent-started chats.
+     * The contact's WhatsApp conversation, created when missing (no status change, no activity log). Someone without a
+     * number keeps the chat of the channel they wrote on. Used by campaigns, automations and agent-started chats.
      */
     public function findOrCreateForContact(Contact $contact): Conversation
     {
         return Tenant::run($contact->business_id, function () use ($contact) {
-            $conversation = Conversation::firstOrCreate(
-                ['contact_id' => $contact->id, 'channel' => 'whatsapp'],
+            if (! $contact->wa_id && $other = Conversation::withTrashed()->where('contact_id', $contact->id)->where('channel', '!=', Conversation::WHATSAPP)->latest('last_message_at')->first()) {
+                return $this->undelete($other);
+            }
+            $conversation = Conversation::withTrashed()->firstOrCreate(
+                ['contact_id' => $contact->id, 'channel' => Conversation::WHATSAPP],
                 ['business_id' => $contact->business_id, 'status' => 'open', 'is_bot_active' => false, 'is_expired' => true],
             );
+            $this->undelete($conversation);
             if ($conversation->wasRecentlyCreated) {
                 $this->broadcast($conversation);
             }
@@ -61,25 +67,38 @@ class ConversationService
         });
     }
 
+    private function undelete(Conversation $c, bool $forBot = false): Conversation
+    {
+        if ($c->trashed()) {
+            $c->fill(['status' => 'open', 'resolved_at' => null, 'resolved_by' => null, 'is_bot_active' => $forBot, 'deleted_by' => null])->restore();
+        }
+
+        return $c;
+    }
+
     /**
      * Inbound path: Pending → Open, Solved → reopened, otherwise created (bot-owned, with "opened" activity lines).
      *
      * @return array{0: Conversation, 1: bool} [conversation, isNew]
      */
-    public function openForInbound(Contact $contact): array
+    public function openForInbound(Contact $contact, string $channel = Conversation::WHATSAPP): array
     {
-        $conversation = Conversation::where('contact_id', $contact->id)->where('channel', 'whatsapp')->first();
-        if (! $conversation) {
-            $conversation = Conversation::create([
-                'business_id' => $contact->business_id,
-                'contact_id' => $contact->id,
-                'channel' => 'whatsapp',
-                'status' => 'open',
-                'is_bot_active' => true,
-                'is_expired' => true,
-            ]);
+        $conversation = Conversation::withTrashed()->where('contact_id', $contact->id)->where('channel', $channel)->first();
+        if (! $conversation || $conversation->trashed()) {
+            if ($conversation) {
+                $this->undelete($conversation, true); // starts again as a new chat
+            } else {
+                $conversation = Conversation::create([
+                    'business_id' => $contact->business_id,
+                    'contact_id' => $contact->id,
+                    'channel' => $channel,
+                    'status' => 'open',
+                    'is_bot_active' => true,
+                    'is_expired' => true,
+                ]);
+            }
             $this->seedDefaultTeam($conversation);
-            $by = trim(($contact->name ? $contact->name.' ' : '').'(+'.$contact->wa_id.')');
+            $by = trim($contact->name.' '.($contact->wa_id ? '(+'.$contact->wa_id.')' : '')) ?: $contact->label();
             $this->logActivity($conversation, 'init', ['by' => $by, 'actor' => 'contact'], null, $by);
             $this->logActivity($conversation, 'assign', ['from' => '', 'to' => 'Bot'], null, 'Bot');
             $this->logActivity($conversation, 'status', ['from' => '', 'to' => 'open'], null, 'Bot');
@@ -89,7 +108,7 @@ class ConversationService
 
         if ($conversation->status === 'pending') {
             $conversation->update(['status' => 'open']);
-            $this->logActivity($conversation, 'status', ['from' => 'pending', 'to' => 'open'], null, $contact->name ?: '+'.$contact->wa_id);
+            $this->logActivity($conversation, 'status', ['from' => 'pending', 'to' => 'open'], null, $contact->label());
         } elseif ($conversation->status === 'solved' || $conversation->status === 'closed') {
             $conversation->update(['status' => 'open', 'resolved_at' => null, 'resolved_by' => null]);
         }
@@ -163,7 +182,7 @@ class ConversationService
             $query->whereIn('conversations.status', self::LISTED_STATUSES);
         }
 
-        $myTeamIds = fn () => \Illuminate\Support\Facades\DB::table('team_user')->where('user_id', $user->id)->pluck('team_id');
+        $myTeamIds = fn () => DB::table('team_user')->where('user_id', $user->id)->pluck('team_id');
         match ($q['folder'] ?? 'all') {
             'unassigned' => $query->whereNull('assignee_id'),
             'assigned' => $query->whereNotNull('assignee_id'),
@@ -173,7 +192,7 @@ class ConversationService
             'bot' => $query->where('is_bot_active', true),
             'human' => $query->where('is_bot_active', false),
             'unread' => $query->where('unread_count', '>', 0),
-            'expired' => $query->whereNotNull('last_inbound_at')->where(fn ($w) => $w->whereNull('window_expires_at')->orWhere('window_expires_at', '<=', now())),
+            'expired' => $query->whereIn('conversations.channel', Conversation::WINDOW_CHANNELS)->whereNotNull('last_inbound_at')->where(fn ($w) => $w->whereNull('window_expires_at')->orWhere('window_expires_at', '<=', now())),
             default => null,
         };
 
@@ -198,9 +217,9 @@ class ConversationService
                 'mine' => $query->where('assignee_id', $user->id),
                 'pinned' => $query->whereHas('pins', fn ($p) => $p->where('user_id', $user->id)),
                 'last_24h' => $query->where('conversations.updated_at', '>=', now()->subDay()),
-                'expired' => $query->whereNotNull('last_inbound_at')->where(fn ($w) => $w->whereNull('window_expires_at')->orWhere('window_expires_at', '<=', now())),
+                'expired' => $query->whereIn('conversations.channel', Conversation::WINDOW_CHANNELS)->whereNotNull('last_inbound_at')->where(fn ($w) => $w->whereNull('window_expires_at')->orWhere('window_expires_at', '<=', now())),
                 'awaiting_reply' => $query->whereNull('last_inbound_at'),
-                'window_open' => $query->where('window_expires_at', '>', now()),
+                'window_open' => $query->where(fn ($w) => $w->where('window_expires_at', '>', now())->orWhereNotIn('conversations.channel', Conversation::WINDOW_CHANNELS)),
                 'unread' => $query->where('unread_count', '>', 0),
                 default => null,
             };
@@ -233,6 +252,10 @@ class ConversationService
 
         $all = $base()->count();
         $unread = $base()->where('unread_count', '>', 0)->count();
+        $channel = fn (string $name) => [
+            'total' => $base()->where('channel', $name)->count(),
+            'unread' => $base()->where('channel', $name)->where('unread_count', '>', 0)->count(),
+        ];
 
         return [
             'all' => $all,
@@ -247,8 +270,7 @@ class ConversationService
             'blocked' => Conversation::whereNotNull('last_message_at')->whereHas('contact', fn ($c) => $c->where('is_blocked', true))->count(),
             'channels' => [
                 'all' => ['total' => $all, 'unread' => $unread],
-                'whatsapp' => ['total' => $base()->where('channel', 'whatsapp')->count(), 'unread' => $base()->where('channel', 'whatsapp')->where('unread_count', '>', 0)->count()],
-            ],
+            ] + collect(Conversation::CHANNELS)->map(fn ($label, $name) => $channel($name))->all(),
         ];
     }
 
@@ -256,7 +278,7 @@ class ConversationService
     public function format(Conversation $c, ?User $viewer = null, ?bool $pinned = null, bool $withContactDetail = false): array
     {
         $c->loadMissing(['contact', 'assignee:id,name', 'tags:tags.id,tags.name', 'teams:teams.id,teams.name']);
-        $last = Message::where('conversation_id', $c->id)->where('type', '!=', 'system')->latest('created_at')->first();
+        $last = Message::visibleIn($c)->where('type', '!=', 'system')->latest('created_at')->first();
         $contact = $c->contact;
         $mask = $viewer ? $this->shouldMaskPhones($viewer, true) : false;
         $windowState = $c->windowState();
@@ -270,9 +292,12 @@ class ConversationService
             'name' => $contact->name,
             'country_code' => $contact->country_code,
             'contact_no' => $mask ? Phone::mask($contact->phone) : $contact->phone,
-            'phone' => $mask ? Phone::mask('+'.$contact->wa_id) : '+'.$contact->wa_id,
+            'phone' => $contact->plusNumber($mask),
             'wa_id' => $mask ? Phone::mask($contact->wa_id) : $contact->wa_id,
             'email' => $contact->email,
+            'company' => $contact->company,
+            'lifecycle_stage' => $contact->lifecycle_stage ?? 'lead',
+            'is_muted' => $contact->muted_at !== null,
             'source' => $contact->source,
             'allow_campaign' => (bool) $contact->allow_campaign,
             'is_blocked' => (bool) $contact->is_blocked,
@@ -283,10 +308,13 @@ class ConversationService
             $contactData['created_at'] = $contact->created_at?->toIso8601String();
         }
 
+        $visitor = $withContactDetail && $c->isWebchat() ? ChatWidgetVisitor::with('widget:id,name')->where('contact_id', $c->contact_id)->latest('last_seen_at')->first() : null;
+
         return [
             'id' => $c->id,
             'contact_id' => $c->contact_id,
             'contact' => $contactData,
+            'web_visitor' => $visitor ? ['widget_name' => $visitor->widget?->name, 'page_url' => $visitor->page_url, 'last_seen_at' => $visitor->last_seen_at?->toIso8601String()] : null,
             'channel' => $c->channel,
             'status' => $contact?->is_blocked ? 'blocked' : $c->status,
             'raw_status' => $c->status,
@@ -297,6 +325,7 @@ class ConversationService
             'teams' => $c->teams->map(fn (Team $t) => ['id' => $t->id, 'name' => $t->name])->values()->all(),
             'is_bot_active' => (bool) $c->is_bot_active,
             'ai_agent_active' => (bool) $c->ai_agent_active,
+            'ai_chatbot_id' => $c->ai_chatbot_id,
             'is_favorite' => (bool) $c->is_favorite,
             'is_pinned' => (bool) $pinned,
             'is_expired' => $windowState !== 'open',
@@ -378,6 +407,9 @@ class ConversationService
             if ($isBot === false || $assigneeId) {
                 $updates['is_bot_active'] = false;
             }
+            if ($assigneeId) {
+                $updates['ai_agent_active'] = false; // a person has the chat now
+            }
         }
 
         if ($teamIds !== null) {
@@ -415,7 +447,7 @@ class ConversationService
     /** The sender of a manual reply takes the chat over (ends bot ownership). */
     public function claimForSender(Conversation $c, User $user): void
     {
-        if (! $c->is_bot_active && $c->assignee_id === $user->id) {
+        if (! $c->is_bot_active && ! $c->ai_agent_active && $c->assignee_id === $user->id) {
             return;
         }
         $this->assign($c, $user->id, null, false, $user);
@@ -482,11 +514,34 @@ class ConversationService
         ConversationPin::where('conversation_id', $c->id)->where('user_id', $user->id)->delete();
     }
 
+    /**
+     * Takes a chat out of the inbox. Its row stays (calls and reports point at it), any running bot stops, and if the
+     * customer writes again it opens as a new, empty chat.
+     */
+    public function delete(Conversation $c, User $actor): void
+    {
+        app(BotEngine::class)->endActiveSession($c);
+        $c->refresh()->forceFill([
+            'status' => 'solved', // not counted as open anywhere
+            'assignee_id' => null, 'team_id' => null, 'is_bot_active' => false, 'ai_agent_active' => false, 'ai_chatbot_id' => null, 'is_favorite' => false,
+            'unread_count' => 0, 'last_message_at' => null, 'last_message_preview' => null, 'ai_summary' => null, 'ai_summary_generated_at' => null, 'ai_summary_message_count' => 0,
+            'history_from' => now(), 'deleted_by' => $actor->id,
+        ])->save();
+        $c->teams()->detach();
+        $c->tags()->detach();
+        $c->pins()->delete();
+        $this->notifications->markConversationRead($c->id);
+        $c->delete();
+        $this->broadcast($c, ['id' => $c->id, 'deleted' => true]);
+    }
+
     /** Blocks/unblocks the contact on WhatsApp (when connected) and locally. */
     public function setBlocked(Conversation $c, bool $blocked): Conversation
     {
         $contact = $c->contact;
-        $this->setMetaBlockState(Business::findOrFail($c->business_id), $contact->wa_id, $blocked);
+        if ($contact->wa_id) {
+            $this->setMetaBlockState(Business::findOrFail($c->business_id), $contact->wa_id, $blocked);
+        }
         $contact->update(['is_blocked' => $blocked]);
         $this->broadcast($c);
 
@@ -514,15 +569,15 @@ class ConversationService
     {
         $contact = $c->contact;
         $mask = $this->shouldMaskPhones($viewer, true);
-        $phone = $mask ? Phone::mask($contact->wa_id) : $contact->wa_id;
-        $contactName = trim((string) $contact->name) ?: '+'.$phone;
+        $phone = $contact->plusNumber($mask);
+        $contactName = trim((string) $contact->name) ?: ($phone ?? $contact->label());
         $businessName = trim((string) Business::find($c->business_id)?->name) ?: 'Agent';
         $tz = Business::find($c->business_id)?->timezone ?: config('app.timezone');
         $fmt = fn ($d) => Carbon::parse($d)->timezone($tz)->format('Y-m-d, h:i A');
 
         $lines = [];
         $count = 0;
-        Message::where('conversation_id', $c->id)->orderBy('created_at')->chunk(500, function ($rows) use (&$lines, &$count, $fmt, $contactName, $businessName) {
+        Message::visibleIn($c)->orderBy('created_at')->chunk(500, function ($rows) use (&$lines, &$count, $fmt, $contactName, $businessName) {
             foreach ($rows as $m) {
                 $count++;
                 $sender = $m->direction === 'outbound' ? $businessName : $contactName;
@@ -534,7 +589,7 @@ class ConversationService
             }
         });
 
-        $header = ["Chat with {$contactName} (+{$phone})", 'Exported: '.$fmt(now()), "Total messages: {$count}", str_repeat('-', 48), ''];
+        $header = ['Chat with '.$contactName.($phone ? " ({$phone})" : ''), 'Exported: '.$fmt(now()), "Total messages: {$count}", str_repeat('-', 48), ''];
         $safe = trim(preg_replace('/[^a-z0-9]+/i', '-', strtolower($contactName)), '-') ?: 'chat';
 
         return ["chat-{$safe}-".now()->format('Ymd').'.txt', implode("\n", array_merge($header, $lines))];

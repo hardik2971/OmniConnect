@@ -4,7 +4,9 @@ namespace App\Services\Analytics;
 
 use App\Models\Business;
 use App\Support\Tenant;
+use App\Support\Timezones;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
@@ -51,7 +53,7 @@ class AnalyticsSupport
     /** IANA zone check (reference resolveIanaZone): falls back to Asia/Kolkata. */
     public static function resolveZone(?string $zone): string
     {
-        if ($zone && ($canonical = \App\Support\Timezones::normalize($zone))) {
+        if ($zone && ($canonical = Timezones::normalize($zone))) {
             return $canonical;
         }
 
@@ -173,6 +175,10 @@ class AnalyticsSupport
                 $value = $value ? 'true' : 'false';
             }
             $str = (string) $value;
+            // A name starting like a formula would run when the file is opened in a spreadsheet.
+            if (preg_match('/^(?:[=@\t\r]|[+\-](?![\d.]))/', $str)) {
+                $str = "'".$str;
+            }
 
             return preg_match('/[",\r\n]/', $str) ? '"'.str_replace('"', '""', $str).'"' : $str;
         };
@@ -201,7 +207,7 @@ class AnalyticsSupport
     }
 
     /** Active members of the current business: [id, name, email, roles]. */
-    public static function members(string $businessId): \Illuminate\Support\Collection
+    public static function members(string $businessId): Collection
     {
         return DB::table('business_user as bu')
             ->join('users as u', 'u.id', '=', 'bu.user_id')

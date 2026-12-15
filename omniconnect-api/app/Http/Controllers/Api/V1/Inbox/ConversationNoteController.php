@@ -39,7 +39,9 @@ class ConversationNoteController extends CrudController
 
     protected function query(Request $request): Builder
     {
-        return parent::query($request);
+        // Notes from before a chat was deleted stay hidden, like its messages.
+        return parent::query($request)->whereNotExists(fn ($q) => $q->from('conversations as hc')
+            ->whereColumn('hc.id', 'conversation_notes.conversation_id')->whereColumn('hc.history_from', '>=', 'conversation_notes.created_at'));
     }
 
     protected function beforeSave(Request $request, Model $record, array $data): array

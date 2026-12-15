@@ -4,6 +4,7 @@ namespace App\Services\Calling;
 
 use App\Events\Realtime\CallUpdated;
 use App\Exceptions\WhatsAppException;
+use App\Jobs\Calling\TranscribeCall;
 use App\Models\Business;
 use App\Models\BusinessUser;
 use App\Models\Call;
@@ -86,9 +87,39 @@ class CallService
             'started_at' => $c->started_at?->toIso8601String(),
             'answered_at' => $c->answered_at?->toIso8601String(),
             'ended_at' => $c->ended_at?->toIso8601String(),
+            'end_reason' => $c->end_reason,
             'error' => $c->error,
+            'transcript_status' => $c->transcript_status,
             'created_at' => $c->created_at?->toIso8601String(),
         ];
+    }
+
+    /** The browser's recording of a finished call, one file per side. Kept only until it is written out. */
+    public function transcribe(Business $b, Call $c, User $user, array $files): void
+    {
+        $why = match (true) {
+            ! $b->call_transcripts_enabled => 'Writing out calls is switched off.',
+            ! CallTranscriber::key() => 'Writing out calls is not set up on this server.',
+            $c->user_id !== $user->id => 'Only the person who took the call can send its recording.',
+            in_array($c->status, self::ACTIVE, true) || ! $c->answered_at || $c->answered_at->lt(now()->subHours(6)) => 'This call can\'t be written out.',
+            $c->transcript_status !== null => 'This call was already sent.',
+            default => null,
+        };
+        if ($why) {
+            throw new WhatsAppException($why, null, 409);
+        }
+        $paths = [];
+        foreach ($files as $speaker => $file) {
+            $ext = match (true) {
+                str_contains((string) $file->getMimeType(), 'mp4') => 'mp4',
+                str_contains((string) $file->getMimeType(), 'ogg') => 'ogg',
+                str_contains((string) $file->getMimeType(), 'wav') => 'wav',
+                default => 'webm',
+            };
+            $paths[$speaker] = $file->storeAs('call-recordings', $c->id.'-'.$speaker.'.'.$ext, 'local');
+        }
+        $c->update(['transcript_status' => 'working']);
+        TranscribeCall::dispatch($b->id, $c->id, $paths);
     }
 
     // ── Settings ─────────────────────────────────────────────────────────────
@@ -109,6 +140,8 @@ class CallService
             'calling_enabled' => (bool) $b->calling_enabled,
             'calling_language' => $b->calling_language,
             'call_auto_assign_user_id' => $b->call_auto_assign_user_id,
+            'call_transcripts_enabled' => (bool) $b->call_transcripts_enabled,
+            'can_transcribe' => (bool) CallTranscriber::key(),
             'meta' => $remote,
             'meta_error' => $remoteError,
             'connected' => (bool) ($b->phone_number_id && $b->access_token),
@@ -134,7 +167,10 @@ class CallService
             ]);
             $this->cloud->graph($b, 'POST', $b->phone_number_id.'/settings', ['calling' => $calling]);
         }
-        $b->update(array_intersect_key($data, array_flip(['calling_enabled', 'calling_language', 'call_auto_assign_user_id'])));
+        if (! empty($data['call_transcripts_enabled']) && ! CallTranscriber::key()) {
+            throw ValidationException::withMessages(['call_transcripts_enabled' => 'Writing out calls is not set up on this server.']);
+        }
+        $b->update(array_intersect_key($data, array_flip(['calling_enabled', 'calling_language', 'call_auto_assign_user_id', 'call_transcripts_enabled'])));
 
         return $this->settings($b->fresh());
     }
@@ -154,6 +190,8 @@ class CallService
             'can_manage_settings' => $user->hasAnyRole([]),
             'available_to_take_calls' => $pref?->available_to_take_calls ?? true,
             'call_sound' => $pref?->call_sound ?? true,
+            // The browser records a call only when this is on.
+            'transcribe_calls' => $calls && Business::whereKey($businessId)->value('call_transcripts_enabled') && CallTranscriber::key(),
         ];
     }
 
@@ -211,6 +249,9 @@ class CallService
         }
         if ($contact->is_blocked) {
             throw ValidationException::withMessages(['calling' => 'This contact is blocked. Unblock them to place a call.']);
+        }
+        if (! $contact->wa_id) {
+            throw ValidationException::withMessages(['calling' => 'This contact has no WhatsApp number.']);
         }
         $conversation = $this->conversations->findOrCreateForContact($contact);
 
@@ -314,6 +355,7 @@ class CallService
                 $call->error = mb_substr($e->getMessage(), 0, 512);
             }
         }
+        $call->end_reason = 'agent_hangup';
         // Unanswered outbound cancelled by the agent is a missed call, not a connected one.
         $status = $answered ? 'ended' : ($reject ? 'rejected' : 'missed');
         $this->finish($call, $status, now(), $call->user_id ?? $actor->id);
@@ -530,6 +572,9 @@ class CallService
         $call->forceFill([
             'status' => $status, 'ended_at' => $endedAt, 'duration_seconds' => $duration, 'user_id' => $userId,
             'error' => $call->error, 'offer_sdp' => null, 'answer_sdp' => null,
+            'end_reason' => $call->end_reason ?? match ($status) {
+                'ended' => 'customer_hangup', 'rejected' => 'rejected', 'failed' => 'failed', default => 'no_answer',
+            },
         ])->save();
         $conversation = $call->conversation;
         if ($conversation) {

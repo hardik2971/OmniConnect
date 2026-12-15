@@ -47,7 +47,7 @@ class BlockedContactController extends Controller
             'id' => $c->id,
             'wa_id' => $mask ? Phone::mask($c->wa_id) : $c->wa_id,
             'name' => $c->name,
-            'phone' => $mask ? Phone::mask('+'.$c->wa_id) : '+'.$c->wa_id,
+            'phone' => $c->plusNumber($mask),
             'blocked_at' => $c->updated_at?->toIso8601String(),
         ];
     }
@@ -102,7 +102,14 @@ class BlockedContactController extends Controller
     /** DELETE /blocked-contacts/{id}: unblock by contact id (works when numbers are masked for the viewer). */
     public function destroyById(string $id): JsonResponse
     {
-        return $this->destroy(Contact::findOrFail($id)->wa_id);
+        $contact = Contact::findOrFail($id);
+        if (! $contact->wa_id) { // a website visitor: nothing to change on WhatsApp
+            $contact->update(['is_blocked' => false]);
+
+            return ApiResponse::success(['wa_id' => null], 'Contact unblocked');
+        }
+
+        return $this->destroy($contact->wa_id);
     }
 
     public function destroy(string $waId): JsonResponse

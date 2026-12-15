@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Api\V1\Shopify;
 use App\Http\Controllers\Controller;
 use App\Jobs\Shopify\ProcessShopifyWebhookJob;
 use App\Models\ShopifyWebhookReceipt;
+use App\Services\Analytics\AnalyticsSupport;
 use App\Services\Shopify\ShopifyAddonService;
 use App\Services\Shopify\ShopifyAutomationService;
 use App\Services\Shopify\ShopifyCommerceService;
 use App\Services\Shopify\ShopifyConfig;
 use App\Services\Shopify\ShopifyException;
+use App\Services\Shopify\ShopifyProductService;
 use App\Services\Shopify\ShopifyService;
 use App\Services\Shopify\ShopifySettingsService;
 use App\Services\Shopify\ShopifyTemplatesService;
@@ -184,9 +186,16 @@ class ShopifyController extends Controller
         return ApiResponse::paginated($commerce->listAbandonedCheckouts($request->query()), 'Shopify abandoned checkouts fetched.', fn ($r) => $commerce->transformCheckout($r));
     }
 
-    public function stats(ShopifyCommerceService $commerce): JsonResponse
+    /** ?from_date&to_date (business days); without them, all time. */
+    public function stats(Request $request, ShopifyCommerceService $commerce): JsonResponse
     {
-        return ApiResponse::success($commerce->stats(), 'Shopify stats fetched.');
+        $range = [];
+        if ($request->filled('from_date') || $request->filled('to_date')) {
+            [$from, $to] = AnalyticsSupport::parseRange($request->only(['from_date', 'to_date']));
+            $range = ['from' => $from->utc(), 'to' => $to->utc()];
+        }
+
+        return ApiResponse::success($commerce->stats($range), 'Shopify stats fetched.');
     }
 
     // ─── Settings ────────────────────────────────────────────────────────────
@@ -194,6 +203,25 @@ class ShopifyController extends Controller
     public function getSettings(ShopifySettingsService $settings): JsonResponse
     {
         return ApiResponse::success($settings->get(), 'Shopify settings fetched.');
+    }
+
+    public function products(ShopifyProductService $products): JsonResponse
+    {
+        return ApiResponse::success($products->status(Tenant::idOrFail()));
+    }
+
+    public function syncProducts(ShopifyProductService $products): JsonResponse
+    {
+        if (! $c = $this->shopify->connectionFor(Tenant::idOrFail())) {
+            return ApiResponse::error('Connect your store first.', 409);
+        }
+        try {
+            $products->start($c);
+        } catch (ShopifyException $e) {
+            return ApiResponse::error($e->getMessage(), 409);
+        }
+
+        return ApiResponse::success($products->status($c->business_id), 'Products are being copied.');
     }
 
     public function updateSettings(Request $request, ShopifySettingsService $settings, ShopifyAddonService $addon): JsonResponse

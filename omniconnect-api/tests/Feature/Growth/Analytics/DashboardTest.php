@@ -46,7 +46,13 @@ class DashboardTest extends GrowthTestCase
         $this->assertSame(3, $data['messages_sent']);
         $this->assertSame(3, $data['messages_sent_this_week']); // week starts Mon 2026-06-08 IST
         $this->assertEquals(33.3, $data['response_rate']); // 1 of 3 outbound messages got a later reply
-        $this->assertSame(600, $data['average_response_time_seconds']);
+        $this->assertSame(90, $data['average_response_time_seconds']); // c1 waited 60 s, c2 120 s for the team
+        $this->assertSame(4, $data['conversations_in_range']);
+        $this->assertSame(0, $data['automated_conversations']);
+        $this->assertSame(2, $data['resolved_in_range']);
+        $this->assertSame(['sent' => 2, 'delivered' => 2, 'failed' => 1], $data['messages_in_range']);
+        $this->assertSame(['date' => '2026-06-10', 'total' => 1, 'automated' => 0], end($data['conversations_by_day']));
+        $this->assertCount(7, $data['conversations_by_day']);
         $this->assertSame(1, $data['bot_conversations']); // c4 resolved without operator within 24h
         $this->assertCount(4, $data['recent_messages']); // c4 has no messages
         $this->assertSame('919800000077', ltrim($data['recent_messages'][0]['contact_phone'], '+'));

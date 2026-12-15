@@ -20,6 +20,7 @@ import { startCheckout } from "@/components/billing/checkout"
 import { cycleLabel, planTitle } from "@/components/billing/labels"
 import { billingApi, formatMinor, planPrice, subscriptionsApi, type CurrentSubscription, type SubscriptionPlan } from "@/api/billing.api"
 import { errorMessage } from "@/lib/http"
+import { T } from "@/lib/i18n"
 import { cn, formatDate } from "@/lib/utils"
 
 type Currency = "INR" | "USD" | "EUR"
@@ -177,7 +178,7 @@ export function SwitchPlanView() {
       <PageHeader title="Billing" description="Pick the plan that fits how your team uses WhatsApp." />
       <BillingNav />
       {loading ? (
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {[0, 1].map((i) => (
             <Skeleton key={i} className="h-[440px] rounded-[var(--radius-xl)]" />
           ))}
@@ -234,11 +235,11 @@ export function SwitchPlanView() {
               <Info className="size-4 shrink-0 text-warning" />
               <p className="flex-1">Add your billing details before choosing a plan. They&apos;re printed on every invoice.</p>
               <Link href="/billing/details" className={buttonClass("outline", "sm")}>
-                Add billing details
+                <T>Add billing details</T>
               </Link>
             </div>
           )}
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {rows.map((p, i) => {
               const price = planPrice(p, currency)
               const isCurrent = sub?.plan_name === p.plan_name && sub?.billing_cycle === p.billing_cycle

@@ -8,12 +8,14 @@ import { ShieldOff } from "lucide-react"
 import { Sidebar, SidebarContent } from "@/components/layout/sidebar"
 import { Topbar } from "@/components/layout/topbar"
 import { CommandPalette } from "@/components/layout/command-palette"
+import { AssistantPanel } from "@/components/assistant/assistant-panel"
 import { Sheet, useMounted } from "@/components/ui/dialog"
 import { BrandMark } from "@/components/layout/brand"
 import { EmptyState } from "@/components/shared/states"
 import { buttonClass } from "@/components/ui/button"
 import { authApi } from "@/api/auth.api"
 import { getToken } from "@/lib/auth-token"
+import { useT } from "@/lib/i18n"
 import { canAccess, homeFor, moduleForPath } from "@/lib/rbac"
 import { RealtimeBridge } from "@/providers/realtime"
 import { CallProvider } from "@/components/calling/call-provider"
@@ -36,7 +38,7 @@ function useSessionGuard() {
 
   const me = useQuery({ queryKey: ["me"], queryFn: authApi.me, enabled: !!token, staleTime: 5 * 60_000 })
   useEffect(() => {
-    if (me.data) setProfile({ user: me.data.user, business: me.data.business, roles: me.data.roles ?? [] })
+    if (me.data) setProfile({ user: me.data.user, business: me.data.business, roles: me.data.roles ?? [], accounts: me.data.accounts })
   }, [me.data, setProfile])
 }
 
@@ -64,6 +66,7 @@ function ShellSplash() {
 function AppShellInner({ children }: { children: React.ReactNode }) {
   useSessionGuard()
   const pathname = usePathname()
+  const t = useT()
   const roles = useAuthStore((s) => s.roles)
   const mobileNav = useUiStore((s) => s.mobileNav)
   const setMobileNav = useUiStore((s) => s.setMobileNav)
@@ -74,7 +77,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-canvas flex min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2">
-        Skip to content
+        {t("Skip to content")}
       </a>
       <Sidebar />
       <Sheet open={mobileNav} onClose={() => setMobileNav(false)} side="left" className="w-[280px] border-0 p-0">
@@ -99,7 +102,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 description="Ask a workspace owner or administrator to grant you access."
                 action={
                   <Link href={homeFor(roles)} className={buttonClass("outline", "sm")}>
-                    Go to your home page
+                    {t("Go to your home page")}
                   </Link>
                 }
               />
@@ -108,6 +111,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         </main>
       </div>
       <CommandPalette />
+      <AssistantPanel />
       <RealtimeBridge />
       <CallOverlay />
     </div>

@@ -128,7 +128,7 @@ function TemplateVariables({ templateId, value, onChange }: { templateId: string
   const names = placeholdersOf(t.data?.components?.find((c) => c.type === "BODY")?.text)
   if (!names.length) return null
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       {names.map((p) => (
         <Field key={p} label={`{{${p}}}`} hint="Text, or {{contact.name}} / {{contact.attributes.city}}">
           <Input className="h-9" value={value[p] ?? ""} onChange={(e) => onChange({ ...value, [p]: e.target.value })} />

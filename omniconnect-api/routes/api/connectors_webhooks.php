@@ -13,6 +13,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('co
         Route::post('/', [ConnectorWebhookController::class, 'store'])->middleware(EnsureEntitlement::class.':webhook_endpoints');
         Route::patch('{id}', [ConnectorWebhookController::class, 'update'])->whereUuid('id');
         Route::delete('{id}', [ConnectorWebhookController::class, 'destroy'])->whereUuid('id');
+        Route::post('logs/{id}/retry', [ConnectorWebhookController::class, 'retry'])->whereUuid('id')->middleware('throttle:30,1');
         Route::post('{id}/test', [ConnectorWebhookController::class, 'test'])->whereUuid('id');
     });
 });

@@ -4,6 +4,7 @@ namespace App\Services\Connectors;
 
 use App\Models\ConnectorApiLog;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 
 /** Audit log of public connector API calls (never stores the token or Authorization header). */
 class ConnectorApiLogService
@@ -57,12 +58,31 @@ class ConnectorApiLogService
         }
         foreach (['from_date' => '>=', 'to_date' => '<='] as $key => $op) {
             if (! empty($q[$key]) && strtotime((string) $q[$key]) !== false) {
-                $query->where('created_at', $op, \Illuminate\Support\Carbon::parse($q[$key]));
+                $query->where('created_at', $op, Carbon::parse($q[$key]));
             }
         }
         $perPage = min(max((int) ($q['per_page'] ?? $q['limit'] ?? 20), 1), 100);
 
         return $query->orderByDesc('created_at')->paginate($perPage);
+    }
+
+    /** @return array{days:int, total:int, success_rate:?float, average_ms:?int, by_class:array{2xx:int, 3xx:int, 4xx:int, 5xx:int}} */
+    public function stats(int $days, ?string $tokenId): array
+    {
+        $rows = ConnectorApiLog::query()->where('created_at', '>=', now()->subDays($days))
+            ->when($tokenId, fn ($q) => $q->where('connector_api_token_id', $tokenId))
+            ->toBase()->selectRaw('status_code, COUNT(*) as c, SUM(response_time_ms) as ms, COUNT(response_time_ms) as timed')->groupBy('status_code')->get();
+        $total = (int) $rows->sum('c');
+        $timed = (int) $rows->sum('timed');
+        $class = fn (int $n) => (int) $rows->filter(fn ($r) => intdiv((int) $r->status_code, 100) === $n)->sum('c');
+
+        return [
+            'days' => $days,
+            'total' => $total,
+            'success_rate' => $total ? round($class(2) / $total * 100, 1) : null,
+            'average_ms' => $timed ? (int) round($rows->sum('ms') / $timed) : null,
+            'by_class' => ['2xx' => $class(2), '3xx' => $class(3), '4xx' => $class(4), '5xx' => $class(5)],
+        ];
     }
 
     /** Writes one log row; caps every client-controlled string to its column width. */

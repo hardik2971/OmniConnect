@@ -11,6 +11,8 @@ use App\Models\Message;
 use App\Models\MessageTemplate;
 use App\Services\AI\AiAgentService;
 use App\Services\Bot\BotEngine;
+use App\Services\Channels\ChannelSender;
+use App\Services\Connectors\GoogleSheetsService;
 use App\Services\Inbox\OutboundMessageService;
 use App\Services\Notifications\NotificationService;
 use App\Services\Payments\CreemPaymentRequestService;
@@ -293,7 +295,7 @@ class RuleEngine
                 return (bool) app(BotEngine::class)->startSession($conversation, $flowId, $opts['message'] ?? null);
 
             case AutomationRule::ACTION_START_AI_AGENT:
-                return $conversation ? app(AiAgentService::class)->activateAndReply($conversation) : false;
+                return $conversation ? app(AiAgentService::class)->activateAndReply($conversation, $config['ai_chatbot_id'] ?? null) : false;
 
             case AutomationRule::ACTION_SEND_MESSAGE:
                 return $this->actionSendMessage($config, $conversation, $contact, $opts);
@@ -366,7 +368,7 @@ class RuleEngine
         $row = array_map(fn ($c) => $this->render((string) ($c['value'] ?? ''), $contact, $variables), $columns);
 
         try {
-            app(\App\Services\Connectors\GoogleSheetsService::class)->appendValues($contact->business_id, $spreadsheet, $sheet, [$row], $headers);
+            app(GoogleSheetsService::class)->appendValues($contact->business_id, $spreadsheet, $sheet, [$row], $headers);
 
             return true;
         } catch (\Throwable $e) {
@@ -663,7 +665,7 @@ class RuleEngine
         $message->business_id = $conversation->business_id;
 
         try {
-            $res = app(WhatsAppCloudService::class)->sendMedia($business, (string) $contact->wa_id, $type, $url, $caption, $filename);
+            $res = ! $conversation->isWhatsapp() ? app(ChannelSender::class)->deliver($conversation, $message) : app(WhatsAppCloudService::class)->sendMedia($business, (string) $contact->wa_id, $type, $url, $caption, $filename);
             $message->forceFill(['wamid' => $res['wamid'] ?? null, 'status' => 'sent', 'sent_at' => now()]);
         } catch (\Throwable $e) {
             $message->forceFill(['status' => 'failed', 'error_message' => Str::limit($e->getMessage(), 1000)]);
@@ -684,17 +686,14 @@ class RuleEngine
         return DB::table($table)->where('id', $id)->where('business_id', Tenant::id())->first();
     }
 
-    /** Render {{placeholders}} from trigger variables and contact fields — only when variables were supplied. */
+    /** Render {{placeholders}} from contact fields and trigger variables; unknown ones stay as written. */
     private function render(string $text, Contact $contact, ?array $variables): string
     {
-        if ($variables === null) {
-            return $text;
-        }
         $attrs = $contact->getAttribute('attributes');
         $values = array_merge(
             ['name' => (string) $contact->name, 'phone' => (string) $contact->wa_id],
             array_map(fn ($v) => is_scalar($v) ? (string) $v : '', is_array($attrs) ? $attrs : []),
-            array_map(fn ($v) => is_scalar($v) ? (string) $v : '', $variables),
+            array_map(fn ($v) => is_scalar($v) ? (string) $v : '', $variables ?? []),
         );
 
         return preg_replace_callback('/\{\{\s*([\w.]+)\s*\}\}/', fn ($m) => array_key_exists($m[1], $values) ? $values[$m[1]] : $m[0], $text);

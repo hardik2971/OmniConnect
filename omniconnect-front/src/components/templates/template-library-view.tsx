@@ -19,6 +19,7 @@ import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
 import { WhatsAppPreview, WaText } from "@/components/templates/whatsapp-preview"
 import { useDebounce } from "@/hooks/use-debounce"
 import { useMutate } from "@/hooks/use-mutate"
+import { T } from "@/lib/i18n"
 import { cn, humanize } from "@/lib/utils"
 import type { CatalogTemplate } from "@/types/models"
 
@@ -49,7 +50,7 @@ export function TemplateLibraryView() {
         description="Pre-written templates that follow WhatsApp's rules. Use one as-is or make it yours."
         actions={
           <Link href="/campaigns/templates/new" className={buttonClass("primary")}>
-            <Plus /> Write your own
+            <Plus /> <T>Write your own</T>
           </Link>
         }
       >
@@ -88,7 +89,7 @@ export function TemplateLibraryView() {
         </div>
       )}
       {q.isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-56 rounded-[var(--radius-lg)]" />
           ))}
@@ -98,7 +99,7 @@ export function TemplateLibraryView() {
       ) : !q.data?.items.length ? (
         <EmptyState title="No templates match" description="Try another industry or clear the search." />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {q.data.items.map((t, i) => {
             const body = t.components.find((c) => c.type === "BODY")?.text ?? ""
             return (
@@ -124,7 +125,7 @@ export function TemplateLibraryView() {
                     <Download /> Use template
                   </Button>
                   <Link href={`/campaigns/templates/new?from=${t.id}`} className={buttonClass("outline", "sm")} aria-label="Customise template">
-                    <PenLine /> Customise
+                    <PenLine /> <T>Customise</T>
                   </Link>
                 </div>
               </motion.article>

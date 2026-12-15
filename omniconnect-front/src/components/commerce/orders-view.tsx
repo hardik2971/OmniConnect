@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Banknote, CreditCard, Download, Eye, MoreHorizontal, Plus, QrCode, RefreshCw, Trash2, Undo2 } from "lucide-react"
+import { Banknote, Check, CreditCard, Download, Eye, MoreHorizontal, Plus, QrCode, RefreshCw, Trash2, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge, StatusBadge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -15,7 +15,8 @@ import { PageHeader } from "@/components/shared/page-header"
 import { confirm } from "@/components/shared/confirm"
 import { CommerceNav } from "@/components/commerce/commerce-nav"
 import { ContactPicker, money, orderRef, useStoreCurrency } from "@/components/commerce/commerce-shared"
-import { ORDER_PAYMENT_STATUSES, ORDER_STATUSES, ordersApi, productsApi, type NewOrderBody, type OrderStatus } from "@/api/commerce.api"
+import { ORDER_PAYMENT_STATUSES, ORDER_STATUSES, discountsApi, ordersApi, productsApi, type NewOrderBody, type OrderStatus } from "@/api/commerce.api"
+import { useDebounce } from "@/hooks/use-debounce"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
@@ -48,7 +49,12 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
   const chosen = lines.filter((l) => l.product_id && Number(l.quantity) > 0)
   const lineCurrency = chosen.length ? (byId.get(chosen[0].product_id)?.currency ?? currency) : currency
   const subtotal = chosen.reduce((sum, l) => sum + unitPrice(byId.get(l.product_id)!) * Number(l.quantity), 0)
-  const total = subtotal + (Number(shipping) || 0)
+  const [discount, setDiscount] = useState("")
+  const typed = useDebounce(discount.trim(), 400)
+  const checkParams = { code: typed, subtotal, currency: lineCurrency, contact_id: contact?.id }
+  const check = useQuery({ queryKey: ["discount-codes", "check", checkParams], queryFn: () => discountsApi.check(checkParams), enabled: open && !!typed && subtotal > 0 })
+  const result = discount.trim() && typed === discount.trim() && subtotal > 0 ? check.data : undefined
+  const total = subtotal - (result?.amount ?? 0) + (Number(shipping) || 0)
 
   const reset = () => {
     setContact(null)
@@ -60,6 +66,7 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
     setPaid("unpaid")
     setMethod("")
     setNotify(false)
+    setDiscount("")
     setErrors({})
   }
   const close = () => {
@@ -79,11 +86,13 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
     if (chosen.length === 0) errs.items = "Add at least one product"
     const currencies = new Set(chosen.map((l) => byId.get(l.product_id)?.currency ?? currency))
     if (currencies.size > 1) errs.items = "All products in an order must use the same currency"
+    if (result && !result.valid) errs.discount = result.error ?? "This code can't be used"
     setErrors(errs)
     if (Object.keys(errs).length) return
     create.mutate({
       contact_id: contact!.id,
       items: chosen.map((l) => ({ product_id: l.product_id, quantity: Math.floor(Number(l.quantity)) })),
+      discount_code: discount.trim() || null,
       shipping_amount: shipping ? Number(shipping) : null,
       shipping_address: address.trim() || null,
       note: note.trim() || null,
@@ -167,7 +176,7 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
           </div>
         </Field>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Shipping charge" htmlFor="order-shipping">
             <Input id="order-shipping" type="number" min={0} step="0.01" value={shipping} onChange={(e) => setShipping(e.target.value)} placeholder="0.00" />
           </Field>
@@ -193,6 +202,23 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
               <option value="cod">Cash on delivery</option>
             </Select>
           </Field>
+          <Field
+            label="Discount code"
+            htmlFor="order-discount"
+            className="sm:col-span-2"
+            error={result && !result.valid ? (result.error ?? undefined) : undefined}
+            hint={
+              result?.valid ? (
+                <span className="inline-flex items-center gap-1 text-success">
+                  <Check className="size-3.5" /> {result.label}
+                </span>
+              ) : (
+                "Optional."
+              )
+            }
+          >
+            <Input id="order-discount" value={discount} maxLength={32} onChange={(e) => setDiscount(e.target.value.toUpperCase())} />
+          </Field>
           <Field label="Shipping address" htmlFor="order-address" className="sm:col-span-2">
             <Textarea id="order-address" value={address} onChange={(e) => setAddress(e.target.value)} className="min-h-[72px]" />
           </Field>
@@ -208,6 +234,7 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
           </label>
           <div className="text-right text-sm">
             <p className="text-muted">Subtotal {money(subtotal, lineCurrency, currency)}</p>
+            {!!result?.amount && <p className="text-muted">Discount -{money(result.amount, lineCurrency, currency)}</p>}
             <p className="text-base font-semibold tabular-nums">Total {money(total, lineCurrency, currency)}</p>
           </div>
         </div>
@@ -240,6 +267,12 @@ function OrderDetails({ order, onClose, currency }: { order: Order | null; onClo
                 <span className="tabular-nums">{money(Number(i.price) * i.quantity, i.currency ?? order.currency, currency)}</span>
               </li>
             ))}
+            {order.discount_code && (
+              <li className="flex justify-between gap-3 px-3 py-2 text-muted">
+                <span>Discount ({order.discount_code})</span>
+                <span className="tabular-nums">-{money(order.discount_amount, order.currency, currency)}</span>
+              </li>
+            )}
             {Number(order.shipping_amount ?? 0) > 0 && (
               <li className="flex justify-between gap-3 px-3 py-2 text-muted">
                 <span>Shipping</span>

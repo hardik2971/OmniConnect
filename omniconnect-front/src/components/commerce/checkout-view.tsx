@@ -139,7 +139,7 @@ export function CheckoutView() {
     <>
       <PageHeader title="Checkout" description="How customers pay and share their address when they order in WhatsApp." />
       <CommerceNav />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <SettingsFormCard
           title="Checkout settings"
           description="At least one payment method always stays on."

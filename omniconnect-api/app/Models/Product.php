@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** A merchant catalog product (Commerce → Products). */
 class Product extends TenantModel
 {
+    protected $hidden = ['external_id', 'external_updated_at', 'store_seen_at'];
+
     protected function casts(): array
     {
         return [
@@ -15,6 +17,8 @@ class Product extends TenantModel
             'stock' => 'integer',
             'is_active' => 'boolean',
             'meta_synced_at' => 'datetime',
+            'external_updated_at' => 'datetime',
+            'store_seen_at' => 'datetime',
         ];
     }
 

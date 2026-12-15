@@ -1,7 +1,7 @@
 import { http } from "@/lib/http"
 import { crud } from "@/api/crud"
 import type { ListParams } from "@/types/api"
-import type { IntegrationStatus, Order, PaymentRequest, PaymentTransaction, Product } from "@/types/models"
+import type { DiscountCode, IntegrationStatus, Order, PaymentRequest, PaymentTransaction, Product } from "@/types/models"
 
 // ─── Products / Meta catalog ─────────────────────────────────────────────────
 
@@ -15,6 +15,7 @@ export interface ProductBody {
   stock?: number | null
   retailer_id?: string | null
   image_url?: string | null
+  product_url?: string | null
   description?: string | null
   is_active?: boolean
 }
@@ -47,6 +48,77 @@ export const catalogApi = {
   disconnect: () => http.delete<MetaCatalog>("/settings/whatsapp-business-account/catalog"),
 }
 
+// ─── Discount codes ──────────────────────────────────────────────────────────
+
+export interface DiscountCodeBody {
+  type: "percent" | "fixed"
+  value: number
+  /** Left out: the API makes one. */
+  code?: string
+  currency?: string
+  valid_days?: number | null
+  min_order_amount?: number | null
+  max_uses?: number | null
+  once_per_customer?: boolean
+}
+
+export interface DiscountCheck {
+  valid: boolean
+  error: string | null
+  amount: number
+  label: string | null
+}
+
+export const discountsApi = {
+  list: (params?: ListParams & { state?: "active" | "ended" }) => http.list<DiscountCode>("/discount-codes", params),
+  create: (body: DiscountCodeBody) => http.post<DiscountCode>("/discount-codes", body),
+  setActive: (id: string, is_active: boolean) => http.patch<DiscountCode>(`/discount-codes/${id}`, { is_active }),
+  remove: (id: string) => http.delete(`/discount-codes/${id}`),
+  check: (params: { code: string; subtotal: number; currency?: string; contact_id?: string }) => http.get<DiscountCheck>("/discount-codes/check", params),
+}
+
+// ─── WooCommerce ─────────────────────────────────────────────────────────────
+
+export interface WooStatus extends IntegrationStatus {
+  connected: boolean
+  store_url?: string
+  store_name?: string | null
+  currency?: string | null
+  order_messages?: boolean
+  /** idle | running | failed */
+  sync_status?: string
+  sync_error?: string | null
+  last_synced_at?: string | null
+  connected_at?: string | null
+  products_count?: number
+  orders_count?: number
+}
+
+export interface WooOrder {
+  id: string
+  order_number: string | null
+  contact_id: string | null
+  customer_name: string | null
+  customer_phone: string | null
+  email: string | null
+  currency: string | null
+  total_price: string | null
+  discount_total: string | null
+  status: string | null
+  payment_method: string | null
+  line_items: { name: string; quantity: number; total: string | null; sku: string | null }[] | null
+  ordered_at: string | null
+}
+
+export const wooApi = {
+  status: () => http.get<WooStatus>("/connectors/woocommerce/status"),
+  connect: (body: { store_url: string; consumer_key: string; consumer_secret: string }) => http.post<WooStatus>("/connectors/woocommerce/connect", body),
+  settings: (body: { order_messages: boolean }) => http.put<WooStatus>("/connectors/woocommerce/settings", body),
+  sync: () => http.post<WooStatus>("/connectors/woocommerce/sync"),
+  disconnect: () => http.post<WooStatus>("/connectors/woocommerce/disconnect"),
+  orders: (params?: ListParams & { status?: string }) => http.list<WooOrder>("/connectors/woocommerce/orders", params),
+}
+
 // ─── Orders ──────────────────────────────────────────────────────────────────
 
 /** API order statuses (`CommerceConstants::ORDER_STATUSES`). */
@@ -59,6 +131,7 @@ export const ORDER_PAYMENT_STATUSES = ["unpaid", "paid", "refunded"] as const
 export interface NewOrderBody {
   contact_id: string
   items: { product_id: string; quantity: number }[]
+  discount_code?: string | null
   shipping_amount?: number | null
   shipping_address?: string | null
   note?: string | null
@@ -281,6 +354,7 @@ export interface ShopifyStatus extends IntegrationStatus {
 
 export interface ShopifyOrder {
   id: string
+  contact_id?: string | null
   order_number?: string | null
   customer_name?: string | null
   customer_phone?: string | null
@@ -320,7 +394,9 @@ export interface ShopifyStats {
   revenue?: number
   recovered_revenue?: number
   orders: { total: number; cod_pending: number; cod_confirmed: number; cod_cancelled: number }
-  carts: { total: number; recovered: number; completed: number; pending: number }
+  carts: { total: number; recovered: number; completed: number; pending: number; reminded?: number }
+  /** What all abandoned carts were worth. */
+  abandoned_value?: number
 }
 
 export interface ShopifySettings {
@@ -346,6 +422,17 @@ export interface ShopifyAddonState {
   addon?: { id: string; status: string; current_period_end?: string | null; is_test?: boolean; confirmation_url?: string | null } | null
 }
 
+/** The copy of the store's products in our catalog. */
+export interface ShopifyProducts {
+  connected: boolean
+  /** The store was connected before we asked for products: it has to approve that once. */
+  needs_permission: boolean
+  syncing: boolean
+  error: string | null
+  last_synced_at: string | null
+  products_count: number
+}
+
 export const shopifyApi = {
   /** With `shop`: the consent URL for that store. Without: the Shopify App Store listing. */
   connectUrl: (shop?: string) => http.get<{ url: string }>("/connectors/shopify/connect", { shop }),
@@ -355,7 +442,8 @@ export const shopifyApi = {
   disconnect: () => http.post("/connectors/shopify/disconnect"),
   orders: (params?: ListParams & { cod_status?: string }) => http.list<ShopifyOrder>("/connectors/shopify/orders", params),
   abandonedCheckouts: (params?: ListParams & { status?: string }) => http.list<ShopifyCart>("/connectors/shopify/abandoned-checkouts", params),
-  stats: () => http.get<ShopifyStats>("/connectors/shopify/stats"),
+  /** All time without dates. */
+  stats: (range?: { from_date: string; to_date: string }) => http.get<ShopifyStats>("/connectors/shopify/stats", range),
   settings: () => http.get<ShopifySettings>("/connectors/shopify/settings"),
   updateSettings: (body: Partial<ShopifySettings>) => http.put<ShopifySettings>("/connectors/shopify/settings", body),
   templates: () => http.get<{ templates: TemplateStatusRow[] }>("/connectors/shopify/templates").then((r) => r?.templates ?? []),
@@ -368,4 +456,6 @@ export const shopifyApi = {
   verifyAddon: (addonId: string) => http.post<{ id: string; status: string }>("/connectors/shopify/addon/verify", { addon_id: addonId }),
   buyAddon: () => http.post<{ addon_id: string; confirmation_url: string }>("/connectors/shopify/addon"),
   cancelAddon: () => http.post<{ id: string; status: string }>("/connectors/shopify/addon/cancel"),
+  products: () => http.get<ShopifyProducts>("/connectors/shopify/products"),
+  copyProducts: () => http.post<ShopifyProducts>("/connectors/shopify/products/sync"),
 }

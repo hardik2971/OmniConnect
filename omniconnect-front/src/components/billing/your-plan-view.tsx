@@ -19,6 +19,7 @@ import { cycleLabel, planTitle } from "@/components/billing/labels"
 import { formatMinor, planPrice, subscriptionsApi, type PaymentMethod } from "@/api/billing.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
+import { T } from "@/lib/i18n"
 import { formatDate, formatNumber, humanize } from "@/lib/utils"
 
 const PROVIDER_LABEL: Record<string, string> = { razorpay: "Razorpay", creem: "Creem", shopify: "Shopify" }
@@ -59,7 +60,7 @@ function PlanHero() {
           }
           action={
             <Link href="/billing/switch-plan" className={buttonClass("primary", "md")}>
-              See plans
+              <T>See plans</T>
             </Link>
           }
         />
@@ -98,7 +99,7 @@ function PlanHero() {
           <div className="flex flex-wrap gap-2">
             {sub.provider !== "shopify" && (
               <Link href="/billing/switch-plan" className={buttonClass("primary", "md")}>
-                Change plan
+                <T>Change plan</T>
               </Link>
             )}
             {sub.provider === "creem" && (
@@ -184,7 +185,7 @@ function UsageCard() {
         ) : entries.length === 0 ? (
           <EmptyState compact title="No usage recorded yet" />
         ) : (
-          <Stagger className="grid gap-5 sm:grid-cols-2">
+          <Stagger className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             {entries.map(([k, v]) => {
               const pct = v.limit ? (v.used / v.limit) * 100 : 0
               return (
@@ -223,7 +224,7 @@ function EntitlementsCard() {
         ) : (
           <div className="space-y-4">
             {limits.length > 0 && (
-              <ul className="grid gap-2 text-sm sm:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
                 {limits.map(([k, v]) => (
                   <li key={k} className="flex items-center gap-2">
                     <span className="text-muted">{humanize(k)}</span>
@@ -233,7 +234,7 @@ function EntitlementsCard() {
               </ul>
             )}
             {features.length > 0 && (
-              <ul className="grid gap-2 border-t border-border pt-4 text-sm sm:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-2 border-t border-border pt-4 text-sm sm:grid-cols-2">
                 {features.map(([k, v]) => (
                   <li key={k} className="flex items-center gap-2">
                     {v ? <Check className="size-4 text-primary" /> : <X className="size-4 text-muted" />}
@@ -306,7 +307,7 @@ export function YourPlanView() {
       <BillingNav />
       <div className="space-y-5">
         <PlanHero />
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <UsageCard />
           <div className="space-y-5">
             <PaymentMethodCard />

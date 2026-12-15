@@ -4,6 +4,7 @@ namespace App\Services\Bot;
 
 use App\Models\BotEdge;
 use App\Models\BotFlow;
+use App\Models\BotFlowRun;
 use App\Models\BotMedia;
 use App\Models\BotNode;
 use App\Models\Conversation;
@@ -11,6 +12,7 @@ use App\Models\ConversationBotSession;
 use App\Support\Tenant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -75,14 +77,15 @@ class BotService
         $order = strtolower((string) ($filters['order'] ?? '')) === 'asc' ? 'asc' : 'desc';
 
         $paginator = BotFlow::query()
-            ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
+            ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%{$search}%")->orWhere('description', 'like', "%{$search}%")))
+            ->when(isset($filters['is_active']), fn ($q) => $q->where('is_active', filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN)))
             ->orderBy($sort, $order)
             ->paginate($perPage);
 
         $ids = collect($paginator->items())->pluck('id');
         if ($ids->isNotEmpty()) {
             // Run funnel per flow: Triggered, Steps finished (advanced past the start node), Finished.
-            $stats = ConversationBotSession::query()->whereIn('flow_id', $ids)
+            $stats = BotFlowRun::query()->whereIn('flow_id', $ids)
                 ->selectRaw('flow_id, COUNT(*) as triggered')
                 ->selectRaw('SUM(CASE WHEN step_count > 0 THEN 1 ELSE 0 END) as steps_finished')
                 ->selectRaw("SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as finished")
@@ -103,11 +106,46 @@ class BotService
         return $paginator;
     }
 
+    /** Run history of one chatbot, newest first. */
+    public function runs(string $flowId, array $filters, int $perPage = 20): LengthAwarePaginator
+    {
+        return BotFlowRun::query()->where('flow_id', $flowId)->with('conversation.contact:id,name,wa_id')
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->orderByDesc('started_at')->orderByDesc('id')->paginate($perPage)
+            ->through(fn (BotFlowRun $r) => [
+                'id' => $r->id, 'status' => $r->status, 'step_count' => $r->step_count,
+                'started_at' => $r->started_at?->toISOString(), 'ended_at' => $r->ended_at?->toISOString(),
+                'duration_seconds' => $r->ended_at && $r->started_at ? (int) abs($r->started_at->diffInSeconds($r->ended_at)) : null,
+                'conversation_id' => $r->conversation_id, 'contact_name' => $r->conversation?->contact?->name,
+            ]);
+    }
+
     public function find(string $flowId): ?array
     {
         $flow = BotFlow::query()->with($this->graphRelations())->find($flowId);
 
-        return $flow ? $this->transform($flow) : null;
+        return $flow ? $this->transform($flow) + ['draft' => $this->draftOf($flow)] : null;
+    }
+
+    /** The unpublished graph in the same shape as `nodes` and `edges`, or null. */
+    private function draftOf(BotFlow $flow): ?array
+    {
+        if (! is_array($flow->draft_graph)) {
+            return null;
+        }
+
+        return [
+            'nodes' => array_map(function (array $n) {
+                $row = ['id' => (string) $n['client_id']] + array_diff_key($n, ['client_id' => 0]);
+                if (is_array($row['media_items'] ?? null)) {
+                    $row['media_items'] = array_map(fn ($m) => $m + ['url' => BotMedia::publicUrl((string) ($m['sys_filename'] ?? ''))], $row['media_items']);
+                }
+
+                return $row;
+            }, $flow->draft_graph['nodes'] ?? []),
+            'edges' => $flow->draft_graph['edges'] ?? [],
+            'updated_at' => $flow->draft_updated_at?->toISOString(),
+        ];
     }
 
     /**
@@ -119,6 +157,7 @@ class BotService
         return BotFlow::create([
             'name' => trim($data['name']),
             'description' => $data['description'] ?? null,
+            'trigger_type' => $data['trigger_type'] ?? 'keyword',
             'trigger_keywords' => $this->cleanKeywords($data['trigger_keywords'] ?? null),
             'trigger_match' => $data['trigger_match'] ?? 'exact',
             'is_active' => false,
@@ -134,7 +173,7 @@ class BotService
         if (isset($data['name'])) {
             $data['name'] = trim($data['name']);
         }
-        $flow->fill(array_intersect_key($data, array_flip(['name', 'description', 'trigger_keywords', 'trigger_match', 'is_active'])))->save();
+        $flow->fill(array_intersect_key($data, array_flip(['name', 'description', 'trigger_type', 'trigger_keywords', 'trigger_match', 'is_active'])))->save();
 
         return $flow;
     }
@@ -147,13 +186,38 @@ class BotService
      */
     public function liveProblems(BotFlow $flow): array
     {
-        $nodes = BotNode::where('flow_id', $flow->id)->orderBy('created_at')->get();
+        return $this->graphProblems($flow, BotNode::where('flow_id', $flow->id)->orderBy('created_at')->get());
+    }
+
+    /**
+     * Steps of a posted graph as models that were never saved (id = client_id), for checks and the dry run.
+     *
+     * @return Collection<int, BotNode>
+     */
+    public static function unsavedNodes(array $nodes): Collection
+    {
+        return collect($nodes)->map(function (array $data) {
+            $node = new BotNode(array_intersect_key($data, array_flip(BotNode::ATTRIBUTES)));
+            $node->id = (string) $data['client_id'];
+
+            return $node;
+        })->values();
+    }
+
+    /**
+     * @param  Collection<int, BotNode>  $nodes
+     * @return list<string>
+     */
+    public function graphProblems(BotFlow $flow, Collection $nodes): array
+    {
         if ($nodes->isEmpty()) {
             return ['Add at least one step and connect it to Start.'];
         }
         $problems = [];
         if (! $nodes->contains(fn (BotNode $n) => $n->is_start_node)) {
             $problems[] = 'Connect a step to Start.';
+        } elseif ($flow->trigger_type === 'checkout_abandoned' && $nodes->first(fn (BotNode $n) => $n->is_start_node)->node_type !== 'template') {
+            $problems[] = 'An abandoned cart chatbot has to start with a template step: the customer has not written to you in the last 24 hours, so WhatsApp allows nothing else.';
         }
         $filled = fn ($v) => is_array($v)
             ? count(array_filter($v, fn ($x) => $x !== null && $x !== '' && $x !== [])) > 0
@@ -178,6 +242,8 @@ class BotService
                 'catalog' => ! $filled($n->catalog_set_ids) ? 'a product set' : null,
                 'product' => ! $filled($n->product_ids) ? 'at least one product' : null,
                 'notify_number' => ! $filled($n->notify_phone) ? 'a phone number' : null,
+                'wait_reply' => (int) $n->wait_minutes <= 0 ? 'a waiting time' : null,
+                'search_product' => $n->search_source === 'variable' && ! $filled($n->search_variable) ? 'the answer to search with' : null,
                 'collect_payment', 'collect_payment_creem' => $n->payment_source === 'saved'
                     ? (! $filled($n->payment_request_id) ? 'a saved payment request' : null)
                     : (($n->payment_amount_mode === 'variable' ? ! $filled($n->payment_amount_variable) : (float) $n->payment_amount <= 0) ? 'an amount' : null),
@@ -217,14 +283,16 @@ class BotService
     }
 
     /**
-     * Replace the whole graph in one transaction. Nodes carry a `client_id`; edges reference
-     * nodes by client_id (or an existing node id). Base64 pending media are stored as BotMedia.
+     * Replace the whole graph in one transaction, and drop any draft. Nodes carry a `client_id`; edges reference
+     * nodes by client_id (or an existing node id). Base64 pending media are stored as BotMedia. A step that
+     * existed before keeps its id, so customers in the middle of the flow carry on where they were.
      */
     public function saveGraph(BotFlow $flow, array $nodes, array $edges): array
     {
         $written = [];
         try {
             DB::transaction(function () use ($flow, $nodes, $edges, &$written) {
+                $existing = BotNode::where('flow_id', $flow->id)->pluck('node_type', 'id');
                 BotEdge::where('flow_id', $flow->id)->delete();
                 BotNode::where('flow_id', $flow->id)->delete();
 
@@ -259,6 +327,9 @@ class BotService
                     $attributes = array_intersect_key($nodeData, array_flip(BotNode::ATTRIBUTES));
                     $node = new BotNode(array_merge($attributes, ['bot_media_id' => $botMediaId, 'media_items' => $mediaItems]));
                     $node->flow_id = $flow->id;
+                    if (($existing[$clientId] ?? null) === $node->node_type && ! isset($idMap[$clientId])) {
+                        $node->id = $clientId;
+                    }
                     $node->save();
                     $idMap[$clientId] = $node->id;
                 }
@@ -279,7 +350,7 @@ class BotService
                     $edge->flow_id = $flow->id;
                     $edge->save();
                 }
-                $flow->touch();
+                $flow->forceFill(['draft_graph' => null, 'draft_updated_at' => null, 'updated_at' => now()])->save();
             });
         } catch (\Throwable $e) {
             foreach ($written as $path) {
@@ -287,6 +358,21 @@ class BotService
             }
             throw $e;
         }
+
+        return $this->find($flow->id);
+    }
+
+    /** Keep unpublished changes of a live flow beside the graph customers are using. */
+    public function saveDraft(BotFlow $flow, array $nodes, array $edges): array
+    {
+        $flow->forceFill(['draft_graph' => ['nodes' => array_values($nodes), 'edges' => array_values($edges)], 'draft_updated_at' => now()])->save();
+
+        return $this->find($flow->id);
+    }
+
+    public function discardDraft(BotFlow $flow): array
+    {
+        $flow->forceFill(['draft_graph' => null, 'draft_updated_at' => null])->save();
 
         return $this->find($flow->id);
     }
@@ -310,9 +396,10 @@ class BotService
                 $flow = BotFlow::create([
                     'name' => $this->copyName($source->name),
                     'description' => $source->description,
+                    'trigger_type' => $source->trigger_type,
                     'trigger_keywords' => null, // keywords stay with the original so both don't fire
                     'trigger_match' => $source->trigger_match,
-                    'is_active' => $source->is_active,
+                    'is_active' => false, // a copy is a draft until someone turns it on
                     'created_by' => $userId ?? $source->created_by,
                 ]);
 
@@ -406,7 +493,8 @@ class BotService
 
     public function transform(BotFlow $flow): array
     {
-        $data = $flow->only(['id', 'business_id', 'created_by', 'name', 'description', 'trigger_keywords', 'trigger_match', 'is_active', 'created_at', 'updated_at']);
+        $data = $flow->only(['id', 'business_id', 'created_by', 'name', 'description', 'trigger_type', 'trigger_keywords', 'trigger_match', 'is_active', 'created_at', 'updated_at']);
+        $data['has_draft'] = $flow->draft_updated_at !== null;
         if ($flow->relationLoaded('nodes')) {
             $data['nodes'] = $flow->nodes->map(function (BotNode $node) {
                 $row = ['id' => $node->id] + $node->only(BotNode::ATTRIBUTES);

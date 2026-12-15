@@ -1,5 +1,6 @@
 "use client"
 
+import { Badge } from "@/components/ui/badge"
 import { CrudSection } from "@/components/shared/crud-page"
 import { PageHeader } from "@/components/shared/page-header"
 import { cannedResponsesApi } from "@/api/inbox.api"
@@ -10,7 +11,7 @@ import type { CannedResponse, Tag } from "@/types/models"
 export function CannedResponsesView() {
   return (
     <>
-      <PageHeader title="Canned responses" description="Saved replies. Type / followed by the shortcut in the inbox composer to insert one." />
+      <PageHeader title="Canned responses" description="Saved replies. Type / followed by the shortcut in the inbox to insert one, or let it answer customers by itself." />
       <CrudSection<CannedResponse>
         queryKey={["canned-responses"]}
         api={cannedResponsesApi}
@@ -21,11 +22,48 @@ export function CannedResponsesView() {
           { name: "title", label: "Title", required: true },
           { name: "shortcut", label: "Shortcut", placeholder: "thanks", hint: "Letters, numbers and dashes." },
           { name: "body", label: "Message", type: "textarea", required: true, hint: "Use {{name}} to insert the contact's name." },
+          { name: "is_active", label: "Active", type: "switch", defaultValue: true },
+          { name: "auto_reply", label: "Reply automatically", type: "switch", hint: "Only when no person, chatbot, AI agent or rule is handling the chat." },
+          { name: "trigger_keywords", label: "Words that trigger it", type: "chips", placeholder: "opening hours, timings", showWhen: (v) => !!v.auto_reply },
+          {
+            name: "match_type",
+            label: "Match",
+            type: "select",
+            required: true,
+            full: true,
+            defaultValue: "contains",
+            showWhen: (v) => !!v.auto_reply,
+            options: [
+              { value: "contains", label: "The message contains the words" },
+              { value: "exact", label: "The whole message is the words" },
+              { value: "fuzzy", label: "Close enough, spelling mistakes allowed" },
+            ],
+          },
         ]}
         columns={[
           { key: "title", header: "Title", sortable: true, cell: (r) => <span className="font-medium">{r.title}</span> },
           { key: "shortcut", header: "Shortcut", cell: (r) => (r.shortcut ? <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs">/{r.shortcut}</code> : <span className="text-muted">—</span>) },
           { key: "body", header: "Message", hideOnMobile: true, cell: (r) => <p className="line-clamp-2 max-w-md text-muted">{r.body}</p> },
+          {
+            key: "auto_reply",
+            header: "Automatic reply",
+            hideOnMobile: true,
+            cell: (r) =>
+              r.auto_reply ? (
+                <span className="flex max-w-56 flex-wrap gap-1">
+                  {(r.trigger_keywords ?? []).slice(0, 3).map((k) => (
+                    <Badge key={k} tone="accent">
+                      {k}
+                    </Badge>
+                  ))}
+                  {(r.trigger_keywords?.length ?? 0) > 3 && <Badge>+{(r.trigger_keywords?.length ?? 0) - 3}</Badge>}
+                </span>
+              ) : (
+                <span className="text-muted">Off</span>
+              ),
+          },
+          { key: "usage_count", header: "Used", sortable: true, hideOnMobile: true, cell: (r) => <span className="tabular-nums text-muted">{formatNumber(r.usage_count ?? 0)}</span> },
+          { key: "is_active", header: "Status", cell: (r) => (r.is_active === false ? <Badge>Paused</Badge> : <Badge tone="success" dot>Active</Badge>) },
         ]}
         empty={{ title: "No canned responses yet", description: "Save the answers your team types most often." }}
       />

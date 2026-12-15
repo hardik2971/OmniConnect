@@ -2,16 +2,20 @@
 
 namespace App\Http\Controllers\Api\V1\Auth;
 
+use App\Http\Controllers\Api\V1\Settings\WorkspaceController;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\User;
 use App\Services\AuthService;
 use App\Services\OtpService;
+use App\Services\TwoFactorService;
 use App\Support\ApiResponse;
+use App\Support\Timezones;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -29,7 +33,7 @@ class AuthController extends Controller
             'country_code' => 'nullable|string|max:10',
             'phone_number' => 'nullable|string|max:20',
             'industry' => 'nullable|string|max:64',
-            'timezone' => 'nullable|timezone',
+            'timezone' => ['nullable', 'string', 'max:64', Timezones::rule()],
             'otp' => 'nullable|digits:6',
         ]);
 
@@ -94,7 +98,7 @@ class AuthController extends Controller
         $challenge = $this->readChallenge($data['challenge'] ?? $data['challenge_token']);
         $user = User::findOrFail($challenge['user_id']);
         $business = Business::findOrFail($challenge['business_id']);
-        $twoFactor = app(\App\Services\TwoFactorService::class);
+        $twoFactor = app(TwoFactorService::class);
         $recovery = $data['recovery_code'] ?? (($twoFactor->looksLikeRecoveryCode($data['code'] ?? null)) ? $data['code'] : null);
 
         if ($recovery !== null) {
@@ -103,7 +107,7 @@ class AuthController extends Controller
                 throw ValidationException::withMessages(['code' => 'That recovery code is not valid or was already used.']);
             }
         } elseif ($business->two_factor_method === 'totp') {
-            if (! app(\App\Services\TwoFactorService::class)->verifyTotp((string) $business->two_factor_secret, $data['code'])) {
+            if (! app(TwoFactorService::class)->verifyTotp((string) $business->two_factor_secret, $data['code'])) {
                 throw ValidationException::withMessages(['code' => 'The code is incorrect.']);
             }
         } else {
@@ -127,6 +131,24 @@ class AuthController extends Controller
         return ApiResponse::success(null, 'A new code has been sent.');
     }
 
+    /** Another workspace, owned by the signed-in person, who is switched to it. The old token stops working. */
+    public function createAccount(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255', 'regex:/\S/'],
+            'business_category' => ['nullable', Rule::in(WorkspaceController::CATEGORIES)],
+            'team_size' => ['nullable', Rule::in(WorkspaceController::TEAM_SIZES)],
+            'timezone' => ['nullable', 'string', 'max:64', Timezones::rule()],
+        ]);
+        $user = $request->user();
+        $business = $this->auth->createWorkspace($user, ['name' => trim($data['name'])] + $data);
+        $user->currentAccessToken()?->delete();
+
+        return ApiResponse::created($this->auth->issueToken($user, $business->id, $request) + [
+            'accounts' => $this->auth->accounts($user),
+        ], 'Workspace created');
+    }
+
     public function selectAccount(Request $request): JsonResponse
     {
         $data = $request->validate(['business_id' => 'required|uuid']);
@@ -134,6 +156,11 @@ class AuthController extends Controller
         $membership = $user->membership($data['business_id']);
         if (! $membership || ! $membership->is_active || ! $membership->accepted_at) {
             return ApiResponse::error('You do not have access to this business.', 403);
+        }
+
+        // A workspace with two-step verification asks for its code, as it does at sign-in. The old token stays until then.
+        if ($membership->business?->two_factor_enabled) {
+            return $this->completeLogin($user, $request, $data['business_id']);
         }
 
         $user->currentAccessToken()?->delete();

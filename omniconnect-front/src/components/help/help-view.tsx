@@ -7,6 +7,7 @@ import { BookOpen, ChevronRight, Keyboard, LifeBuoy, Mail, Search } from "lucide
 import { Card, CardBody } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { PageHeader } from "@/components/shared/page-header"
+import { SubNav } from "@/components/shared/sub-nav"
 import { EmptyState } from "@/components/shared/states"
 import { Stagger, StaggerItem } from "@/components/shared/motion"
 import { DOCS } from "@/components/help/docs-content"
@@ -24,7 +25,14 @@ export function HelpView() {
 
   return (
     <>
-      <PageHeader title="Help" description="Guides for every part of OmniConnect, and a way to reach us." />
+      <PageHeader title="Help" description="Guides for every part of OmniConnect, and a way to reach us.">
+        <SubNav
+          items={[
+            { label: "Guides", href: "/help" },
+            { label: "Support tickets", href: "/help/tickets" },
+          ]}
+        />
+      </PageHeader>
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="lagoon-pattern mb-8 rounded-[var(--radius-xl)] p-6 text-white sm:p-8">
         <h2 className="text-2xl font-semibold">What do you need help with?</h2>
         <div className="mt-4 max-w-xl">
@@ -42,7 +50,7 @@ export function HelpView() {
       {results.length === 0 ? (
         <EmptyState icon={<Search />} title="No guides match" description="Try a shorter word, or contact support below." />
       ) : (
-        <Stagger className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <Stagger className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {results.map((d) => (
             <StaggerItem key={d.slug}>
               <Link
@@ -61,7 +69,7 @@ export function HelpView() {
         </Stagger>
       )}
 
-      <div className="mt-8 grid gap-4 md:grid-cols-3">
+      <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card>
           <CardBody className="flex gap-3">
             <BookOpen className="size-5 shrink-0 text-primary" />
@@ -91,6 +99,9 @@ export function HelpView() {
             <div>
               <p className="font-medium">Contact support</p>
               <p className="text-sm text-muted">Tell us what you were doing and what you expected to happen.</p>
+              <Link href="/help/tickets" className="mt-2 block text-sm font-medium text-primary hover:underline">
+                Open a support ticket
+              </Link>
               <a
                 href={SUPPORT_EMAIL ? `mailto:${SUPPORT_EMAIL}` : `${env.websiteUrl}/contact-sales`}
                 target={SUPPORT_EMAIL ? undefined : "_blank"}

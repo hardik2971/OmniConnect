@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { MessageSquarePlus, Pencil, Plus, Trash2, X } from "lucide-react"
@@ -16,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
 import { ContactFormDialog } from "@/components/contacts/contact-form"
+import { LifecycleBadge } from "@/components/contacts/lifecycle"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { attributesToList, contactPhone } from "@/lib/phone"
@@ -60,8 +62,13 @@ export function ContactDrawer({ id, onClose }: { id: string | null; onClose: () 
             <Avatar name={c.name} size={64} />
             <p className="font-display text-xl font-semibold">{c.name}</p>
             <p className="text-sm text-muted">{contactPhone(c)}</p>
+            <Link href={`/contacts/details?id=${c.id}`} className="text-sm font-medium text-primary hover:underline">
+              Open full page
+            </Link>
             <div className="flex flex-wrap justify-center gap-1.5">
               {c.allow_campaign === false ? <Badge tone="warning">Opted out of campaigns</Badge> : <Badge tone="success">Can receive campaigns</Badge>}
+              {c.lifecycle_stage && <LifecycleBadge stage={c.lifecycle_stage} />}
+              {c.is_muted && <Badge>Muted</Badge>}
               {c.is_blocked && <Badge tone="danger">Blocked</Badge>}
             </div>
             <div className="mt-2 flex gap-2">
@@ -76,7 +83,7 @@ export function ContactDrawer({ id, onClose }: { id: string | null; onClose: () 
                 variant="ghost"
                 aria-label="Delete contact"
                 onClick={async () => {
-                  if (await confirm({ title: `Delete ${c.name}?`, description: "Their conversation history stays in the inbox.", danger: true, confirmLabel: "Delete" }))
+                  if (await confirm({ title: `Delete ${c.name}?`, description: "Their chats, notes and appointments are deleted too. Deals are kept.", danger: true, confirmLabel: "Delete" }))
                     remove.mutate(undefined)
                 }}
               >
@@ -85,6 +92,8 @@ export function ContactDrawer({ id, onClose }: { id: string | null; onClose: () 
             </div>
           </div>
           <dl className="grid grid-cols-[120px_1fr] gap-y-2.5 border-b border-border px-5 py-4 text-sm">
+            <dt className="text-muted">Company</dt>
+            <dd className="truncate">{c.company || "—"}</dd>
             <dt className="text-muted">Email</dt>
             <dd className="truncate">{c.email || "—"}</dd>
             <dt className="text-muted">Source</dt>

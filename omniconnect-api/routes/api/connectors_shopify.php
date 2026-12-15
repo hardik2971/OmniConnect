@@ -21,6 +21,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('co
     Route::get('orders', [ShopifyController::class, 'orders']);
     Route::get('abandoned-checkouts', [ShopifyController::class, 'abandonedCheckouts']);
     Route::get('stats', [ShopifyController::class, 'stats']);
+    Route::get('products', [ShopifyController::class, 'products']);
     Route::get('settings', [ShopifyController::class, 'getSettings']);
     Route::get('templates', [ShopifyController::class, 'templates']);
     Route::get('automation-templates', [ShopifyController::class, 'automationTemplates']);
@@ -32,6 +33,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('co
         Route::get('reconnect', [ShopifyController::class, 'reconnect']);
         Route::post('claim', [ShopifyController::class, 'claim']);
         Route::post('disconnect', [ShopifyController::class, 'disconnect']);
+        Route::post('products/sync', [ShopifyController::class, 'syncProducts'])->middleware('throttle:10,1');
         Route::put('settings', [ShopifyController::class, 'updateSettings']);
         Route::post('templates/provision', [ShopifyController::class, 'provisionTemplates']);
         Route::put('automation-templates', [ShopifyController::class, 'updateAutomationTemplates']);

@@ -162,7 +162,7 @@ function CreateDialog({ provider, kind, open, onClose }: { provider: PaymentProv
         </>
       }
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {kind === "qr_code" && (
           <Field label="Who can pay" htmlFor="pr-usage" className="sm:col-span-2">
             <Select id="pr-usage" value={usage} onChange={(e) => setUsage(e.target.value as "single_use" | "multiple_use")}>

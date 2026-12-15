@@ -132,7 +132,7 @@ class ProductCatalogSyncService
             'availability' => $outOfStock ? 'out of stock' : 'in stock',
             'condition' => 'new',
             'price' => $money($p->price),
-            'link' => is_string($link) ? $link : rtrim((string) config('app.url'), '/'),
+            'link' => $p->product_url ?: (is_string($link) ? $link : rtrim((string) config('app.url'), '/')),
             'image_link' => $p->image_url,
             'brand' => $business->display_name ?: $business->name,
             'status' => $p->is_active === false ? 'archived' : 'active',

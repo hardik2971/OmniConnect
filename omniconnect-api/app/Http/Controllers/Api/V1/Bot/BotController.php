@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1\Bot;
 use App\Http\Controllers\Controller;
 use App\Models\BotFlow;
 use App\Models\BotNode;
+use App\Models\Contact;
 use App\Models\Conversation;
+use App\Services\Bot\BotFlowSimulator;
 use App\Services\Bot\BotService;
 use App\Services\Bot\ChatbotSettingsService;
 use App\Services\Bot\WebhookNodeService;
@@ -32,11 +34,11 @@ class BotController extends Controller
     {
         $request->validate([
             'page' => 'nullable|integer|min:1', 'per_page' => 'nullable|integer|min:1', 'perPage' => 'nullable|integer|min:1',
-            'search' => 'nullable|string|max:255',
+            'search' => 'nullable|string|max:255', 'is_active' => 'sometimes|in:true,false,0,1',
         ]);
         $perPage = min(max((int) ($request->query('per_page') ?? $request->query('perPage') ?? 20), 1), 100);
 
-        return ApiResponse::paginated($this->bots->paginate($request->only(['search', 'sort', 'order']), $perPage), 'Bot flows retrieved successfully');
+        return ApiResponse::paginated($this->bots->paginate($request->only(['search', 'sort', 'order', 'is_active']), $perPage), 'Bot flows retrieved successfully');
     }
 
     public function show(string $flowId): JsonResponse
@@ -44,6 +46,17 @@ class BotController extends Controller
         $flow = $this->bots->find($flowId);
 
         return $flow ? ApiResponse::success($flow, 'Bot flow retrieved successfully') : ApiResponse::error('Bot flow not found', 404);
+    }
+
+    public function runs(Request $request, string $flowId): JsonResponse
+    {
+        $q = $request->validate([
+            'status' => 'nullable|in:running,completed,handed_off,expired,error,replaced',
+            'page' => 'nullable|integer|min:1', 'per_page' => 'nullable|integer|min:1|max:100',
+        ]);
+        BotFlow::findOrFail($flowId);
+
+        return ApiResponse::paginated($this->bots->runs($flowId, $q, (int) ($q['per_page'] ?? 20)), 'Chatbot runs retrieved');
     }
 
     public function store(Request $request): JsonResponse
@@ -69,11 +82,15 @@ class BotController extends Controller
         if (isset($data['name']) && $this->bots->nameExists($data['name'], $flow->id)) {
             return ApiResponse::error('A chatbot with this name already exists.', 400);
         }
-        // Going live needs a runnable flow (an already-live flow can still be edited or turned off).
-        if (($data['is_active'] ?? false) && ! $flow->is_active && ($problems = $this->bots->liveProblems($flow))) {
-            return ApiResponse::error('This chatbot can\'t go live yet. '.implode(' ', $problems), 422, [
-                'data' => ['code' => 'CHATBOT_NOT_READY', 'problems' => $problems],
-            ]);
+        // Going live needs a runnable flow (an already-live flow can still be edited or turned off), and so does
+        // a live flow that gets another start trigger.
+        $goesLive = ($data['is_active'] ?? false) && ! $flow->is_active;
+        $newTrigger = $flow->is_active && ($data['is_active'] ?? true) && isset($data['trigger_type']) && $data['trigger_type'] !== $flow->trigger_type;
+        if ($goesLive || $newTrigger) {
+            $problems = $this->bots->liveProblems((clone $flow)->fill(['trigger_type' => $data['trigger_type'] ?? $flow->trigger_type]));
+            if ($problems) {
+                return $this->notReady($problems);
+            }
         }
 
         return ApiResponse::success($this->bots->transform($this->bots->update($flow, $data)), 'Bot flow updated successfully');
@@ -121,6 +138,64 @@ class BotController extends Controller
         } catch (\InvalidArgumentException $e) {
             return ApiResponse::error($e->getMessage(), 422);
         }
+    }
+
+    /** Unpublished changes of a live chatbot; customers keep the published version. */
+    public function saveDraft(Request $request, string $flowId): JsonResponse
+    {
+        $flow = BotFlow::findOrFail($flowId);
+        $request->validate($this->graphRules());
+
+        return $this->blockedNodeTypes($request->input('nodes', []))
+            ?? ApiResponse::success($this->bots->saveDraft($flow, $request->input('nodes', []), $request->input('edges', [])), 'Draft saved');
+    }
+
+    public function discardDraft(string $flowId): JsonResponse
+    {
+        return ApiResponse::success($this->bots->discardDraft(BotFlow::findOrFail($flowId)), 'Draft discarded');
+    }
+
+    /** Puts the posted graph in front of customers, if it can run. */
+    public function publish(Request $request, string $flowId): JsonResponse
+    {
+        $flow = BotFlow::findOrFail($flowId);
+        $request->validate($this->graphRules());
+        $nodes = $request->input('nodes', []);
+        if ($blocked = $this->blockedNodeTypes($nodes)) {
+            return $blocked;
+        }
+        if ($problems = $this->bots->graphProblems($flow, BotService::unsavedNodes($nodes))) {
+            return $this->notReady($problems);
+        }
+        try {
+            $this->bots->saveGraph($flow, $nodes, $request->input('edges', []));
+        } catch (\InvalidArgumentException $e) {
+            return ApiResponse::error($e->getMessage(), 422);
+        }
+        $this->bots->update($flow, ['is_active' => true]);
+
+        return ApiResponse::success($this->bots->find($flow->id), 'Chatbot published');
+    }
+
+    /** Dry run of the posted graph: sends nothing and changes nothing. */
+    public function simulate(Request $request, string $flowId, BotFlowSimulator $simulator): JsonResponse
+    {
+        BotFlow::findOrFail($flowId);
+        $data = $request->validate($this->graphRules() + [
+            'contact_id' => ['nullable', 'uuid', Rule::exists('contacts', 'id')->where('business_id', Tenant::id())],
+            'message' => 'nullable|string|max:1000',
+            'outcome' => 'nullable|string|max:40',
+            'state' => 'nullable|array',
+            'state.node_id' => 'required_with:state|string|max:255',
+            'state.variables' => 'nullable|array|max:200',
+            'state.attributes' => 'nullable|array|max:500',
+            'state.tags' => 'nullable|array|max:500',
+            'state.last_message' => 'nullable|string|max:1000',
+        ]);
+        $contact = isset($data['contact_id']) ? Contact::find($data['contact_id']) : null;
+
+        return ApiResponse::success($simulator->run($request->input('nodes', []), $request->input('edges', []), $contact,
+            $data['message'] ?? null, $data['outcome'] ?? null, $request->input('state')), 'Dry run finished');
     }
 
     public function import(Request $request): JsonResponse
@@ -237,9 +312,17 @@ class BotController extends Controller
 
     // ---- helpers -------------------------------------------------------------------------
 
+    private function notReady(array $problems): JsonResponse
+    {
+        return ApiResponse::error('This chatbot can\'t go live yet. '.implode(' ', $problems), 422, [
+            'data' => ['code' => 'CHATBOT_NOT_READY', 'problems' => $problems],
+        ]);
+    }
+
     private function flowRules(bool $creating): array
     {
         return [
+            'trigger_type' => ['sometimes', Rule::in(BotFlow::TRIGGERS)],
             'name' => ($creating ? 'required' : 'sometimes').'|string|min:1|max:255',
             'description' => 'sometimes|nullable|string|max:5000',
             'trigger_keywords' => 'sometimes|nullable|array|max:50',
@@ -278,6 +361,16 @@ class BotController extends Controller
             'nodes.*.choices.*' => 'nullable|string',
             'nodes.*.days_ahead' => 'nullable|integer|min:1|max:30',
             'nodes.*.conditions' => 'nullable|array',
+            'nodes.*.conditions.*.source' => 'nullable|in:variable,tag',
+            'nodes.*.wait_minutes' => 'nullable|integer|min:1|max:1440',
+            'nodes.*.search_source' => 'nullable|in:message,variable',
+            'nodes.*.search_variable' => 'nullable|string|max:255',
+            'nodes.*.search_limit' => 'nullable|integer|min:1|max:10',
+            'nodes.*.deal_pipeline_id' => 'nullable|uuid',
+            'nodes.*.deal_stage_id' => 'nullable|uuid',
+            'nodes.*.deal_title' => 'nullable|string|max:255',
+            'nodes.*.deal_value' => 'nullable|string|max:255',
+            'nodes.*.ai_chatbot_id' => 'nullable|uuid',
             'nodes.*.header_text' => 'nullable|string|max:60',
             'nodes.*.footer_text' => 'nullable|string|max:60',
             'nodes.*.button_text' => 'nullable|string|max:255',

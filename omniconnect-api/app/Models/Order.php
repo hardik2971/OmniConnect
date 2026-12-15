@@ -12,6 +12,7 @@ class Order extends TenantModel
     {
         return [
             'total_amount' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
             'paid_at' => 'datetime',
             'refunded_at' => 'datetime',
             'ordered_at' => 'datetime',

@@ -15,6 +15,9 @@ class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, HasUuids, Notifiable;
 
+    /** Interface languages the front has texts for. */
+    public const LANGUAGES = ['en', 'hi', 'es'];
+
     protected $guarded = ['id'];
 
     protected $hidden = ['password', 'remember_token'];
@@ -41,7 +44,7 @@ class User extends Authenticatable
 
     public function teams(): BelongsToMany
     {
-        return $this->belongsToMany(Team::class)->using(TeamUser::class)->withPivot("id")->withTimestamps();
+        return $this->belongsToMany(Team::class)->using(TeamUser::class)->withPivot('id')->withTimestamps();
     }
 
     public function membership(?string $businessId = null): ?BusinessUser

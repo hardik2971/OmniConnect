@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api\V1\Inbox;
 
 use App\Http\Controllers\Controller;
+use App\Models\AiChatbot;
 use App\Models\Conversation;
 use App\Models\KnowledgeBase;
 use App\Models\KnowledgeBaseCategory;
 use App\Models\KnowledgeBaseEntry;
+use App\Models\KnowledgeSource;
 use App\Models\Message;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -52,7 +54,13 @@ class KnowledgeBaseController extends Controller
 
     public function destroy(string $id): JsonResponse
     {
-        KnowledgeBase::findOrFail($id)->delete();
+        $kb = KnowledgeBase::findOrFail($id);
+        // An agent without its knowledge base would start reading all of them.
+        if ($bot = AiChatbot::where('knowledge_base_id', $kb->id)->value('name')) {
+            return ApiResponse::error("The AI agent \"{$bot}\" answers from this knowledge base. Give it another one first.", 422);
+        }
+        KnowledgeSource::where('knowledge_base_id', $kb->id)->get()->each->delete(); // also removes the stored files
+        $kb->delete();
 
         return ApiResponse::success(null, 'Deleted');
     }
@@ -209,7 +217,7 @@ class KnowledgeBaseController extends Controller
     /** Entry totals: all entries, and the active ones the AI agent reads. */
     private static function counts(): array
     {
-        return ['entries', 'entries as active_entries_count' => fn ($q) => $q->where('is_active', true)];
+        return ['entries', 'sources', 'entries as active_entries_count' => fn ($q) => $q->where('is_active', true)];
     }
 
     private function format(KnowledgeBase $kb): array
@@ -220,6 +228,7 @@ class KnowledgeBaseController extends Controller
             'description' => $kb->description,
             'entries_count' => (int) ($kb->entries_count ?? 0),
             'active_entries_count' => (int) ($kb->active_entries_count ?? 0),
+            'sources_count' => (int) ($kb->sources_count ?? 0),
             'categories' => $kb->relationLoaded('categories') ? $kb->categories->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values()->all() : [],
             'created_at' => $kb->created_at?->toIso8601String(),
             'updated_at' => $kb->updated_at?->toIso8601String(),

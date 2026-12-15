@@ -5,11 +5,14 @@ import { useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { CalendarClock, CalendarX, RotateCw, Send } from "lucide-react"
 import { campaignsApi } from "@/api/campaigns.api"
+import { messageTemplatesApi } from "@/api/templates.api"
+import { WhatsAppPreview } from "@/components/templates/whatsapp-preview"
 import { Button } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
 import { Dialog } from "@/components/ui/dialog"
 import { Field, Input } from "@/components/ui/input"
 import { StatusBadge } from "@/components/ui/badge"
+import { Progress } from "@/components/ui/progress"
 import { Tabs } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DataTable } from "@/components/shared/data-table"
@@ -17,9 +20,12 @@ import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
 import { CampaignFunnel, CampaignStatusBadge, audienceLabel } from "@/components/campaigns/campaign-stats"
+import { CopyButton } from "@/components/shared/copy-button"
+import { exampleText } from "@/components/campaigns/message-composer"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
-import { formatDate, formatNumber, humanize } from "@/lib/utils"
+import { browserTimezone } from "@/lib/timezones"
+import { cn, formatDate, formatNumber, humanize } from "@/lib/utils"
 import type { CampaignRecipient } from "@/types/models"
 
 export function CampaignDetailsView() {
@@ -33,6 +39,8 @@ export function CampaignDetailsView() {
     enabled: !!id,
     refetchInterval: (query) => (query.state.data?.status === "sending" ? 5000 : false),
   })
+  const templateId = q.data?.message_template_id
+  const template = useQuery({ queryKey: ["templates", templateId], queryFn: () => messageTemplatesApi.get(templateId!), enabled: !!templateId })
   const recipients = useList<CampaignRecipient>(["campaigns", id, "recipients"], (p) => campaignsApi.recipients(id, p), {
     filters: { group },
     enabled: !!id,
@@ -43,7 +51,7 @@ export function CampaignDetailsView() {
   const unschedule = useMutate(() => campaignsApi.unschedule(id), { success: "Schedule cleared, campaign moved to drafts", invalidate: inv })
   const resendFailed = useMutate(() => campaignsApi.resendFailed(id), { success: "Retrying failed messages", invalidate: inv })
   const resendOne = useMutate((cid: string) => campaignsApi.resendRecipient(id, cid), { success: "Message re-sent", invalidate: inv })
-  const schedule = useMutate(() => campaignsApi.schedule(id, { scheduled_at: new Date(when).toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }), {
+  const schedule = useMutate(() => campaignsApi.schedule(id, { scheduled_at: new Date(when).toISOString(), timezone: browserTimezone() }), {
     success: "Campaign scheduled",
     invalidate: inv,
     onSuccess: () => setScheduling(false),
@@ -52,13 +60,16 @@ export function CampaignDetailsView() {
   if (!id) return <ErrorState error={new Error("No campaign selected. Open one from the campaigns list.")} />
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   const c = q.data
+  const written = c?.reach_method === "session_message" ? (c.message_body ?? "") : null
+  const total = c?.total_recipients ?? 0
+  const handled = (c?.sent_count ?? 0) + (c?.failed_count ?? 0) + (c?.skipped_count ?? 0)
 
   return (
     <>
       <PageHeader
         back="/campaigns"
         title={q.isLoading ? <Skeleton className="h-8 w-64" /> : c?.name || "Untitled campaign"}
-        description={c ? `${c.drip ? `Drip ${c.drip.name}` : `Template ${c.message_template?.name ?? "—"}`}, audience: ${audienceLabel(c)}` : undefined}
+        description={c ? `${c.drip ? `Drip ${c.drip.name}` : written !== null ? "Written message" : `Template ${c.message_template?.name ?? "—"}`}, audience: ${audienceLabel(c)}` : undefined}
         actions={
           c && (
             <>
@@ -93,7 +104,21 @@ export function CampaignDetailsView() {
         }
       />
 
-      <div className="mb-6 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+      {c?.status === "sending" && (
+        <Card className="mb-6">
+          <CardBody className="space-y-2">
+            <p className="flex justify-between text-sm">
+              <span className="font-medium">Sending now</span>
+              <span className="text-muted tabular-nums">
+                {formatNumber(Math.min(handled, total))} of {formatNumber(total)}
+              </span>
+            </p>
+            <Progress value={total ? Math.min(100, (handled / total) * 100) : 0} />
+          </CardBody>
+        </Card>
+      )}
+
+      <div className={cn("mb-6 grid gap-6", templateId || written ? "lg:grid-cols-2 xl:grid-cols-[1.4fr_1fr_300px]" : "lg:grid-cols-[1.4fr_1fr]")}>
         <Card>
           <CardHeader title="Delivery" description={`${formatNumber(c?.total_recipients)} recipients`} />
           <CardBody>{c ? <CampaignFunnel c={c} /> : <Skeleton className="h-48" />}</CardBody>
@@ -125,6 +150,29 @@ export function CampaignDetailsView() {
             )}
           </CardBody>
         </Card>
+        {written && (
+          <Card className="lg:max-xl:col-span-2">
+            <CardHeader title="Message" description={`${formatNumber(written.length)} characters`} action={<CopyButton value={written} />} />
+            <CardBody className="space-y-4">
+              <p className="whitespace-pre-wrap break-words rounded-lg bg-surface-2 p-3 text-sm">{written}</p>
+              <WhatsAppPreview components={[{ type: "BODY", text: exampleText(written, 0) }]} />
+            </CardBody>
+          </Card>
+        )}
+        {templateId && (
+          <Card className="lg:max-xl:col-span-2">
+            <CardHeader title="Message" />
+            <CardBody>
+              {template.isLoading ? (
+                <Skeleton className="h-40" />
+              ) : template.data ? (
+                <WhatsAppPreview components={template.data.components} />
+              ) : (
+                <p className="text-sm text-muted">This template was deleted.</p>
+              )}
+            </CardBody>
+          </Card>
+        )}
       </div>
 
       <h2 className="mb-3 text-lg font-semibold">Recipients</h2>
@@ -186,7 +234,7 @@ export function CampaignDetailsView() {
                   </Button>
                 </span>
               ) : r.status === "skipped" ? (
-                <span className="text-xs text-muted">{humanize(r.skip_reason ?? "skipped")}</span>
+                <span className="text-xs text-muted">{r.skip_reason === "window_closed" ? "Didn't write in the last 24 hours" : humanize(r.skip_reason ?? "skipped")}</span>
               ) : null,
           },
         ]}
@@ -208,7 +256,7 @@ export function CampaignDetailsView() {
           </>
         }
       >
-        <Field label="Send at" hint={`Your time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}>
+        <Field label="Send at" hint={`Your time zone: ${browserTimezone()}`}>
           <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
         </Field>
       </Dialog>

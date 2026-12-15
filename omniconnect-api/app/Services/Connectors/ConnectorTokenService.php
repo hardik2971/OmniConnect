@@ -44,6 +44,7 @@ class ConnectorTokenService
             'token_prefix' => $token->token_prefix,
             'scopes' => is_array($token->scopes) ? $token->scopes : [],
             'allowed_ips' => $token->allowed_ips ?? [],
+            'is_active' => $token->is_active !== false,
             'status' => $token->status(),
             'expires_at' => $token->expires_at,
             'revoked_at' => $token->revoked_at,
@@ -130,14 +131,23 @@ class ConnectorTokenService
         return ['token' => $generated['raw']] + $this->format($token->fresh());
     }
 
-    /** Replace a live token's IP allow-list ([] = any address). Null when the tenant has no such live token. */
-    public function updateAllowedIps(string $id, array $allowedIps): ?array
+    /**
+     * Changes a live token: is_active (false = paused) and/or allowed_ips ([] = any address).
+     * Null when the tenant has no such live token.
+     */
+    public function update(string $id, array $data): ?array
     {
         $token = ConnectorApiToken::query()->whereNull('revoked_at')->find($id);
         if (! $token) {
             return null;
         }
-        $token->update(['allowed_ips' => self::normalizeIps($allowedIps)]);
+        if (array_key_exists('allowed_ips', $data)) {
+            $token->allowed_ips = self::normalizeIps($data['allowed_ips'] ?? []);
+        }
+        if (array_key_exists('is_active', $data)) {
+            $token->is_active = $data['is_active'];
+        }
+        $token->save();
 
         return $this->format($token);
     }
@@ -193,6 +203,10 @@ class ConnectorTokenService
         }
         if ($token->expires_at && $token->expires_at->lte(now())) {
             return ['ok' => false, 'reason' => 'expired'];
+        }
+
+        if ($token->is_active === false) {
+            return ['ok' => false, 'reason' => 'paused'];
         }
 
         // A deleted / deactivated business invalidates its tokens.

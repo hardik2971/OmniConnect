@@ -62,6 +62,7 @@ class MessageFormatter
                 'variables' => $payload['template']['variables'] ?? (object) [],
             ] : null,
             'interactive' => $this->interactive($payload),
+            'referral' => is_array($payload['referral'] ?? null) ? array_intersect_key($payload['referral'], array_flip(['source_type', 'source_id', 'headline', 'body'])) : null,
             'location' => $payload['location'] ?? null,
             'contacts' => $payload['contacts'] ?? null,
             'reactions' => $m->reactions ?: null,
@@ -107,7 +108,13 @@ class MessageFormatter
             return null;
         }
         if (isset($i['flow_response'])) {
-            return ['variant' => 'flow', 'flow_response' => $i['flow_response']];
+            $answers = is_array($i['flow_response']) ? $i['flow_response'] : [];
+            unset($answers['flow_token']);
+
+            return ['variant' => 'flow', 'flow_response' => (object) $answers];
+        }
+        if (($i['type'] ?? '') === 'product_list') {
+            return ['variant' => 'product_list', 'buttons' => []];
         }
         $buttons = collect($i['action']['buttons'] ?? [])->map(fn ($b) => $b['reply']['title'] ?? $b['title'] ?? null)->filter()->values()->all();
         if (! $buttons && isset($i['action']['sections'])) {

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Schedule;
 // ── Inbox & messaging ─────────────────────────────────────────────
 Schedule::command('inbox:expire-windows')->everyMinute()->withoutOverlapping()->runInBackground();
 Schedule::command('inbox:auto-resolve')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('ai:prune-logs')->dailyAt('03:30')->withoutOverlapping();
 
 // ── Growth, commerce & reporting ──────────────────────────────────
 // Campaigns, drips & sequences
@@ -17,6 +18,8 @@ Schedule::command('campaigns:dispatch-scheduled')->everyMinute()->withoutOverlap
 Schedule::command('campaigns:retry-failed')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('campaigns:reap-stuck')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('drips:reconcile')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('social:publish-scheduled')->everyMinute()->withoutOverlapping();
+Schedule::command('voice:run-campaigns')->everyMinute()->withoutOverlapping();
 // Chatbot runtime (delayed jobs are primary; these are durable backstops + inactivity timers)
 Schedule::command('bot:process-delays')->everyFifteenSeconds()->withoutOverlapping();
 Schedule::command('bot:process-timers')->everyMinute()->withoutOverlapping();
@@ -26,6 +29,7 @@ Schedule::command('payments:reconcile-creem')->everyMinute()->withoutOverlapping
 Schedule::command('orders:flush-gated-checkouts')->everyMinute()->withoutOverlapping();
 // Shopify
 Schedule::command('shopify:retention')->twiceDaily(3, 15)->withoutOverlapping();
+Schedule::command('shopify:sync-products')->dailyAt('02:30')->withoutOverlapping();
 // Subscriptions & landing notifications
 Schedule::command('subscriptions:apply-creem-switches')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('subscriptions:apply-shopify-cancels')->everyFiveMinutes()->withoutOverlapping();

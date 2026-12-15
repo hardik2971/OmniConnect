@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { motion } from "framer-motion"
+import { useT } from "@/lib/i18n"
 import { canAccess } from "@/lib/rbac"
 import { cn } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
@@ -15,6 +16,7 @@ export function useSettingsSections() {
 
 export function SettingsNav() {
   const pathname = usePathname()
+  const t = useT()
   const sections = useSettingsSections()
   const groups = Array.from(new Set(sections.map((s) => s.group)))
   return (
@@ -25,7 +27,7 @@ export function SettingsNav() {
           href="/settings"
           className={cn("shrink-0 rounded-full border px-3 py-1.5 text-[13px]", pathname === "/settings" ? "border-primary bg-primary-soft text-primary-strong" : "border-border text-muted")}
         >
-          Overview
+          {t("Overview")}
         </Link>
         {sections.map((s) => (
           <Link
@@ -36,18 +38,18 @@ export function SettingsNav() {
               pathname === s.href || pathname.startsWith(s.href + "/") ?"border-primary bg-primary-soft text-primary-strong" : "border-border text-muted",
             )}
           >
-            {s.label}
+            {t(s.label)}
           </Link>
         ))}
       </nav>
       {/* Desktop: grouped rail */}
       <nav aria-label="Settings" className="sticky top-24 hidden w-56 shrink-0 self-start lg:block">
         <Link href="/settings" className="mb-4 block font-display text-lg font-semibold">
-          Settings
+          {t("Settings")}
         </Link>
         {groups.map((g) => (
           <div key={g} className="mb-4">
-            <p className="mb-1 px-2.5 text-[11px] font-medium text-muted">{g}</p>
+            <p className="mb-1 px-2.5 text-[11px] font-medium text-muted">{t(g)}</p>
             <ul className="space-y-0.5">
               {sections
                 .filter((s) => s.group === g)
@@ -71,7 +73,7 @@ export function SettingsNav() {
                           />
                         )}
                         <Icon className={cn("relative size-4", active && "text-primary")} />
-                        <span className="relative">{s.label}</span>
+                        <span className="relative">{t(s.label)}</span>
                       </Link>
                     </li>
                   )

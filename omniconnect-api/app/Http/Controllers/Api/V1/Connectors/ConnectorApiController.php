@@ -61,12 +61,15 @@ class ConnectorApiController extends Controller
         return ApiResponse::created($created, 'API token created successfully. Copy it now — it will not be shown again.');
     }
 
-    /** Change which IP addresses may use a token; an empty list allows any address. */
+    /** Pause or resume a token, or change which IP addresses may use it (an empty list allows any address). */
     public function update(Request $request, string $id): JsonResponse
     {
-        $data = $request->validate(['allowed_ips' => ['present', 'array', 'max:50']] + self::allowedIpRules());
-        $this->assertAllowListInPlan($data['allowed_ips']);
-        $token = $this->tokens->updateAllowedIps($id, $data['allowed_ips']);
+        $data = $request->validate([
+            'allowed_ips' => [$request->has('is_active') ? 'sometimes' : 'present', 'array', 'max:50'],
+            'is_active' => ['sometimes', 'required', 'boolean'],
+        ] + self::allowedIpRules());
+        $this->assertAllowListInPlan($data['allowed_ips'] ?? []);
+        $token = $this->tokens->update($id, $data);
 
         return $token
             ? ApiResponse::success($token, 'API token updated successfully.')
@@ -121,6 +124,14 @@ class ConnectorApiController extends Controller
 
         return ApiResponse::paginated($page, 'API logs fetched successfully.',
             fn ($log) => $this->logs->sanitize($log) + ['token_name' => $names[$log->connector_api_token_id] ?? null]);
+    }
+
+    /** Totals, success rate, latency and status mix of the last ?days= (default 30). */
+    public function logStats(Request $request): JsonResponse
+    {
+        $data = $request->validate(['days' => 'nullable|integer|between:1,90', 'token_id' => 'nullable|uuid']);
+
+        return ApiResponse::success($this->logs->stats((int) ($data['days'] ?? 30), $data['token_id'] ?? null), 'API log stats fetched successfully.');
     }
 
     public function usage(): JsonResponse

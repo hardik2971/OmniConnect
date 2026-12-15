@@ -14,7 +14,7 @@ export function DocsView() {
   return (
     <>
       <PageHeader title="Guides" description="Step-by-step help, organised by feature." back="/help" />
-      <div className="grid gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
         <nav aria-label="Guides" className="lg:sticky lg:top-24 lg:self-start">
           {DOC_MODULES.map((m) => {
             const items = DOCS.filter((d) => d.module === m)

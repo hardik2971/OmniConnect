@@ -12,6 +12,7 @@ use App\Support\ApiResponse;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -47,8 +48,44 @@ class ConnectorWebhookController extends Controller
         }
         $perPage = min(max((int) $request->query('per_page', $request->query('perPage', 10)), 1), 100);
 
-        return ApiResponse::paginated($query->orderByDesc('created_at')->paginate($perPage), 'Webhooks retrieved successfully.',
-            fn (ConnectorWebhook $w) => $this->transform($w));
+        $page = $query->orderByDesc('created_at')->paginate($perPage);
+
+        return ApiResponse::paginated($page, 'Webhooks retrieved successfully.', fn (ConnectorWebhook $w) => $this->transform($w) + $this->health($w->id));
+    }
+
+    /**
+     * Health of the last three finished deliveries: healthy (the latest succeeded), failing (all
+     * failed), degraded (the latest failed) or null when nothing was sent yet.
+     *
+     * @return array{health: ?string, last_dispatched_at: mixed}
+     */
+    private function health(string $webhookId): array
+    {
+        $recent = ConnectorWebhookLog::query()->where('connector_webhook_id', $webhookId)->whereNotNull('last_attempt_at')
+            ->orderByDesc('last_attempt_at')->limit(3)->get(['id', 'status_code', 'last_attempt_at']);
+        $ok = $recent->map(fn (ConnectorWebhookLog $l) => $l->status_code >= 200 && $l->status_code < 300);
+
+        return [
+            'health' => $ok->isEmpty() ? null : ($ok->first() ? 'healthy' : ($ok->contains(true) ? 'degraded' : 'failing')),
+            'last_dispatched_at' => $recent->first()?->last_attempt_at,
+        ];
+    }
+
+    /** Sends a logged delivery again as a new one (same event and payload). */
+    public function retry(Request $request, string $id): JsonResponse
+    {
+        $log = ConnectorWebhookLog::query()->findOrFail($id);
+        $webhook = ConnectorWebhook::query()->find($log->connector_webhook_id);
+        if (! $webhook) {
+            return ApiResponse::error('This webhook was deleted, so the delivery can\'t be sent again.', 422);
+        }
+        $copy = ConnectorWebhookLog::create([
+            'connector_webhook_id' => $webhook->id, 'created_by' => $request->user()->id, 'url' => $webhook->url,
+            'event_type' => $log->event_type, 'retries_count' => 0, 'request_payload' => $log->request_payload,
+        ]);
+        DeliverConnectorWebhook::dispatch($webhook->business_id, $webhook->id, $copy->id);
+
+        return ApiResponse::success($this->transformLog($copy->fresh()), 'Delivery queued.');
     }
 
     public function store(Request $request): JsonResponse
@@ -168,10 +205,10 @@ class ConnectorWebhookController extends Controller
             $query->where('connector_webhook_id', $request->query('webhook_id'));
         }
         if ($request->filled('from')) {
-            $query->where('created_at', '>=', \Illuminate\Support\Carbon::parse($request->query('from')));
+            $query->where('created_at', '>=', Carbon::parse($request->query('from')));
         }
         if ($request->filled('to')) {
-            $query->where('created_at', '<=', \Illuminate\Support\Carbon::parse($request->query('to')));
+            $query->where('created_at', '<=', Carbon::parse($request->query('to')));
         }
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where('url', 'like', '%'.addcslashes($search, '%_\\').'%');
@@ -190,6 +227,7 @@ class ConnectorWebhookController extends Controller
             'url' => $l->url,
             'event_type' => $l->event_type,
             'status_code' => $l->status_code,
+            'response_time_ms' => $l->response_time_ms,
             'retries_count' => $l->retries_count,
             'request_payload' => $l->request_payload,
             'response_body' => $l->response_body,

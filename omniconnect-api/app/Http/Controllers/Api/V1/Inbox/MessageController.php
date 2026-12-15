@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Inbox;
 
+use App\Events\Realtime\MessageStatusChanged;
 use App\Exceptions\WhatsAppException;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
@@ -15,6 +16,7 @@ use App\Services\Inbox\OutboundMessageService;
 use App\Services\Inbox\TemplateParams;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use App\Support\ApiResponse;
+use App\Support\Realtime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -47,12 +49,12 @@ class MessageController extends Controller
             'page' => 'nullable|integer|min:1',
         ]);
         $c = Conversation::findOrFail($conversationId ?? $data['conversation_id']);
-        $q = Message::where('conversation_id', $c->id);
+        $q = Message::visibleIn($c);
         if (! empty($data['before']) && ($ref = Message::where('conversation_id', $c->id)->find($data['before']))) {
-            $q->where('created_at', '<', $ref->created_at);
+            $q->where('created_at', '<', $ref->createdAtExact());
         }
         if (! empty($data['after']) && ($ref = Message::where('conversation_id', $c->id)->find($data['after']))) {
-            $q->where('created_at', '>', $ref->created_at);
+            $q->where('created_at', '>', $ref->createdAtExact());
         }
         $page = $q->orderByDesc('created_at')->orderByDesc('id')->paginate((int) ($data['per_page'] ?? 50));
         // Page 1 = newest messages; items are returned oldest → newest for rendering.
@@ -76,7 +78,7 @@ class MessageController extends Controller
     {
         $id = $conversationId ?? $request->validate(['conversation_id' => 'required|uuid'])['conversation_id'];
         $c = Conversation::findOrFail($id);
-        $rows = Message::where('conversation_id', $c->id)->whereNotNull('pinned_at')->where('pin_expires_at', '>', now())->orderByDesc('pinned_at')->get();
+        $rows = Message::visibleIn($c)->whereNotNull('pinned_at')->where('pin_expires_at', '>', now())->orderByDesc('pinned_at')->get();
 
         return ApiResponse::success($this->formatter->formatMany($rows));
     }
@@ -220,14 +222,18 @@ class MessageController extends Controller
         $user = $request->user();
         $business = Business::findOrFail($c->business_id);
         if ($precheck) {
-            if (! $business->phone_number_id || ! $business->access_token) {
+            if ($c->isWhatsapp() && (! $business->phone_number_id || ! $business->access_token)) {
                 throw WhatsAppException::notConnected();
+            }
+            if (! $c->isWhatsapp() && $data['type'] === 'template') {
+                throw ValidationException::withMessages(['type' => 'WhatsApp templates can only be sent in a WhatsApp chat.']);
             }
             if ($c->contact?->is_blocked) {
                 throw new WhatsAppException('This contact is blocked. Unblock them to send messages.', null, 400);
             }
             if ($data['type'] !== 'template' && ! $c->isWindowOpen()) {
-                throw new WhatsAppException('The 24-hour customer service window is closed. Send an approved template message to re-open the conversation.', 131047, 400);
+                throw new WhatsAppException($c->isWhatsapp() ? 'The 24-hour customer service window is closed. Send an approved template message to re-open the conversation.'
+                    : 'This channel only allows answers for 24 hours after the customer\'s last message. Wait until they write again.', 131047, 400);
             }
         }
         $extra = array_filter([
@@ -315,7 +321,7 @@ class MessageController extends Controller
 
     private function emitUpdate(Message $m): void
     {
-        \App\Support\Realtime::emit(new \App\Events\Realtime\MessageStatusChanged($m->business_id, [
+        Realtime::emit(new MessageStatusChanged($m->business_id, [
             'conversation_id' => $m->conversation_id,
             'message_id' => $m->id,
             'message' => $this->formatter->formatOne($m),

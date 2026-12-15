@@ -76,8 +76,10 @@ class ChatImportService
         return DB::transaction(function () use ($businessId, $contact, $inWindow, $payload) {
             // Newest existing thread wins so imported history joins the conversation agents see.
             $conversationId = DB::table('conversations')->where('business_id', $businessId)->where('contact_id', $contact->id)
-                ->orderByDesc('created_at')->value('id');
-            if (! $conversationId) {
+                ->where('channel', 'whatsapp')->orderByDesc('created_at')->value('id');
+            if ($conversationId) {
+                DB::table('conversations')->where('id', $conversationId)->update(['deleted_at' => null, 'history_from' => null]);
+            } else {
                 $conversationId = (string) Str::uuid();
                 DB::table('conversations')->insert([
                     'id' => $conversationId, 'business_id' => $businessId, 'contact_id' => $contact->id,

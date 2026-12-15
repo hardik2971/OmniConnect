@@ -19,6 +19,9 @@ class ShopifyConnection extends TenantModel
             'access_token_expires_at' => 'datetime',
             'refresh_token_expires_at' => 'datetime',
             'automations_exempt' => 'boolean',
+            'product_sync_started_at' => 'datetime',
+            'product_sync_progress_at' => 'datetime',
+            'products_synced_at' => 'datetime',
         ];
     }
 

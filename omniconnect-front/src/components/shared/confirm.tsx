@@ -3,6 +3,7 @@
 import { create } from "zustand"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
+import { useT } from "@/lib/i18n"
 
 interface ConfirmOptions {
   title: string
@@ -36,6 +37,7 @@ export const confirm = (o: ConfirmOptions) => useConfirmStore.getState().ask(o)
 
 export function ConfirmHost() {
   const { opts, close } = useConfirmStore()
+  const t = useT()
   return (
     <Dialog
       open={!!opts}
@@ -53,7 +55,7 @@ export function ConfirmHost() {
         </>
       }
     >
-      <p className="text-sm text-muted">{opts?.description ?? "This can't be undone."}</p>
+      <p className="text-sm text-muted">{t(opts?.description ?? "This can't be undone.")}</p>
     </Dialog>
   )
 }

@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { Banknote, ExternalLink, ShoppingCart, Undo2, Wallet } from "lucide-react"
 import { Badge, StatusBadge } from "@/components/ui/badge"
@@ -16,14 +17,18 @@ import { shopifyApi, type ShopifyOrder } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
 import { formatCurrency, formatDate, humanize, timeAgo } from "@/lib/utils"
 
+const PAYMENT = ["paid", "pending", "partially_paid", "refunded", "partially_refunded", "voided"]
+const FULFILLMENT = ["unfulfilled", "partial", "fulfilled"]
 const COD_STATUSES = ["pending", "confirmed", "cancelled"]
 
 export function ShopifyOrdersView() {
   const status = useShopifyStatus()
   const connected = !!status.data?.connected
   const [cod, setCod] = useState("")
-  const stats = useQuery({ queryKey: ["shopify", "stats"], queryFn: shopifyApi.stats, enabled: connected })
-  const list = useList<ShopifyOrder>(["shopify", "orders"], (p) => shopifyApi.orders(p), { enabled: connected, filters: { cod_status: cod || undefined } })
+  const [payment, setPayment] = useState("")
+  const [fulfillment, setFulfillment] = useState("")
+  const stats = useQuery({ queryKey: ["shopify", "stats"], queryFn: () => shopifyApi.stats(), enabled: connected })
+  const list = useList<ShopifyOrder>(["shopify", "orders"], (p) => shopifyApi.orders(p), { enabled: connected, filters: { cod_status: cod || undefined, financial_status: payment || undefined, fulfillment_status: fulfillment || undefined } })
   const s = stats.data
   // Store figures are in the shop's currency (from the stats, else the connected shop).
   const currency = (s?.currency || status.data?.currency || "USD").toUpperCase()
@@ -38,7 +43,7 @@ export function ShopifyOrdersView() {
         <ShopifyConnectionCard description="Connect your Shopify store to sync its orders and send order updates on WhatsApp." />
       ) : (
         <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Orders" value={s?.orders.total} loading={stats.isLoading} icon={<ShoppingCart />} />
             <StatCard label="Revenue" value={s?.revenue} format={(n) => formatCurrency(n, currency)} loading={stats.isLoading} icon={<Wallet />} tone="accent" />
             <StatCard
@@ -62,12 +67,22 @@ export function ShopifyOrdersView() {
             onPageChange={list.setPage}
             search={list.search}
             onSearch={list.setSearch}
-            searchPlaceholder="Search by order number, customer or phone"
+            searchPlaceholder="Search order, customer or email"
             toolbar={
-              <Select aria-label="Cash on delivery" value={cod} onChange={(e) => { setCod(e.target.value); list.setPage(1) }} className="h-9 w-44">
-                <option value="">All orders</option>
-                {COD_STATUSES.map((c) => <option key={c} value={c}>COD {humanize(c).toLowerCase()}</option>)}
-              </Select>
+              <>
+                <Select aria-label="Payment" value={payment} onChange={(e) => setPayment(e.target.value)} className="h-9 w-40">
+                  <option value="">Any payment</option>
+                  {PAYMENT.map((v) => <option key={v} value={v}>{humanize(v)}</option>)}
+                </Select>
+                <Select aria-label="Fulfillment" value={fulfillment} onChange={(e) => setFulfillment(e.target.value)} className="h-9 w-40">
+                  <option value="">Any fulfillment</option>
+                  {FULFILLMENT.map((v) => <option key={v} value={v}>{humanize(v)}</option>)}
+                </Select>
+                <Select aria-label="Cash on delivery" value={cod} onChange={(e) => setCod(e.target.value)} className="h-9 w-40">
+                  <option value="">All orders</option>
+                  {COD_STATUSES.map((c) => <option key={c} value={c}>COD {humanize(c).toLowerCase()}</option>)}
+                </Select>
+              </>
             }
             empty={{ title: "No Shopify orders yet", description: "New store orders sync here automatically." }}
             columns={[
@@ -86,7 +101,13 @@ export function ShopifyOrdersView() {
                 header: "Customer",
                 cell: (o) => (
                   <div>
-                    <p>{o.customer_name ?? "Guest"}</p>
+                    {o.contact_id ? (
+                      <Link href={`/contacts/details?id=${o.contact_id}`} className="hover:underline">
+                        {o.customer_name ?? "Guest"}
+                      </Link>
+                    ) : (
+                      <p>{o.customer_name ?? "Guest"}</p>
+                    )}
                     {o.customer_phone && <p className="text-xs text-muted">{o.customer_phone}</p>}
                   </div>
                 ),

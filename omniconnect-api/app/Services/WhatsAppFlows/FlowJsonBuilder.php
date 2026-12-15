@@ -7,13 +7,15 @@ namespace App\Services\WhatsAppFlows;
  * endpoint-less (static) flow — the form collects answers and the terminal screen `complete`s, returning
  * them in the nfm_reply webhook — and back (best-effort) for flows synced from Meta.
  *
- * Field mapping: short-answer → TextInput, paragraph → TextArea, single-choice → RadioButtonsGroup,
- * multi-choice → CheckboxGroup, opt-in → OptIn, date → DatePicker, large-heading → TextHeading,
- * small-text → TextCaption. Multi-screen flows thread collected values forward via each screen's `data`
- * and the navigate/complete action payloads.
+ * Field mapping: short-answer → TextInput, paragraph → TextArea, dropdown → Dropdown,
+ * single-choice → RadioButtonsGroup, multi-choice → CheckboxGroup, opt-in → OptIn, date → DatePicker,
+ * large-heading → TextHeading, small-text → TextCaption. WhatsApp has no star component, so rating becomes a
+ * RadioButtonsGroup with five fixed options. A screen's subtitle is a TextSubheading before its fields.
+ * Multi-screen flows thread collected values forward via each screen's `data` and the navigate/complete
+ * action payloads.
  *
  * Screens/fields use the API's snake_case shape:
- *   ['title' => …, 'button_label' => …, 'fields' => [['type', 'label', 'required', 'supporting_text'?, 'options'?]]]
+ *   ['title' => …, 'subtitle'? => …, 'button_label' => …, 'fields' => [['type', 'label', 'required', 'supporting_text'?, 'options'?]]]
  */
 class FlowJsonBuilder
 {
@@ -158,6 +160,12 @@ class FlowJsonBuilder
         switch ($field['type'] ?? 'short-answer') {
             case 'paragraph':
                 return ['type' => 'TextArea', 'name' => $name, 'label' => $label, 'required' => $required] + $helper;
+            case 'rating':
+                return [
+                    'type' => 'RadioButtonsGroup', 'name' => $name, 'label' => $label, 'required' => $required,
+                    'data-source' => self::ratingOptions(),
+                ] + $description;
+            case 'dropdown':
             case 'single-choice':
             case 'multi-choice':
                 $options = array_values(array_filter((array) ($field['options'] ?? []), fn ($o) => is_string($o) && trim($o) !== ''));
@@ -166,8 +174,13 @@ class FlowJsonBuilder
                     return $textInput;
                 }
 
+                if ($field['type'] === 'dropdown') {
+                    // A Dropdown has neither `description` nor `helper-text`.
+                    $description = [];
+                }
+
                 return [
-                    'type' => $field['type'] === 'multi-choice' ? 'CheckboxGroup' : 'RadioButtonsGroup',
+                    'type' => ['multi-choice' => 'CheckboxGroup', 'dropdown' => 'Dropdown'][$field['type']] ?? 'RadioButtonsGroup',
                     'name' => $name,
                     'label' => $label,
                     'required' => $required,
@@ -180,6 +193,56 @@ class FlowJsonBuilder
             default:
                 return $textInput;
         }
+    }
+
+    /** Five stars down to one; the ids ("5" … "1") are what comes back as the answer. */
+    private static function ratingOptions(): array
+    {
+        return array_map(fn (int $n) => ['id' => (string) $n, 'title' => str_repeat('★', $n).str_repeat('☆', 5 - $n)], [5, 4, 3, 2, 1]);
+    }
+
+    /** How a screen declares an answer carried over from an earlier screen: the component's value type. */
+    private static function carriedType(array $component): array
+    {
+        return match ($component['type']) {
+            'CheckboxGroup' => ['type' => 'array', 'items' => ['type' => 'string'], '__example__' => []],
+            'OptIn' => ['type' => 'boolean', '__example__' => false],
+            default => ['type' => 'string', '__example__' => ''],
+        };
+    }
+
+    /**
+     * What stops a form from being published, in plain words; empty when it is ready.
+     *
+     * @return string[]
+     */
+    public static function problems(array $screens): array
+    {
+        $problems = [];
+        $questions = 0;
+        foreach (array_values($screens) as $si => $screen) {
+            foreach (array_values($screen['fields'] ?? []) as $fi => $field) {
+                $at = 'Screen '.($si + 1).', item '.($fi + 1).': ';
+                $type = $field['type'] ?? null;
+                if (trim((string) ($field['label'] ?? '')) === '') {
+                    $problems[] = $at.(self::isDisplayType($type) ? 'write the text.' : 'write the question.');
+                }
+                if (self::isDisplayType($type)) {
+                    continue;
+                }
+                $questions++;
+                if (in_array($type, ['dropdown', 'single-choice', 'multi-choice'], true)) {
+                    $options = array_map(fn ($o) => mb_strtolower(trim((string) $o)), array_values((array) ($field['options'] ?? [])));
+                    if (! $options || in_array('', $options, true)) {
+                        $problems[] = $at.(array_filter($options, fn ($o) => $o !== '') ? 'fill in or remove the empty option.' : 'add at least one option.');
+                    } elseif (count(array_unique($options)) !== count($options)) {
+                        $problems[] = $at.'two options are the same.';
+                    }
+                }
+            }
+        }
+
+        return $questions ? $problems : ['Add at least one question.', ...$problems];
     }
 
     /** Builds the complete Meta Flow JSON for a flow. */
@@ -207,6 +270,9 @@ class FlowJsonBuilder
             $terminal = $si === $last;
             $children = [];
             $inputs = [];
+            if (($subtitle = trim((string) ($screen['subtitle'] ?? ''))) !== '') {
+                $children[] = ['type' => 'TextSubheading', 'text' => self::cap($subtitle)];
+            }
             foreach ($screen['fields'] ?? [] as $field) {
                 if (self::isDisplayType($field['type'] ?? null)) {
                     $text = self::cap(($field['label'] ?? '') !== '' ? $field['label'] : ' ');
@@ -215,15 +281,16 @@ class FlowJsonBuilder
                     continue;
                 }
                 $attr = $attributes[$attrIndex++];
-                $children[] = self::fieldComponent($field, $attr);
-                $inputs[] = $attr;
+                $component = self::fieldComponent($field, $attr);
+                $children[] = $component;
+                $inputs[$attr] = self::carriedType($component);
             }
 
             $payload = [];
-            foreach ($accumulated as $n) {
+            foreach (array_keys($accumulated) as $n) {
                 $payload[$n] = '${data.'.$n.'}';
             }
-            foreach ($inputs as $n) {
+            foreach (array_keys($inputs) as $n) {
                 $payload[$n] = '${form.'.$n.'}';
             }
             $action = $terminal
@@ -237,16 +304,11 @@ class FlowJsonBuilder
                 'on-click-action' => $action,
             ];
 
-            $data = [];
-            foreach ($accumulated as $n) {
-                $data[$n] = ['type' => 'string', '__example__' => ''];
-            }
-
             $title = (string) ($screen['title'] ?? '');
             $metaScreen = [
                 'id' => self::screenId($si),
                 'title' => self::cap($title !== '' ? $title : $name),
-                'data' => (object) $data,
+                'data' => (object) $accumulated,
                 'layout' => [
                     'type' => 'SingleColumnLayout',
                     'children' => [['type' => 'Form', 'name' => 'flow_form', 'children' => $children]],
@@ -256,7 +318,7 @@ class FlowJsonBuilder
                 $metaScreen['terminal'] = true;
             }
             $out[] = $metaScreen;
-            array_push($accumulated, ...$inputs);
+            $accumulated += $inputs;
         }
 
         return ['version' => self::version(), 'screens' => $out];
@@ -326,7 +388,14 @@ class FlowJsonBuilder
                 if (! $options) {
                     return ['type' => 'short-answer', 'label' => $label, 'required' => $required] + $extra;
                 }
-                $type = in_array($c['type'], ['CheckboxGroup', 'ChipsSelector'], true) ? 'multi-choice' : 'single-choice';
+                if ($c['type'] === 'RadioButtonsGroup' && ($c['data-source'] ?? null) === self::ratingOptions()) {
+                    return ['type' => 'rating', 'label' => $label, 'required' => $required] + $extra;
+                }
+                $type = match ($c['type']) {
+                    'CheckboxGroup', 'ChipsSelector' => 'multi-choice',
+                    'Dropdown' => 'dropdown',
+                    default => 'single-choice',
+                };
 
                 return ['type' => $type, 'label' => $label, 'required' => $required, 'options' => $options] + $extra;
             default:
@@ -367,6 +436,10 @@ class FlowJsonBuilder
             $components = self::flatten($screen['layout']['children'] ?? []);
             $footer = null;
             $fields = [];
+            $subtitle = null;
+            if (($components[0]['type'] ?? null) === 'TextSubheading' && is_string($components[0]['text'] ?? null)) {
+                $subtitle = self::cap(array_shift($components)['text']);
+            }
             foreach ($components as $c) {
                 if (($c['type'] ?? null) === 'Footer') {
                     $footer ??= $c;
@@ -379,6 +452,7 @@ class FlowJsonBuilder
             }
             $out[] = [
                 'title' => self::cap(is_scalar($screen['title'] ?? null) ? (string) $screen['title'] : ''),
+                'subtitle' => $subtitle,
                 'button_label' => self::cap(is_scalar($footer['label'] ?? null) ? (string) $footer['label'] : 'Submit'),
                 'fields' => $fields,
             ];

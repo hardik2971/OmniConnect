@@ -1,8 +1,9 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { Activity, Gauge, KeyRound, Plus, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react"
+import { Activity, Gauge, KeyRound, Pause, Play, Plus, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react"
 import { Badge, StatusBadge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
@@ -25,6 +26,7 @@ import type { ApiToken } from "@/types/models"
 
 const STATUS_TABS: { value: TokenStatusFilter; label: string }[] = [
   { value: "active", label: "Active" },
+  { value: "paused", label: "Paused" },
   { value: "expired", label: "Expired" },
   { value: "revoked", label: "Revoked" },
   { value: "all", label: "All" },
@@ -233,10 +235,14 @@ export function ApiAccessView() {
     onSuccess: (t) => setRevealed(t),
   })
   const [editingIps, setEditingIps] = useState<ApiToken | null>(null)
-  const saveIps = useMutate((v: { id: string; ips: string[] }) => connectorApiApi.updateTokenIps(v.id, v.ips), {
+  const saveIps = useMutate((v: { id: string; ips: string[] }) => connectorApiApi.updateToken(v.id, { allowed_ips: v.ips }), {
     success: "Allowed IPs updated",
     invalidate: [["connector-api"]],
     silent: true, // the dialog shows the error
+  })
+  const setActive = useMutate((v: { id: string; is_active: boolean }) => connectorApiApi.updateToken(v.id, { is_active: v.is_active }), {
+    success: (t) => (t.is_active === false ? "Token paused" : "Token is working again"),
+    invalidate: [["connector-api"]],
   })
   const revoke = useMutate((id: string) => connectorApiApi.revokeToken(id), { success: "Token revoked", invalidate: [["connector-api"]] })
   const publicBase = `${env.apiUrl}/public`
@@ -259,7 +265,7 @@ export function ApiAccessView() {
         }
       />
       <ConnectorsNav />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Requests this month"
           value={usage.data?.monthly_used}
@@ -289,7 +295,11 @@ export function ApiAccessView() {
           <p className="text-sm font-medium">Base URL</p>
           <p className="truncate font-mono text-xs text-muted">{publicBase}</p>
           <p className="mt-1 text-xs text-muted">
-            Send <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>. The OpenAPI spec is at <code className="font-mono">/public/openapi.json</code>.
+            Send <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>. See the{" "}
+            <Link href="/connectors/reference" className="font-medium text-primary hover:underline">
+              API reference
+            </Link>{" "}
+            for every endpoint.
           </p>
         </div>
         <CopyButton value={publicBase} label="Copy URL" />
@@ -396,6 +406,11 @@ export function ApiAccessView() {
             cell: (t) =>
               t.status === "revoked" ? null : (
                 <div className="flex justify-end gap-1">
+                  {t.status !== "expired" && (
+                    <Button variant="ghost" size="sm" disabled={setActive.isPending} onClick={() => setActive.mutate({ id: t.id, is_active: t.status === "paused" })}>
+                      {t.status === "paused" ? <Play /> : <Pause />} {t.status === "paused" ? "Resume" : "Pause"}
+                    </Button>
+                  )}
                   <Button variant="ghost" size="sm" onClick={() => setEditingIps(t)}>
                     <ShieldCheck /> Allowed IPs
                   </Button>

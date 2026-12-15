@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { callingApi } from "@/api/calling.api"
+import { useCallRecording } from "@/hooks/use-call-recording"
 import { env } from "@/lib/env"
 import { ApiError, errorMessage } from "@/lib/http"
 import {
@@ -81,6 +82,8 @@ interface CallManager {
   onHold: boolean
   toggleHold: () => void
   remoteStream: MediaStream | null
+  /** Both sides are being recorded to write the call out. */
+  recording: boolean
   connectionState: RTCPeerConnectionState
   dismissEnded: () => void
 }
@@ -144,6 +147,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [muted, setMuted] = useState(false)
   const [onHold, setOnHold] = useState(false)
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null)
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [connectionState, setConnectionState] = useState<RTCPeerConnectionState>("new")
 
   const peerRef = useRef<PeerSession | null>(null)
@@ -156,6 +160,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   /** The agent hung up while an outgoing call was still being set up. */
   const cancelSetupRef = useRef(false)
   const acceptingRef = useRef<string | null>(null)
+  const recording = !!perms.data?.transcribe_calls && active?.status === "answered" && !!localStream && !!remoteStream
+  useCallRecording(recording ? active.id : null, localStream, remoteStream, onHold)
 
   const commitActive = useCallback((next: ActiveCall | null) => {
     activeRef.current = next
@@ -169,6 +175,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const teardownPeer = useCallback(() => {
     peerRef.current?.cleanup()
     peerRef.current = null
+    setLocalStream(null)
     setRemoteStream(null)
     setConnectionState("new")
     setMuted(false)
@@ -177,7 +184,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const attachPeer = useCallback((peer: PeerSession) => {
     peerRef.current = peer
-    setRemoteStream(peer.remoteStream)
+    setLocalStream(peer.localStream)
+    // The stream with the customer's sound comes with their track; an empty one is nothing to play.
+    if (peer.remoteStream.getTracks().length) setRemoteStream(new MediaStream(peer.remoteStream.getTracks()))
     setConnectionState(peer.pc.connectionState)
     peer.pc.addEventListener("connectionstatechange", () => {
       if (peerRef.current === peer) setConnectionState(peer.pc.connectionState)
@@ -530,10 +539,25 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const answerCall = useCallback<CallManager["answerCall"]>(
     async (call) => {
-      handleServerCall(call)
-      if (activeRef.current?.id === call.id || waitingRef.current.some((w) => w.id === call.id)) await accept(call.id)
+      if (call.direction !== "inbound" || call.status !== "ringing") {
+        toast.error("This call isn't ringing any more")
+        qc.invalidateQueries({ queryKey: ["calls"] })
+        return
+      }
+      // A deliberate tap: take the call in even when the automatic ringing skipped it (ringing over 90 seconds,
+      // marked unavailable, or declined here before). The server says whether it can still be answered.
+      if (activeRef.current?.id !== call.id && !waitingRef.current.some((w) => w.id === call.id)) {
+        doneIdsRef.current.delete(call.id)
+        const ringing = fromServer(call)
+        if (activeRef.current) commitWaiting((prev) => [...prev, ringing])
+        else {
+          setEnded(null)
+          commitActive(ringing)
+        }
+      }
+      await accept(call.id)
     },
-    [accept, handleServerCall],
+    [accept, commitActive, commitWaiting, qc],
   )
 
   const decline = useCallback<CallManager["decline"]>(
@@ -644,10 +668,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
       onHold,
       toggleHold,
       remoteStream,
+      recording,
       connectionState,
       dismissEnded,
     }),
-    [active, waiting, busy, ended, canAnswer, available, callSound, canCall, startCall, accept, answerCall, decline, hangUp, muted, toggleMute, onHold, toggleHold, remoteStream, connectionState, dismissEnded],
+    [active, waiting, busy, ended, canAnswer, available, callSound, canCall, startCall, accept, answerCall, decline, hangUp, muted, toggleMute, onHold, toggleHold, remoteStream, recording, connectionState, dismissEnded],
   )
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>

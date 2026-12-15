@@ -5,14 +5,17 @@ import { useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { motion } from "framer-motion"
-import { Bell, Building2, LogOut, Menu as MenuIcon, Moon, Search, Settings, Sun, User } from "lucide-react"
+import { Bell, Building2, LogOut, Menu as MenuIcon, Moon, Search, Settings, Sparkles, Sun, User } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Menu } from "@/components/ui/menu"
 import { useMounted } from "@/components/ui/dialog"
 import { authApi } from "@/api/auth.api"
 import { notificationsApi } from "@/api/settings.api"
+import { LanguageMenu } from "@/components/layout/language-menu"
+import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import { disconnectEcho } from "@/lib/echo"
+import { useT } from "@/lib/i18n"
 import { canAccess, ROLE_LABELS } from "@/lib/rbac"
 import { cn, timeAgo } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
@@ -33,6 +36,7 @@ export function ThemeToggle() {
 
 function NotificationBell() {
   const router = useRouter()
+  const t = useT()
   const roles = useAuthStore((s) => s.roles)
   const enabled = canAccess(roles, "inbox")
   const count = useQuery({ queryKey: ["notifications", "unread"], queryFn: notificationsApi.unreadCount, enabled, refetchInterval: 60_000 })
@@ -57,13 +61,13 @@ function NotificationBell() {
       )}
     >
       <div className="flex items-center justify-between px-2.5 py-2">
-        <p className="text-sm font-semibold">Notifications</p>
+        <p className="text-sm font-semibold">{t("Notifications")}</p>
         <Link href="/notifications" className="text-xs text-primary hover:underline">
-          View all
+          {t("View all")}
         </Link>
       </div>
       <div className="max-h-80 overflow-y-auto">
-        {(latest.data?.items ?? []).length === 0 && <p className="px-2.5 py-6 text-center text-sm text-muted">You&apos;re all caught up.</p>}
+        {(latest.data?.items ?? []).length === 0 && <p className="px-2.5 py-6 text-center text-sm text-muted">{t("You're all caught up.")}</p>}
         {latest.data?.items.map((item) => (
           <button
             key={item.id}
@@ -87,6 +91,7 @@ function NotificationBell() {
 function UserMenu() {
   const user = useAuthStore((s) => s.user)
   const roles = useAuthStore((s) => s.roles)
+  const t = useT()
   const logout = useAuthStore((s) => s.logout)
   const router = useRouter()
   const qc = useQueryClient()
@@ -104,18 +109,18 @@ function UserMenu() {
   return (
     <Menu
       trigger={(p) => (
-        <button {...p} className="flex items-center gap-2 rounded-full p-0.5 pr-2 transition-colors hover:bg-surface-2" aria-label="Account menu">
+        <button {...p} className="flex items-center gap-2 rounded-full p-0.5 pr-2 transition-colors hover:bg-surface-2" aria-label={t("Account menu")}>
           <Avatar name={user?.name} src={user?.avatar_url ?? user?.profile_picture} size={32} />
           <span className="hidden text-left md:block">
             <span className="block max-w-[140px] truncate text-[13px] font-medium leading-tight">{user?.name ?? "Account"}</span>
-            <span className="block text-[11px] leading-tight text-muted">{ROLE_LABELS[roles[0] ?? ""] ?? "Member"}</span>
+            <span className="block text-[11px] leading-tight text-muted">{t(ROLE_LABELS[roles[0] ?? ""] ?? "Member")}</span>
           </span>
         </button>
       )}
       items={[
         { label: "Your profile", icon: <User />, onSelect: () => router.push("/settings/profile") },
         { label: "Settings", icon: <Settings />, onSelect: () => router.push("/settings") },
-        { label: "Switch workspace", icon: <Building2 />, onSelect: () => router.push("/auth/accounts") },
+        { label: "Switch or add workspace", icon: <Building2 />, onSelect: () => router.push("/auth/accounts") },
         { label: "Sign out", icon: <LogOut />, danger: true, onSelect: signOut },
       ]}
     />
@@ -125,6 +130,9 @@ function UserMenu() {
 export function Topbar() {
   const setPalette = useUiStore((s) => s.setPalette)
   const setMobileNav = useUiStore((s) => s.setMobileNav)
+  const openAssistant = useUiStore((s) => s.openAssistant)
+  const aiEnabled = useAiEnabled()
+  const t = useT()
   return (
     <header className="glass sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border/70 px-4 sm:px-6">
       <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation" onClick={() => setMobileNav(true)}>
@@ -132,17 +140,24 @@ export function Topbar() {
       </Button>
       <button
         onClick={() => setPalette(true)}
-        aria-label="Search pages and actions"
+        aria-label={t("Search pages and actions")}
         className="flex h-10 w-full min-w-0 max-w-md items-center gap-2.5 rounded-xl border border-border bg-surface/70 px-3 text-sm text-muted transition-colors hover:border-primary/40 hover:text-fg"
       >
         <Search className="size-4" />
         <span className="min-w-0 flex-1 truncate text-left">
-          <span className="sm:hidden">Search</span>
-          <span className="hidden sm:inline">Search pages and actions</span>
+          <span className="sm:hidden">{t("Search")}</span>
+          <span className="hidden sm:inline">{t("Search pages and actions")}</span>
         </span>
         <kbd className="hidden rounded border border-border bg-surface-2 px-1.5 text-[11px] sm:inline">Ctrl K</kbd>
       </button>
       <div className="ml-auto flex items-center gap-1">
+        {aiEnabled && (
+          <Button variant="ghost" aria-label="Assistant" onClick={() => openAssistant()} className="px-2.5 text-primary hover:text-primary-strong">
+            <Sparkles />
+            <span className="hidden xl:inline">{t("Assistant")}</span>
+          </Button>
+        )}
+        <LanguageMenu className="hidden sm:block" />
         <ThemeToggle />
         <NotificationBell />
         <UserMenu />

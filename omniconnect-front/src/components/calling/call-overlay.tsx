@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { Mic, MicOff, Pause, Phone, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, X } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { T } from "@/lib/i18n"
 import { cn, humanize } from "@/lib/utils"
 import { useCallManager, type ActiveCall } from "@/components/calling/call-provider"
 
@@ -192,6 +193,11 @@ export function CallOverlay() {
                       </p>
                     </div>
                   </div>
+                  {m.recording && (
+                    <p className="rounded-lg bg-info-soft px-3 py-2 text-xs">
+                      <T>This call is being written out. Tell the customer at the start.</T>
+                    </p>
+                  )}
                   <div className="flex items-center justify-center gap-3">
                     <ControlButton label={muted ? "Unmute" : "Mute"} active={muted} onClick={m.toggleMute}>
                       {muted ? <MicOff /> : <Mic />}

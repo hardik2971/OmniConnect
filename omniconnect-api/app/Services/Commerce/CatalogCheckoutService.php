@@ -260,6 +260,18 @@ class CatalogCheckoutService
     public function startCheckout(Order $order, array $s): void
     {
         $total = (float) $order->total_amount;
+        // The discount covers everything: there is nothing to pay, only an address to collect.
+        if ($total <= 0 && (float) $order->discount_amount > 0) {
+            if ($this->needsAddress($order, $s)) {
+                $this->askAddress($order, $s);
+
+                return;
+            }
+            $order->forceFill(['payment_status' => CommerceConstants::PAYMENT_PAID, 'paid_at' => now()])->save();
+            $this->sendText($order, '✅ Thank you, '.self::firstName($order).'! Your order '.$order->reference()." is confirmed. There's nothing to pay.");
+
+            return;
+        }
         $codAllowed = $s['cod_enabled'] && (! $s['cod_max_amount'] || $total <= $s['cod_max_amount']);
         $ref = $order->reference();
         $amount = PaymentsUtil::formatAmount($total, $order->currency ?: 'INR');
@@ -432,6 +444,9 @@ class CatalogCheckoutService
         }
         $json = self::flowResponseJson($message);
         if ($json && str_contains($json, 'co_addr:')) {
+            return true;
+        }
+        if (DiscountService::typedCode($message)) {
             return true;
         }
 

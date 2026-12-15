@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 import { PlugZap } from "lucide-react"
 import { http } from "@/lib/http"
 import { buttonClass } from "@/components/ui/button"
+import { T } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 /** Whether a WhatsApp number is connected (cached status: no live call to Meta). `undefined` while loading. */
@@ -27,7 +28,7 @@ export function ConnectWhatsAppNotice({ children, className }: { children?: Reac
         {children ?? "Templates are saved as drafts until you connect one; then you can submit them to Meta for review."}
       </p>
       <Link href="/settings/channel" className={buttonClass("outline", "sm")}>
-        Open Settings › WhatsApp channel
+        <T>Open Settings › WhatsApp channel</T>
       </Link>
     </div>
   )

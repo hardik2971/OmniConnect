@@ -5,6 +5,7 @@ namespace App\Services\Shopify;
 use App\Jobs\Shopify\ProcessAbandonedCartJob;
 use App\Models\ShopifyAbandonedCheckout;
 use App\Models\ShopifyConnection;
+use App\Services\Bot\BotEngine;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -214,6 +215,11 @@ class ShopifyAbandonedCartService
                 'order_total' => trim(implode(' ', array_filter([(string) $row->currency, (string) $row->total_price]))),
                 'currency' => (string) $row->currency,
             ];
+            if (app(BotEngine::class)->startForAbandonedCheckout($contact, $ctx)) {
+                $row->update(['status' => 'recovered', 'recovery_sent_at' => now(), 'contact_id' => $contact->id]);
+
+                return;
+            }
             $send = $this->automation->resolveSend('abandoned_cart', $ctx);
             $res = $this->messages->sendTemplate($row->customer_phone, $name, $send['template_name'], $send['body_vars']);
             if ($res['ok']) {

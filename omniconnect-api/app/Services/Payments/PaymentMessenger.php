@@ -76,8 +76,12 @@ class PaymentMessenger
         $conversation->loadMissing('contact');
         $business = Business::find($conversation->business_id);
         $to = $conversation->contact?->wa_id;
-        if (! $business || ! $to) {
+        if (! $business || (! $to && $conversation->isWhatsapp())) {
             return null;
+        }
+
+        if (! $conversation->isWhatsapp()) {
+            return app(OutboundMessageService::class)->sendMedia($conversation, 'image', $link, $caption, $sender, $senderType);
         }
 
         $wamid = null;

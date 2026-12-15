@@ -4,6 +4,7 @@ namespace App\Services\Campaigns;
 
 use App\Models\Contact;
 use App\Models\MessageTemplate;
+use App\Support\ContactText;
 
 /**
  * Builds the Meta `components` array for a template send (port of the reference campaign.service
@@ -14,6 +15,8 @@ use App\Models\MessageTemplate;
  * Variables: `{ "body": [...], "header": [...], "buttons": [...] }` or a positional/keyed map
  * (`{ "1": "Asha" }`). A value may reference the recipient: `{{contact.name}}`, `{{contact.phone}}`,
  * `{{contact.email}}`, `{{contact.attributes.<key>}}` — resolved per recipient when a Contact is given.
+ * With a `$seed` (campaigns), `{Hi|Hello}` in a value picks one wording per recipient.
+ * Carousel cards: `cards: [{ "body": [...], "buttons": [...], "header": "<media url>" }]`.
  */
 class TemplateComponentBuilder
 {
@@ -23,9 +26,15 @@ class TemplateComponentBuilder
     private const RESERVED_SLOTS = ['body', 'header', 'buttons'];
 
     /** @throws \InvalidArgumentException when an authentication template has no code to send */
-    public function build(MessageTemplate $template, ?array $vars = null, ?Contact $contact = null): array
+    public function build(MessageTemplate $template, ?array $vars = null, ?Contact $contact = null, ?string $seed = null): array
     {
-        $vars = $this->resolveContactTokens($vars ?? [], $contact);
+        $vars ??= [];
+        array_walk_recursive($vars, function (&$value) use ($contact, $seed) {
+            if (is_string($value)) {
+                $value = $seed === null ? $value : ContactText::vary($value, $seed);
+                $value = $contact ? ContactText::fill($value, $contact) : $value;
+            }
+        });
         $components = $template->components ?? [];
 
         if ($this->isAuthentication($template)) {
@@ -167,9 +176,8 @@ class TemplateComponentBuilder
         if (! in_array($format, ['IMAGE', 'VIDEO', 'DOCUMENT'], true)) {
             return [];
         }
-        $override = is_array($vars['header'] ?? null) ? ($vars['header'][0] ?? null) : ($vars['header'] ?? null);
-        $link = trim((string) (is_string($override) && $override !== '' ? $override : ($header['example']['header_handle'][0] ?? '')));
-        if ($link === '' || ! preg_match('#^https?://#i', $link)) {
+        $link = $this->mediaLink($header, is_array($vars['header'] ?? null) ? ($vars['header'][0] ?? null) : ($vars['header'] ?? null));
+        if ($link === '') {
             return [];
         }
 
@@ -181,6 +189,19 @@ class TemplateComponentBuilder
                 'filename' => basename(explode('?', $link)[0]) ?: null,
             ])]]]],
         };
+    }
+
+    /** The file to send in a media header: the one given for this send, else the template's own. */
+    private function mediaLink(array $header, mixed $override): string
+    {
+        foreach ([$override, $header['media_url'] ?? null, $header['example']['header_handle'][0] ?? null] as $link) {
+            // An upload handle (what a template made here holds until Meta syncs it back) is not a link.
+            if (is_string($link) && preg_match('#^https?://#i', trim($link))) {
+                return trim($link);
+            }
+        }
+
+        return '';
     }
 
     /** Dynamic URL buttons ({{1}} in the url) on a plain template need their suffix value. */
@@ -220,11 +241,11 @@ class TemplateComponentBuilder
         }
         $built = [];
         foreach (array_values($cards) as $index => $card) {
-            $supplied = $cardVars[$index] ?? [];
+            $supplied = is_array($cardVars[$index] ?? null) ? $cardVars[$index] : [];
             $parts = [];
             $header = $this->component($card['components'] ?? [], 'HEADER');
             $format = strtoupper((string) ($header['format'] ?? ''));
-            $link = trim((string) ($header['example']['header_handle'][0] ?? ''));
+            $link = $header ? $this->mediaLink($header, $supplied['header'] ?? null) : '';
             if ($link !== '' && in_array($format, ['IMAGE', 'VIDEO'], true)) {
                 $type = strtolower($format);
                 $parts[] = ['type' => 'header', 'parameters' => [['type' => $type, $type => ['link' => $link]]]];
@@ -236,7 +257,7 @@ class TemplateComponentBuilder
                 $params = [];
                 foreach ($names as $i => $_) {
                     $value = trim((string) ($supplied['body'][$i] ?? ''));
-                    $params[] = ['type' => 'text', 'text' => $value !== '' ? $value : (($samples[$i] ?? '') ?: ' ')];
+                    $params[] = ['type' => 'text', 'text' => $this->sanitize($value !== '' ? $value : ($samples[$i] ?? ''))];
                 }
                 $parts[] = ['type' => 'body', 'parameters' => $params];
             }
@@ -290,35 +311,5 @@ class TemplateComponentBuilder
         $body = $this->component($components, 'BODY');
 
         return trim((string) ($body['example']['body_text'][0][0] ?? ''));
-    }
-
-    private function resolveContactTokens(array $vars, ?Contact $contact): array
-    {
-        if (! $contact) {
-            return $vars;
-        }
-        array_walk_recursive($vars, function (&$value) use ($contact) {
-            if (! is_string($value) || ! str_contains($value, '{{contact.')) {
-                return;
-            }
-            $value = preg_replace_callback('/\{\{\s*contact\.([a-zA-Z0-9_.]+)\s*\}\}/', function ($m) use ($contact) {
-                $path = $m[1];
-                if (str_starts_with($path, 'attributes.')) {
-                    $v = data_get($contact->attributes ?? [], substr($path, 11));
-                } else {
-                    $v = match ($path) {
-                        'name' => $contact->name,
-                        'first_name' => explode(' ', trim((string) $contact->name))[0] ?? '',
-                        'phone' => $contact->wa_id,
-                        'email' => $contact->email,
-                        default => null,
-                    };
-                }
-
-                return is_scalar($v) ? (string) $v : '';
-            }, $value);
-        });
-
-        return $vars;
     }
 }

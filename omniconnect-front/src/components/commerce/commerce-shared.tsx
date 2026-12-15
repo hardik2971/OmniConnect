@@ -10,7 +10,7 @@ import { checkoutApi } from "@/api/commerce.api"
 import { contactsApi } from "@/api/contacts.api"
 import { useDebounce } from "@/hooks/use-debounce"
 import { cn, formatCurrency } from "@/lib/utils"
-import type { Contact } from "@/types/models"
+import type { Contact, DiscountCode, Product } from "@/types/models"
 
 /** Currencies the API accepts for the store and products (`CommerceConstants::CURRENCIES`). */
 export const CURRENCIES = [
@@ -30,6 +30,24 @@ export function useStoreCurrency(): string {
 /** Money in the record's own currency, falling back to the store currency. */
 export function money(value: number | string | null | undefined, currency: string | null | undefined, fallback: string): string {
   return formatCurrency(Number(value ?? 0), (currency || fallback).toUpperCase())
+}
+
+/** The sale price when one is set, else null. */
+export function salePrice(p: Product): number | null {
+  return Number(p.sale_price ?? 0) > 0 ? Number(p.sale_price) : null
+}
+
+export function isOutOfStock(p: Product): boolean {
+  return p.availability === "out_of_stock" || (typeof p.stock === "number" && p.stock <= 0)
+}
+
+/** "20% off" or "₹500 off". */
+export function discountLabel(d: Pick<DiscountCode, "type" | "value" | "currency">): string {
+  return `${d.type === "percent" ? `${Number(d.value)}%` : formatCurrency(Number(d.value), d.currency ?? "INR")} off`
+}
+
+export function discountEnded(d: DiscountCode): boolean {
+  return !d.is_active || (!!d.expires_at && new Date(d.expires_at) < new Date())
 }
 
 /** The short reference customers see, e.g. #0A9BA072 (same as Order::reference()). */

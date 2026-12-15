@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
 import {
-  ArrowLeft, Ban, Bot, CheckCircle2, Download, Mail, MoreVertical, PanelRight, Phone, Pin, PinOff, Star,
+  ArrowLeft, Ban, Bot, CheckCircle2, Download, Mail, MoreVertical, PanelRight, Phone, Pin, PinOff, Star, Trash2,
 } from "lucide-react"
 import { toast } from "sonner"
 import { conversationsApi, messagesApi, uploadsApi, type SendMessageBody } from "@/api/inbox.api"
@@ -13,14 +13,18 @@ import { Button } from "@/components/ui/button"
 import { Menu } from "@/components/ui/menu"
 import { Select } from "@/components/ui/input"
 import { SkeletonRows } from "@/components/ui/skeleton"
+import { confirm } from "@/components/shared/confirm"
 import { ErrorState } from "@/components/shared/states"
 import { useCallManager } from "@/components/calling/call-provider"
 import { MessageBubble } from "@/components/inbox/message-bubble"
-import { Composer } from "@/components/inbox/composer"
+import { Composer, type ShareKind } from "@/components/inbox/composer"
+import { SendCatalogDialog, SendDiscountDialog, SendFormDialog, SendProductDialog } from "@/components/inbox/share-dialogs"
 import { TemplatePicker } from "@/components/inbox/template-picker"
 import { contactName, contactPhone, dayLabel, mergeMessages, windowOpen } from "@/components/inbox/inbox-utils"
 import { useMutate } from "@/hooks/use-mutate"
+import { CHANNELS, channelOf } from "@/lib/channels"
 import { errorMessage } from "@/lib/http"
+import { canAccess } from "@/lib/rbac"
 import { cn, downloadBlob, uid } from "@/lib/utils"
 import { onRealtime } from "@/providers/realtime"
 import { useAuthStore } from "@/store/auth-store"
@@ -137,6 +141,7 @@ export function ChatThread({
       })
       setPending((p) => p.filter((x) => x.id !== optimistic.id))
       qc.invalidateQueries({ queryKey: ["conversations"] })
+      qc.invalidateQueries({ queryKey: ["conversation", id] }) // replying assigns the chat to the sender
     } catch (e) {
       setPending((p) => p.map((x) => (x.id === optimistic.id ? { ...x, status: "failed", error: { code: "send", message: errorMessage(e) } } : x)))
     }
@@ -191,9 +196,34 @@ export function ChatThread({
     }
   }
 
+  const [sharing, setSharing] = useState<ShareKind | null>(null)
+  const [insert, setInsert] = useState<{ text: string } | null>(null)
+  const onInsert = (text: string) => {
+    setSharing(null)
+    setInsert({ text })
+  }
+  const onShared = (m: Message) => {
+    setSharing(null)
+    stickToBottom.current = true
+    qc.invalidateQueries({ queryKey: ["messages", id] })
+    qc.invalidateQueries({ queryKey: ["conversations"] })
+    if (m.status === "failed") toast.error(m.error?.message ?? "WhatsApp rejected the message.")
+  }
+
   const invalidateConv = [["conversations"], ["inbox-summary"], ["conversation", id]]
   const patch = useMutate((b: Parameters<typeof conversationsApi.update>[1]) => conversationsApi.update(id, b), { invalidate: invalidateConv })
   const action = useMutate((fn: () => Promise<unknown>) => fn(), { invalidate: invalidateConv })
+  const channel = channelOf(conversation)
+  const ChannelIcon = CHANNELS[channel].icon
+  // Templates, forms, the catalog, reactions and calls exist on WhatsApp only.
+  const other = channel !== "whatsapp"
+  // Deleting is for owners and administrators, the roles that can also open the workspace settings.
+  const canDelete = canAccess(useAuthStore((s) => s.roles), "settings")
+  const remove = useMutate(() => conversationsApi.remove(id), {
+    success: "Chat deleted",
+    invalidate: [["conversations"], ["inbox-summary"]],
+    onSuccess: onBack,
+  })
   const calls = useCallManager()
   const pin = useMutate((m: Message) => (m.pin ? messagesApi.unpin(id, m.id) : messagesApi.pin(id, m.id)), {
     success: "Pin updated",
@@ -219,7 +249,17 @@ export function ChatThread({
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{contactName(conversation)}</p>
           <p className="truncate text-xs text-muted">
-            {typing ? <span className="text-primary">{typingName} is typing a reply…</span> : contactPhone(conversation)}
+            {typing ? (
+              <span className="text-primary">{typingName} is typing a reply…</span>
+            ) : other ? (
+              <>
+                <ChannelIcon className="mr-1 inline size-3" />
+                {CHANNELS[channel].label}
+                {channel === "sms" && contactPhone(conversation) ? ` ${contactPhone(conversation)}` : ""}
+              </>
+            ) : (
+              contactPhone(conversation)
+            )}
             {conversation.assignee_name && !typing && <> &nbsp;Assigned to {conversation.assignee_name}</>}
           </p>
         </div>
@@ -274,17 +314,21 @@ export function ChatThread({
               onSelect: () => action.mutate(() => (conversation.is_pinned ? conversationsApi.unpin(id) : conversationsApi.pin(id))),
             },
             { label: "Mark as unread", icon: <Mail />, onSelect: () => action.mutate(() => conversationsApi.unread(id)) },
-            {
-              label: "Call on WhatsApp",
-              icon: <Phone />,
-              onSelect: () =>
-                void calls.startCall({
-                  contactId: conversation.contact_id,
-                  conversationId: id,
-                  contactName: contactName(conversation),
-                  contactPhone: contactPhone(conversation),
-                }),
-            },
+            ...(other
+              ? []
+              : [
+                  {
+                    label: "Call on WhatsApp",
+                    icon: <Phone />,
+                    onSelect: () =>
+                      void calls.startCall({
+                        contactId: conversation.contact_id,
+                        conversationId: id,
+                        contactName: contactName(conversation),
+                        contactPhone: contactPhone(conversation),
+                      }),
+                  },
+                ]),
             {
               label: "Download transcript",
               icon: <Download />,
@@ -302,6 +346,24 @@ export function ChatThread({
               danger: conversation.status !== "blocked",
               onSelect: () => action.mutate(() => (conversation.status === "blocked" ? conversationsApi.unblock(id) : conversationsApi.block(id))),
             },
+            ...(canDelete
+              ? [
+                  {
+                    label: "Delete chat",
+                    icon: <Trash2 />,
+                    danger: true,
+                    onSelect: async () => {
+                      const ok = await confirm({
+                        title: `Delete the chat with ${contactName(conversation)}?`,
+                        description: "Its messages, notes and tags leave the inbox for your whole team. The contact and call history stay. If they write again, an empty chat opens.",
+                        danger: true,
+                        confirmLabel: "Delete chat",
+                      })
+                      if (ok) remove.mutate(undefined)
+                    },
+                  },
+                ]
+              : []),
           ]}
         />
         <Button variant="ghost" size="icon-sm" aria-label="Toggle contact details" onClick={onTogglePanel}>
@@ -326,7 +388,7 @@ export function ChatThread({
           <div className="mx-auto max-w-3xl space-y-2">
             {q.isFetchingNextPage && <p className="text-center text-xs text-muted">Loading earlier messages…</p>}
             {messages.length === 0 && (
-              <p className="mt-20 text-center text-sm text-muted">No messages yet. Say hello, or send a template to start the conversation.</p>
+              <p className="mt-20 text-center text-sm text-muted">{other ? "No messages yet." : "No messages yet. Say hello, or send a template to start the conversation."}</p>
             )}
             {messages.map((m, i) => {
               const day = dayLabel(m.created_at)
@@ -339,7 +401,7 @@ export function ChatThread({
                     </div>
                   )}
                   <MessageBubble m={m} onRetry={retry} onReply={setReplyTo} onPin={m.id.startsWith("tmp-") ? undefined : (x) => pin.mutate(x)}
-                    onReact={m.id.startsWith("tmp-") || m.status === "failed" ? undefined : (x, emoji) => react.mutate({ m: x, emoji })}
+                    onReact={other || m.id.startsWith("tmp-") || m.status === "failed" ? undefined : (x, emoji) => react.mutate({ m: x, emoji })}
                   />
                 </Fragment>
               )
@@ -362,14 +424,22 @@ export function ChatThread({
 
       <Composer
         conversationId={id}
+        contactName={conversation.contact?.name ?? ""}
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
         onSendText={sendText}
         onSendFile={sendFile}
         onOpenTemplates={() => setTemplatesOpen(true)}
+        onShare={setSharing}
+        insert={insert}
         windowClosed={windowClosed}
+        channel={channel}
         disabled={conversation.status === "blocked"}
       />
+      {sharing === "product" && <SendProductDialog conversationId={id} onClose={() => setSharing(null)} onSent={onShared} onInsert={onInsert} />}
+      {sharing === "catalog" && <SendCatalogDialog conversationId={id} onClose={() => setSharing(null)} onSent={onShared} />}
+      {sharing === "discount" && <SendDiscountDialog conversationId={id} onClose={() => setSharing(null)} onSent={onShared} onInsert={onInsert} />}
+      {sharing === "form" && <SendFormDialog conversationId={id} onClose={() => setSharing(null)} onSent={onShared} />}
       <TemplatePicker
         open={templatesOpen}
         onClose={() => setTemplatesOpen(false)}

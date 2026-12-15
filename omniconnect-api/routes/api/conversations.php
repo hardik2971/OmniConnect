@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\Inbox\CannedResponseController;
 use App\Http\Controllers\Api\V1\Inbox\ConversationController;
 use App\Http\Controllers\Api\V1\Inbox\ConversationNoteController;
+use App\Http\Controllers\Api\V1\Inbox\ConversationShareController;
 use App\Http\Controllers\Api\V1\Inbox\ConversationTagController;
 use App\Http\Controllers\Api\V1\Inbox\MessageController;
 use Illuminate\Support\Facades\Route;
@@ -17,6 +18,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:operat
         Route::prefix('{id}')->whereUuid('id')->group(function () {
             Route::get('/', [ConversationController::class, 'show']);
             Route::patch('/', [ConversationController::class, 'update']);
+            Route::delete('/', [ConversationController::class, 'destroy'])->middleware('role:administrator');
             Route::get('transcript', [ConversationController::class, 'transcript']);
             Route::get('ai-summary', [ConversationController::class, 'aiSummary'])->middleware('throttle:20,1');
             Route::post('ai-summary/regenerate', [ConversationController::class, 'regenerateAiSummary'])->middleware('throttle:10,1');
@@ -30,6 +32,10 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:operat
             Route::post('block', [ConversationController::class, 'block']);
             Route::post('unblock', [ConversationController::class, 'unblock']);
             Route::post('call', [ConversationController::class, 'call']);
+            Route::post('send-product', [ConversationShareController::class, 'product'])->middleware('throttle:60,1');
+            Route::post('send-form', [ConversationShareController::class, 'form'])->middleware('throttle:60,1');
+            Route::post('send-discount', [ConversationShareController::class, 'discount'])->middleware('throttle:60,1');
+            Route::post('send-catalog', [ConversationShareController::class, 'catalog'])->middleware('throttle:60,1');
             Route::post('typing', [ConversationController::class, 'typing'])->middleware('throttle:120,1');
         });
 
@@ -80,6 +86,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:operat
         Route::get('/', [CannedResponseController::class, 'index']);
         Route::get('{id}', [CannedResponseController::class, 'show'])->whereUuid('id');
         Route::post('/', [CannedResponseController::class, 'store']);
+        Route::post('{id}/used', [CannedResponseController::class, 'used'])->whereUuid('id');
         Route::patch('{id}', [CannedResponseController::class, 'update'])->whereUuid('id');
         Route::delete('{id}', [CannedResponseController::class, 'destroy'])->whereUuid('id');
     });

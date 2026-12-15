@@ -2,8 +2,11 @@
 "use client"
 
 import { motion } from "framer-motion"
-import { AlertCircle, Bot, Check, CheckCheck, Clock, FileText, MapPin, Pin, RotateCw, SmilePlus } from "lucide-react"
-import { cn, formatTime } from "@/lib/utils"
+import { AlertCircle, Bot, Check, CheckCheck, ClipboardList, Clock, FileText, MapPin, Megaphone, Package, Pin, RotateCw, SmilePlus } from "lucide-react"
+import { WaText } from "@/components/templates/whatsapp-preview"
+import { activityText } from "@/lib/activity"
+import { answerText } from "@/lib/flow-answers"
+import { cn, formatTime, humanize } from "@/lib/utils"
 import type { Message, MessageReaction } from "@/types/models"
 
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
@@ -61,7 +64,7 @@ export function MessageBubble({
   if (m.type === "system")
     return (
       <div className="my-2 flex justify-center">
-        <span className="rounded-full bg-surface/80 px-3 py-1 text-xs text-muted shadow-soft">{m.text}</span>
+        <span className="rounded-full bg-surface/80 px-3 py-1 text-xs text-muted shadow-soft">{activityText(m.text)}</span>
       </div>
     )
   const out = m.direction === "out"
@@ -97,6 +100,41 @@ export function MessageBubble({
             <Pin className="size-3" /> Pinned
           </p>
         )}
+        {m.referral && (
+          <div className="mb-1.5 rounded-md border-l-2 border-accent bg-black/5 px-2 py-1 text-xs dark:bg-white/5">
+            <p className="flex items-center gap-1 font-medium text-accent">
+              <Megaphone className="size-3" /> From {m.referral.source_type === "post" ? "a post" : "an ad"}
+            </p>
+            {m.referral.headline && <p className="font-medium">{m.referral.headline}</p>}
+            {m.referral.body && <p className="line-clamp-2 text-muted">{m.referral.body}</p>}
+          </div>
+        )}
+        {m.interactive?.flow_response && (
+          <div className="mb-1 min-w-48">
+            <p className="mb-1 flex items-center gap-1 text-[11px] font-medium text-accent">
+              <ClipboardList className="size-3" /> Form answers
+            </p>
+            <dl className="space-y-1">
+              {Object.entries(m.interactive.flow_response).map(([k, v]) => (
+                <div key={k}>
+                  <dt className="text-[11px] text-muted">{humanize(k)}</dt>
+                  <dd className="whitespace-pre-wrap break-words">{answerText(v)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+        {out && (m.interactive?.variant === "product_list" || m.interactive?.variant === "catalog_message") && (
+          <p className="mb-1 flex items-center gap-1 text-[11px] font-medium text-muted">
+            <Package className="size-3" /> {m.interactive.variant === "catalog_message" ? "WhatsApp catalog" : "Product list"}
+          </p>
+        )}
+        {out && (m.interactive?.variant === "flow" || m.interactive?.variant === "product") && (
+          <p className="mb-1 flex items-center gap-1 text-[11px] font-medium text-muted">
+            {m.interactive.variant === "flow" ? <ClipboardList className="size-3" /> : <Package className="size-3" />}
+            {m.interactive.variant === "flow" ? "Form" : "Product card"}
+          </p>
+        )}
         <Media m={m} />
         {m.type === "template" && (
           <div className="mb-1 text-[11px] font-medium text-muted">Template: {m.template?.name}</div>
@@ -111,8 +149,8 @@ export function MessageBubble({
             <MapPin className="size-4" /> {m.location.name ?? "Shared location"}
           </a>
         )}
-        {(m.text || m.template?.body || m.media?.caption) && (
-          <p className="whitespace-pre-wrap break-words leading-relaxed">{m.text ?? m.template?.body ?? m.media?.caption}</p>
+        {!m.interactive?.flow_response && (m.text || m.template?.body || m.media?.caption) && (
+          <p className="whitespace-pre-wrap break-words leading-relaxed"><WaText text={m.text ?? m.template?.body ?? m.media?.caption ?? ""} /></p>
         )}
         {m.interactive?.buttons?.length ? (
           <div className="mt-2 grid gap-1">

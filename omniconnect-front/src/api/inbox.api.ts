@@ -17,17 +17,18 @@ export interface ConversationListParams extends ListParams {
   filter?: string
   tag?: string
   assignee_id?: string
+  channel?: string
 }
 
 export type SendMessageBody =
   | { type: "text"; text: string; reply_to_id?: string | null; client_message_id: string }
-  | { type: "template"; template: { name: string; language: string; variables?: Record<string, string> }; client_message_id: string }
+  | { type: "template"; template: { name: string; language: string; variables?: Record<string, unknown> }; client_message_id: string }
   | { type: "image" | "video" | "audio" | "document"; media: { url: string; mime_type?: string; file_name?: string; caption?: string }; client_message_id: string }
 
 export type StartConversationBody = (
   | { contact_id: string }
   | { contact_no: string; country_code?: string; name?: string }
-) & { template?: { name: string; language: string; variables?: Record<string, string> } }
+) & { template?: { name: string; language: string; variables?: Record<string, unknown> } }
 
 export const conversationsApi = {
   summary: () => http.get<InboxSummary>("/conversations/summary"),
@@ -39,8 +40,10 @@ export const conversationsApi = {
    * approved template first (required outside the 24-hour window). New numbers become contacts.
    */
   start: (body: StartConversationBody) => http.post<Conversation & { message?: Message }>("/conversations", body),
-  update: (id: string, body: Partial<Pick<Conversation, "status" | "is_favorite" | "is_bot_active" | "ai_agent_active">>) =>
+  update: (id: string, body: Partial<Pick<Conversation, "status" | "is_favorite" | "is_bot_active" | "ai_agent_active" | "ai_chatbot_id">>) =>
     http.patch<Conversation>(`/conversations/${id}`, body),
+  /** Owners and administrators only. The row comes back empty if the customer writes again. */
+  remove: (id: string) => http.delete(`/conversations/${id}`),
   read: (id: string, upToMessageId?: string) => http.post(`/conversations/${id}/read`, { up_to_message_id: upToMessageId }),
   unread: (id: string) => http.post(`/conversations/${id}/unread`),
   setTags: (id: string, tags: string[]) => http.post<Conversation>(`/conversations/${id}/tags`, { tags }),
@@ -53,6 +56,14 @@ export const conversationsApi = {
   unblock: (id: string) => http.post(`/conversations/${id}/unblock`),
   call: (id: string) => http.post(`/conversations/${id}/call`),
   typing: (id: string) => http.post(`/conversations/${id}/typing`),
+  /** A WhatsApp product card when the product is in the connected catalog, otherwise its picture and details. */
+  sendProduct: (id: string, body: { product_id: string; note?: string }) => http.post<Message>(`/conversations/${id}/send-product`, body),
+  /** A published WhatsApp Flow, as a button that opens the form. */
+  sendForm: (id: string, body: { whatsapp_flow_id: string; body: string; button_text?: string }) => http.post<Message>(`/conversations/${id}/send-form`, body),
+  /** A promo code; on WhatsApp it is also kept for the customer's next order. */
+  sendDiscount: (id: string, body: { discount_code_id: string; note?: string }) => http.post<Message>(`/conversations/${id}/send-discount`, body),
+  /** The whole WhatsApp catalog, or the chosen products. */
+  sendCatalog: (id: string, body: { body: string; footer?: string; header?: string; product_ids?: string[] }) => http.post<Message>(`/conversations/${id}/send-catalog`, body),
   transcript: (id: string) => http.blob(`/conversations/${id}/transcript`),
   aiSummary: (id: string) => http.get<ConversationAiSummary>(`/conversations/${id}/ai-summary`),
   regenerateAiSummary: (id: string) => http.post<ConversationAiSummary>(`/conversations/${id}/ai-summary/regenerate`),
@@ -82,7 +93,11 @@ export const conversationNotesApi = {
 
 export const conversationTagsApi = crud<{ id: string; name: string; color?: string }>("/conversation-tags")
 
-export const cannedResponsesApi = crud<CannedResponse>("/canned-responses")
+export const cannedResponsesApi = {
+  ...crud<CannedResponse>("/canned-responses"),
+  /** Counts a use, so the most used replies are listed first. */
+  used: (id: string) => http.post(`/canned-responses/${id}/used`),
+}
 
 export const uploadsApi = {
   upload: (file: File, folder?: string) => {

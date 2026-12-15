@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query"
 import { NAV, type NavItem } from "@/constants/nav"
 import { BrandWordmark } from "@/components/layout/brand"
 import { canAccess } from "@/lib/rbac"
+import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
 import { useUiStore } from "@/store/ui-store"
@@ -42,6 +43,7 @@ function useBadges() {
 
 function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname()
+  const t = useT()
   const badges = useBadges()
   const childActive = item.children?.some((c) => isActive(pathname, c.href)) ?? false
   const active = isActive(pathname, item.href) || childActive
@@ -67,7 +69,7 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
       </span>
       {!collapsed && (
         <>
-          <span className={cn("relative flex-1 truncate text-left", active ? "text-white" : "")}>{item.label}</span>
+          <span className={cn("relative flex-1 truncate text-left", active ? "text-white" : "")}>{t(item.label)}</span>
           {count > 0 && (
             <span className="relative rounded-full bg-accent px-1.5 text-[11px] font-semibold tabular-nums text-white">{count > 99 ? "99+" : count}</span>
           )}
@@ -87,7 +89,7 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
           {body}
         </button>
       ) : (
-        <Link href={item.href} className={cls} title={collapsed ? item.label : undefined} onClick={onNavigate}>
+        <Link href={item.href} className={cls} title={collapsed ? t(item.label) : undefined} onClick={onNavigate}>
           {body}
         </Link>
       )}
@@ -112,7 +114,7 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
                       on ? "bg-white/[0.07] text-white" : "text-lagoon-muted hover:text-lagoon-fg",
                     )}
                   >
-                    {c.label}
+                    {t(c.label)}
                   </Link>
                 </li>
               )
@@ -126,6 +128,7 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
 
 export function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const groups = useVisibleNav()
+  const t = useT()
   const business = useAuthStore((s) => s.business)
   return (
     <div className="lagoon-pattern flex h-full flex-col text-lagoon-fg">
@@ -136,7 +139,7 @@ export function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; 
       </div>
       {!collapsed && business && (
         <div className="mx-3 mb-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
-          <p className="text-[11px] text-lagoon-muted">Workspace</p>
+          <p className="text-[11px] text-lagoon-muted">{t("Workspace")}</p>
           <p className="truncate text-sm font-medium text-white">{business.name}</p>
         </div>
       )}
@@ -144,7 +147,7 @@ export function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; 
         {groups.map((g) => (
           <div key={g.label} className="mt-3 first:mt-0">
             {!collapsed ? (
-              <p className="px-2.5 pb-1.5 text-[11px] font-medium text-lagoon-muted/80">{g.label}</p>
+              <p className="px-2.5 pb-1.5 text-[11px] font-medium text-lagoon-muted/80">{t(g.label)}</p>
             ) : (
               <div className="mx-auto my-2 h-px w-6 bg-white/10" />
             )}
@@ -167,7 +170,7 @@ export function Sidebar() {
     <motion.aside
       animate={{ width: collapsed ? 76 : 264 }}
       transition={{ type: "spring", stiffness: 320, damping: 36 }}
-      className="relative hidden h-dvh shrink-0 lg:block"
+      className="relative hidden shrink-0 lg:block"
     >
       <div className="sticky top-0 h-dvh overflow-hidden">
         <SidebarContent collapsed={collapsed} />

@@ -113,7 +113,7 @@ export function CallsAnalyticsView() {
       {charts.error ? (
         <ErrorState error={charts.error} onRetry={() => charts.refetch()} />
       ) : (
-        <div className="mb-6 grid gap-6 xl:grid-cols-2">
+        <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
           <ChartCard
             title="Calls by day"
             className="xl:col-span-2"
