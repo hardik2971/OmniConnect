@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Log;
 /** HubSpot OAuth: consent URL, code exchange, status, disconnect, auto-refreshing access token. */
 class HubspotService
 {
-    public const SCOPES = ['oauth', 'crm.objects.contacts.read', 'crm.objects.contacts.write', 'automation'];
+    public const SCOPES = ['oauth', 'crm.objects.contacts.read', 'crm.objects.contacts.write'];
 
     public const STATE_PURPOSE = 'hubspot';
 

@@ -91,6 +91,8 @@ class HubspotTest extends GrowthTestCase
         $url = $this->getJson('/api/v1/connectors/hubspot/connect', $this->authHeaders())->assertOk()->json('data.url');
         $this->assertStringStartsWith('https://app.hubspot.com/oauth/authorize?', $url);
         parse_str(parse_url($url, PHP_URL_QUERY), $q);
+        // Must equal the required scopes of the HubSpot app; "automation" no longer exists at HubSpot.
+        $this->assertSame('oauth crm.objects.contacts.read crm.objects.contacts.write', $q['scope']);
 
         Http::fake([
             'api.hubapi.com/oauth/v1/token' => Http::response(['access_token' => 'at', 'refresh_token' => 'rt', 'expires_in' => 1800]),

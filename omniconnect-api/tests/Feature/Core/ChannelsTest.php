@@ -256,6 +256,7 @@ class ChannelsTest extends CoreTestCase
         $this->outside()->createTenant(connected: false);
         $this->api()->postJson('/api/v1/connected-accounts/meta/finish', ['code' => 'abc', 'state' => $q['state']])->assertStatus(422);
         $this->assertSame(0, ConnectedAccount::withoutGlobalScopes()->count());
+        config(['services.salesforce.client_id' => null, 'services.salesforce.client_secret' => null]);
         $this->api()->postJson('/api/v1/connected-accounts/salesforce/start')->assertStatus(501);
     }
 
