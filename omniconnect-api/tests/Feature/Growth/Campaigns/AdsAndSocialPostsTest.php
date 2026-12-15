@@ -29,11 +29,11 @@ class AdsAndSocialPostsTest extends GrowthTestCase
         // The real client on faked requests, so paths and fields are what Meta would get.
         $this->app->forgetInstance(WhatsAppCloudService::class);
         $this->app->bind(WhatsAppCloudService::class, fn ($app) => $app->build(WhatsAppCloudService::class));
-        config(['services.meta.graph_url' => 'https://graph.facebook.com', 'services.meta.graph_version' => 'v23.0', 'services.meta.app_id' => 'a', 'services.meta.app_secret' => 's']);
+        config(['services.meta.graph_url' => 'https://graph.facebook.com', 'services.meta.graph_version' => 'v23.0', 'services.meta.ads_version' => 'v27.0', 'services.meta.app_id' => 'a', 'services.meta.app_secret' => 's']);
         Http::preventStrayRequests();
         Http::fake(function ($r) {
             $path = substr(strtok($r->url(), '?'), strlen('https://graph.facebook.com/v23.0/'));
-            $this->calls[] = ['method' => $r->method(), 'path' => $path, 'data' => $r->data()];
+            $this->calls[] = ['method' => $r->method(), 'path' => $path, 'data' => $r->data(), 'version' => explode('/', $r->url())[3]];
             if ($path === 'me/accounts') {
                 return Http::response(['data' => [['id' => '777', 'name' => 'My Shop', 'access_token' => 'PAGE', 'instagram_business_account' => ['id' => '888', 'username' => 'myshop']]]]);
             }
@@ -100,6 +100,7 @@ class AdsAndSocialPostsTest extends GrowthTestCase
         foreach (['campaigns', 'adsets', 'ads'] as $what) {
             $this->assertSame('PAUSED', $this->posted("act_100/$what")[0]['data']['status'], $what);
         }
+        $this->assertSame('v27.0', $this->posted('act_100/ads')[0]['version'], 'ads have a version of their own');
         $set = $this->posted('act_100/adsets')[0]['data'];
         $this->assertSame([50000, 'WHATSAPP', [2]], [$set['daily_budget'], $set['destination_type'], $set['targeting']['genders']]);
 

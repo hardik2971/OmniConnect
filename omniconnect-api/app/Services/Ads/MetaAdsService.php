@@ -263,6 +263,8 @@ class MetaAdsService
     {
         $token = $this->accounts->token($this->accounts->accountOrFail(OAuthAccountService::META));
 
-        return $this->graph->graphWithToken($token, $method, $path, array_filter($data, fn ($v) => $v !== null), 'Facebook did not accept the request.');
+        $url = config('services.meta.graph_url').'/'.config('services.meta.ads_version').'/'.$path;
+
+        return $this->graph->graphWithToken($token, $method, $url, array_filter($data, fn ($v) => $v !== null), 'Facebook did not accept the request.');
     }
 }

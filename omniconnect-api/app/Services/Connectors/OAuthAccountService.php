@@ -26,14 +26,14 @@ class OAuthAccountService
 
     public const PROVIDERS = [
         self::META => ['label' => 'Facebook', 'config' => 'services.meta', 'id' => 'app_id', 'secret' => 'app_secret', 'scopes' => [
-            'pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'pages_read_engagement', 'pages_manage_posts', 'business_management',
+            'pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads', 'business_management',
             'instagram_basic', 'instagram_manage_messages', 'instagram_content_publish', 'ads_read', 'ads_management',
         ]],
         self::GOOGLE_CALENDAR => ['label' => 'Google Calendar', 'config' => 'services.google', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => [
             'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.freebusy', 'https://www.googleapis.com/auth/userinfo.email',
         ]],
         self::SALESFORCE => ['label' => 'Salesforce', 'config' => 'services.salesforce', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => ['api', 'refresh_token']],
-        self::ZOHO => ['label' => 'Zoho CRM', 'config' => 'services.zoho', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => ['ZohoCRM.modules.contacts.ALL', 'ZohoCRM.org.READ']],
+        self::ZOHO => ['label' => 'Zoho CRM', 'config' => 'services.zoho', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => ['ZohoCRM.modules.contacts.ALL', 'ZohoCRM.org.READ', 'ZohoSearch.securesearch.READ']],
     ];
 
     public function isConfigured(string $provider): bool
@@ -113,11 +113,13 @@ class OAuthAccountService
         }
         // Meta's sign-in is shared with Pages that stay connected, so it is only forgotten here.
         rescue(fn () => match ($provider) {
-            self::GOOGLE_CALENDAR => Http::asForm()->timeout(10)->post('https://oauth2.googleapis.com/revoke', ['token' => $account->refresh_token_encrypted ?: $account->access_token_encrypted]),
             self::SALESFORCE => Http::asForm()->timeout(10)->post($account->base_url.'/services/oauth2/revoke', ['token' => $account->refresh_token_encrypted ?: $account->access_token_encrypted]),
             default => null,
         }, report: false);
         $account->delete();
+        if ($provider === self::GOOGLE_CALENDAR) {
+            GoogleAccess::release($account->external_id, $account->refresh_token_encrypted ?: $account->access_token_encrypted);
+        }
     }
 
     /** A working access token, renewed when it is about to end. */

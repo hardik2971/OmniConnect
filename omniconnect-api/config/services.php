@@ -14,6 +14,8 @@ return [
 
     'meta' => [
         'graph_version' => env('META_GRAPH_VERSION', 'v23.0'),
+        // Meta ends its ads versions after about a year, long before the others.
+        'ads_version' => env('META_ADS_VERSION') ?: 'v27.0',
         'graph_url' => 'https://graph.facebook.com',
         'app_id' => env('META_APP_ID'),
         'app_secret' => env('META_APP_SECRET'),

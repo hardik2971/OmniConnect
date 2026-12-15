@@ -23,8 +23,6 @@ class GoogleSheetsService
 
     private const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
-    private const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
-
     private const USERINFO_URL = 'https://www.googleapis.com/oauth2/v2/userinfo';
 
     private const SHEETS_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -122,14 +120,8 @@ class GoogleSheetsService
         if (! $conn) {
             return;
         }
-        if ($token = $conn->refresh_token_encrypted ?: $conn->access_token_encrypted) {
-            try {
-                Http::asForm()->timeout(10)->post(self::REVOKE_URL, ['token' => $token]);
-            } catch (\Throwable $e) {
-                Log::warning('[GoogleSheets] Token revoke failed (continuing to delete)', ['error' => $e->getMessage()]);
-            }
-        }
         $conn->delete();
+        GoogleAccess::release($conn->google_email, $conn->refresh_token_encrypted ?: $conn->access_token_encrypted);
     }
 
     /** Valid access token, refreshed (and persisted) when within 60s of expiry. */
@@ -185,7 +177,11 @@ class GoogleSheetsService
         }
         $message = match ($res->status()) {
             404 => 'Spreadsheet not found. Check the link and that the connected account can access it.',
-            403 => 'The connected Google account does not have access to this spreadsheet.',
+            403 => match (collect($res->json('error.details') ?? [])->pluck('reason')->filter()->first()) {
+                'ACCESS_TOKEN_SCOPE_INSUFFICIENT' => 'The spreadsheet permission was not ticked when Google was connected. Disconnect Google, connect it again and allow every permission.',
+                'SERVICE_DISABLED' => 'The Google Sheets API is switched off for this server.',
+                default => 'The connected Google account does not have access to this spreadsheet.',
+            },
             401 => 'Google authorization expired. Reconnect the Google account.',
             default => (string) ($res->json('error.message') ?? 'Google Sheets request failed.'),
         };

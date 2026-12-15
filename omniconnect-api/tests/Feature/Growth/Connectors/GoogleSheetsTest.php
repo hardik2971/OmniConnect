@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Growth\Connectors;
 
+use App\Models\ConnectedAccount;
 use App\Models\GoogleConnection;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Growth\GrowthTestCase;
@@ -56,6 +57,34 @@ class GoogleSheetsTest extends GrowthTestCase
             ->assertOk()->assertJsonPath('data.updated_rows', 1);
         $this->postJson('/api/v1/connectors/google/disconnect', [], $this->authHeaders())->assertOk();
         $this->assertSame(0, GoogleConnection::withoutGlobalScopes()->count());
+    }
+
+    public function test_disconnecting_sheets_keeps_the_calendar_of_the_same_person_signed_in(): void
+    {
+        $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
+        $sheets = fn () => $this->inTenant(fn () => GoogleConnection::create(['google_email' => 'me@gmail.com', 'access_token_encrypted' => 'a', 'refresh_token_encrypted' => 'r']));
+        $sheets();
+        $this->inTenant(fn () => ConnectedAccount::create(['provider' => 'google_calendar', 'external_id' => 'me@gmail.com', 'access_token_encrypted' => 'c', 'refresh_token_encrypted' => 'cr']));
+        Http::fake(['oauth2.googleapis.com/revoke' => Http::response([], 200)]);
+        $this->postJson('/api/v1/connectors/google/disconnect', [], $this->authHeaders())->assertOk();
+        Http::assertNothingSent();
+
+        $this->deleteJson('/api/v1/connected-accounts/google_calendar', [], $this->authHeaders())->assertOk();
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/revoke') && $r['token'] === 'cr');
+    }
+
+    public function test_a_refused_sheet_says_why(): void
+    {
+        $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
+        $this->inTenant(fn () => GoogleConnection::create(['google_email' => 'me@gmail.com', 'access_token_encrypted' => 'a', 'refresh_token_encrypted' => 'r', 'expiry_date' => now()->addHour()]));
+        $details = [];
+        Http::fake(function () use (&$details) {
+            return Http::response(['error' => ['message' => 'no', 'details' => $details]], 403);
+        });
+        foreach (['ACCESS_TOKEN_SCOPE_INSUFFICIENT' => 'not ticked', 'SERVICE_DISABLED' => 'switched off', '' => 'does not have access'] as $reason => $words) {
+            $details = $reason ? [['reason' => $reason]] : [];
+            $this->assertStringContainsString($words, $this->postJson('/api/v1/connectors/google/sheets/metadata', ['spreadsheet' => 'abc'], $this->authHeaders())->assertStatus(400)->json('message'));
+        }
     }
 
     public function test_expired_token_is_refreshed(): void

@@ -85,6 +85,14 @@ class ConnectedAccountsTest extends GrowthTestCase
         $this->assertSame('919876500000', $this->inTenant(fn () => Contact::where('name', 'No Code')->value('wa_id')));
     }
 
+    /** Zoho refuses every search, and so every new contact we send, without its own search permission. */
+    public function test_zoho_sign_in_asks_for_the_search_permission(): void
+    {
+        $this->createTenant();
+        parse_str(parse_url($this->postJson('/api/v1/connected-accounts/zoho/start', [], $this->authHeaders())->assertOk()->json('data.url'), PHP_URL_QUERY), $q);
+        $this->assertSame('ZohoCRM.modules.contacts.ALL,ZohoCRM.org.READ,ZohoSearch.securesearch.READ', $q['scope']);
+    }
+
     public function test_zoho_renews_its_token_and_reports_errors_inside_good_answers(): void
     {
         $this->createTenant();
