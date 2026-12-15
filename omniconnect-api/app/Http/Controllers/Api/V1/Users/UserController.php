@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Users;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\BusinessUser;
+use App\Models\User;
 use App\Services\Users\MemberService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
@@ -13,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -78,9 +80,10 @@ class UserController extends Controller
             'name' => 'sometimes|string|min:2|max:255',
             'phone' => ['sometimes', 'nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]*$/'],
             'country_code' => 'sometimes|nullable|string|max:10',
+            'language' => ['sometimes', 'required', Rule::in(User::LANGUAGES)],
         ]);
         $user = $request->user();
-        $patch = [];
+        $patch = array_intersect_key($data, ['language' => true]);
         if (array_key_exists('name', $data)) {
             $patch['name'] = trim($data['name']);
         }

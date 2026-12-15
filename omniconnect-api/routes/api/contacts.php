@@ -2,8 +2,10 @@
 
 use App\Http\Controllers\Api\V1\Contacts\AttributeKeyController;
 use App\Http\Controllers\Api\V1\Contacts\BlockedContactController;
+use App\Http\Controllers\Api\V1\Contacts\ContactCommerceController;
 use App\Http\Controllers\Api\V1\Contacts\ContactController;
 use App\Http\Controllers\Api\V1\Contacts\ContactSourceController;
+use App\Http\Controllers\Api\V1\Contacts\ContactTimelineController;
 use App\Http\Controllers\Api\V1\Contacts\SegmentController;
 use Illuminate\Support\Facades\Route;
 
@@ -14,6 +16,10 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(func
         Route::middleware('role:contact_manager,operator')->group(function () {
             Route::post('/', [ContactController::class, 'store']);
             Route::patch('{id}', [ContactController::class, 'update'])->whereUuid('id');
+            Route::get('{id}/activity', [ContactTimelineController::class, 'activity'])->whereUuid('id');
+            Route::get('{id}/commerce', ContactCommerceController::class)->whereUuid('id');
+            Route::post('{id}/notes', [ContactTimelineController::class, 'storeNote'])->whereUuid('id');
+            Route::delete('{id}/notes/{noteId}', [ContactTimelineController::class, 'destroyNote'])->whereUuid(['id', 'noteId']);
         });
         Route::middleware('role:contact_manager')->group(function () {
             Route::post('bulk-delete', [ContactController::class, 'bulkDelete']);

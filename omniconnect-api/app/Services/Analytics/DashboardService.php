@@ -57,7 +57,7 @@ class DashboardService
             'response_rate_last_week' => $this->responseRate($b, $lastWeekStart, $weekStart),
             'recent_messages' => $this->recentMessages($b, $since24h),
             'campaigns' => $this->campaignResults($b),
-            'average_response_time_seconds' => $this->averageResponseTime($b, $since24h),
+            'average_response_time_seconds' => $this->averageFirstResponse($b, $nowLocal->startOfDay()->subDays($days - 1)->utc()),
             'bot_conversations' => DB::table('conversations')->where('business_id', $b)
                 ->where('resolved_at', '>=', $this->ts($since24h))->whereNull('resolved_by')->count(),
             'contacts_added_last_24_hours' => $this->contactsBetween($b, $since24h, $now),
@@ -67,6 +67,9 @@ class DashboardService
                 ->whereNull('assignee_id')->whereNull('team_id')->count(),
             'range' => $days.'d',
             'messages_by_day' => $this->messagesByDay($b, $nowLocal, $days),
+        ] + $this->conversationsInRange($b, $nowLocal, $days) + [
+            'messages_in_range' => $this->outboundInRange($b, $nowLocal->startOfDay()->subDays($days - 1)->utc()),
+            'campaign_funnel' => $this->campaignFunnel($b, $nowLocal->startOfDay()->subDays($days - 1)->utc()),
         ];
     }
 
@@ -98,6 +101,64 @@ class DashboardService
         }
 
         return array_values($out);
+    }
+
+    /**
+     * Chats the customer wrote in during the range, and how many of them an AI agent or chatbot
+     * answered without anyone on the team replying.
+     */
+    private function conversationsInRange(string $b, CarbonImmutable $nowLocal, int $days): array
+    {
+        $from = $nowLocal->startOfDay()->subDays($days - 1);
+        $to = $nowLocal->endOfDay();
+        $bucket = AnalyticsSupport::dayBucket('created_at', $nowLocal->getOffset());
+        $flags = "MAX(CASE WHEN direction = 'inbound' THEN 1 ELSE 0 END) AS has_in,
+            MAX(CASE WHEN direction = 'outbound' AND sender_type IN ('bot','ai') THEN 1 ELSE 0 END) AS has_bot,
+            MAX(CASE WHEN direction = 'outbound' AND sender_type = 'user' THEN 1 ELSE 0 END) AS has_user";
+        $sums = 'SUM(has_in) AS inbound, SUM(CASE WHEN has_in = 1 AND has_bot = 1 AND has_user = 0 THEN 1 ELSE 0 END) AS automated';
+        $messages = fn () => DB::table('messages')->where('business_id', $b)->where('type', '<>', 'system')
+            ->where('created_at', '>=', AnalyticsSupport::dbFrom($from))->where('created_at', '<=', AnalyticsSupport::dbTo($to));
+
+        $total = DB::query()->fromSub($messages()->selectRaw("conversation_id, {$flags}")->groupBy('conversation_id'), 't')->selectRaw($sums)->first();
+        $byDay = DB::query()->fromSub($messages()->selectRaw("{$bucket} AS day, conversation_id, {$flags}")->groupByRaw("{$bucket}, conversation_id"), 't')
+            ->selectRaw("day, {$sums}")->groupBy('day')->get()->keyBy('day');
+
+        return [
+            'conversations_in_range' => (int) ($total->inbound ?? 0),
+            'automated_conversations' => (int) ($total->automated ?? 0),
+            'resolved_in_range' => DB::table('conversations')->where('business_id', $b)->where('resolved_at', '>=', $this->ts($from))->count(),
+            'conversations_by_day' => array_map(fn ($date) => [
+                'date' => $date,
+                'total' => (int) ($byDay[$date]->inbound ?? 0),
+                'automated' => (int) ($byDay[$date]->automated ?? 0),
+            ], AnalyticsSupport::enumerateDates($from, $to)),
+        ];
+    }
+
+    /** Outbound messages in the range by how far WhatsApp says they got. */
+    private function outboundInRange(string $b, CarbonImmutable $from): array
+    {
+        $row = DB::table('messages')->where('business_id', $b)->where('direction', 'outbound')->where('type', '<>', 'system')
+            ->where('created_at', '>=', $this->ts($from))
+            ->selectRaw("SUM(CASE WHEN status IN ('sent','delivered','read') THEN 1 ELSE 0 END) AS sent,
+                SUM(CASE WHEN status IN ('delivered','read') THEN 1 ELSE 0 END) AS delivered,
+                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed")->first();
+
+        return ['sent' => (int) ($row->sent ?? 0), 'delivered' => (int) ($row->delivered ?? 0), 'failed' => (int) ($row->failed ?? 0)];
+    }
+
+    /** Broadcast messages sent in the range: sent → delivered → read → replied (people, not messages). */
+    private function campaignFunnel(string $b, CarbonImmutable $from): array
+    {
+        $row = DB::table('campaign_contacts as cc')->where('cc.business_id', $b)->where('cc.sent_at', '>=', $this->ts($from))
+            ->selectRaw("COUNT(*) AS sent,
+                SUM(CASE WHEN cc.status IN ('delivered','read') THEN 1 ELSE 0 END) AS delivered,
+                SUM(CASE WHEN cc.status = 'read' THEN 1 ELSE 0 END) AS opened,
+                SUM(CASE WHEN EXISTS (SELECT 1 FROM conversations conv JOIN messages m ON m.conversation_id = conv.id
+                    WHERE conv.contact_id = cc.contact_id AND m.direction = 'inbound' AND m.created_at >= cc.sent_at) THEN 1 ELSE 0 END) AS replied")
+            ->first();
+
+        return ['sent' => (int) ($row->sent ?? 0), 'delivered' => (int) ($row->delivered ?? 0), 'opened' => (int) ($row->opened ?? 0), 'replied' => (int) ($row->replied ?? 0)];
     }
 
     /** New contacts in [from, to) — also used by the account report. */
@@ -196,7 +257,7 @@ class DashboardService
     private function recentMessages(string $b, CarbonImmutable $since, int $limit = 6): array
     {
         $latest = DB::table('messages as m')->join('conversations as conv', 'conv.id', '=', 'm.conversation_id')
-            ->where('conv.business_id', $b)
+            ->where('conv.business_id', $b)->whereNull('conv.deleted_at')
             ->groupBy('conv.contact_id')
             ->selectRaw('conv.contact_id, MAX(m.created_at) AS last_at')
             ->orderByDesc('last_at')->limit($limit)->get();
@@ -205,7 +266,7 @@ class DashboardService
         foreach ($latest as $row) {
             $m = DB::table('messages as m')->join('conversations as conv', 'conv.id', '=', 'm.conversation_id')
                 ->join('contacts as c', 'c.id', '=', 'conv.contact_id')
-                ->where('conv.business_id', $b)->where('conv.contact_id', $row->contact_id)
+                ->where('conv.business_id', $b)->where('conv.contact_id', $row->contact_id)->whereNull('conv.deleted_at')
                 ->orderByDesc('m.created_at')
                 ->first(['m.id', 'm.conversation_id', 'm.direction', 'm.status', 'm.type', 'm.text', 'm.created_at', 'c.name', 'c.wa_id']);
             if (! $m) {
@@ -256,23 +317,12 @@ class DashboardService
         return min(100.0, round(((int) $row->replied_out) / $total * 1000) / 10);
     }
 
-    /** Average OUT → next IN reply gap for outbound messages sent in the last 24 hours. */
-    private function averageResponseTime(string $b, CarbonImmutable $since): int
+    /** Average wait for the team's first reply, measured like the inbox analytics page. */
+    private function averageFirstResponse(string $b, CarbonImmutable $since): int
     {
-        $diff = AnalyticsSupport::secondsDiff('m_in.created_at', 'm_out.created_at');
-        $row = DB::selectOne("
-            SELECT AVG({$diff}) AS avg_seconds
-            FROM messages m_out
-            JOIN messages m_in ON m_in.conversation_id = m_out.conversation_id
-             AND m_in.direction = 'inbound'
-             AND m_in.created_at > m_out.created_at
-             AND m_in.created_at >= ?
-             AND m_in.created_at = (
-                 SELECT MIN(m2.created_at) FROM messages m2
-                 WHERE m2.conversation_id = m_out.conversation_id AND m2.direction = 'inbound' AND m2.created_at > m_out.created_at)
-            WHERE m_out.business_id = ? AND m_out.direction = 'outbound' AND m_out.created_at >= ?",
-            [$this->ts($since), $b, $this->ts($since)]);
+        $diff = AnalyticsSupport::secondsDiff('c.first_response_at', 'COALESCE(c.assigned_at, c.created_at)');
 
-        return AnalyticsSupport::toInt($row->avg_seconds ?? 0);
+        return AnalyticsSupport::toInt(DB::table('conversations as c')->where('c.business_id', $b)
+            ->where('c.first_response_at', '>=', $this->ts($since))->selectRaw("AVG({$diff}) AS s")->value('s') ?? 0);
     }
 }

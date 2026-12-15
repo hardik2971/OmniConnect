@@ -36,6 +36,7 @@ class OrderController extends Controller
             'items.*.product_id' => ['required', 'uuid'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
             'shipping_amount' => ['nullable', 'numeric', 'min:0', 'max:'.CommerceConstants::PRODUCT_PRICE_MAX],
+            'discount_code' => ['nullable', 'string', 'max:40'],
             'shipping_address' => ['nullable', 'string', 'max:1000'],
             'note' => ['nullable', 'string', 'max:2000'],
             'status' => ['nullable', Rule::in(CommerceConstants::ORDER_STATUSES)],

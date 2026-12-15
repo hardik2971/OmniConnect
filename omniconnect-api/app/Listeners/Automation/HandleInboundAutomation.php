@@ -7,8 +7,10 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\AI\AiAgentService;
 use App\Services\Bot\BotEngine;
+use App\Services\Inbox\CannedAutoReplyService;
 use App\Services\Rules\CustomerUnresponsiveService;
 use App\Services\Rules\RuleEngine;
+use App\Services\Shopify\ShopifyCodService;
 use App\Support\Tenant;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\Log;
@@ -18,7 +20,8 @@ use Illuminate\Support\Facades\Log;
  *   1. cancel pending customer-unresponsive follow-ups (the customer replied);
  *   2. start-chatbot rules (a keyword may switch flows even mid-session);
  *   3. otherwise: the bot continues/starts a session; if no bot handled it, the AI agent
- *      (when AI mode is on); if the AI didn't own the message, every other rule runs.
+ *      (when AI mode is on); if the AI didn't own the message, every other rule runs;
+ *   4. a canned response with automatic replies answers when none of the above wrote anything.
  */
 class HandleInboundAutomation implements ShouldQueue
 {
@@ -54,7 +57,7 @@ class HandleInboundAutomation implements ShouldQueue
      */
     private function isClaimedByCommerce(Message $message): bool
     {
-        $cod = \App\Services\Shopify\ShopifyCodService::class;
+        $cod = ShopifyCodService::class;
 
         return class_exists($cod) && method_exists($cod, 'extractPayload') && $cod::extractPayload($message) !== null;
     }
@@ -90,9 +93,19 @@ class HandleInboundAutomation implements ShouldQueue
         }
 
         if (! $aiHandled) {
+            $written = fn () => Message::query()->where('conversation_id', $message->conversation_id)->where('direction', 'outbound')->where('type', '<>', 'system')->count();
+            $before = $written();
             // Non-chatbot rules always run (even with a live bot session) so media-type
             // and other rules still fire.
             $rules->runRulesForInbound($message);
+
+            if (! $botContinued && $written() === $before) {
+                try {
+                    app(CannedAutoReplyService::class)->handle($message);
+                } catch (\Throwable $e) {
+                    Log::error('[inbound-automation] automatic canned reply failed', ['message_id' => $message->id, 'error' => $e->getMessage()]);
+                }
+            }
         }
     }
 }

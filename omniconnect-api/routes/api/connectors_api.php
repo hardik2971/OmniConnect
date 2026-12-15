@@ -8,6 +8,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:develo
     ->prefix('connectors/api')->group(function () {
         Route::get('scopes', [ConnectorApiController::class, 'scopes']);
         Route::get('tokens', [ConnectorApiController::class, 'tokens']);
+        Route::get('logs/stats', [ConnectorApiController::class, 'logStats']);
         Route::get('logs', [ConnectorApiController::class, 'logs']);
         Route::get('usage', [ConnectorApiController::class, 'usage']);
         Route::get('limits', [ConnectorApiController::class, 'limits']);

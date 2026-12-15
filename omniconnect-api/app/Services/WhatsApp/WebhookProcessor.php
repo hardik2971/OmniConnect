@@ -2,23 +2,20 @@
 
 namespace App\Services\WhatsApp;
 
-use App\Events\Domain\InboundMessageReceived;
 use App\Events\Domain\MessageStatusUpdated;
 use App\Events\Realtime\MessageCreated;
 use App\Events\Realtime\MessageStatusChanged;
 use App\Models\Business;
 use App\Models\BusinessUser;
 use App\Models\Contact;
-use App\Models\Conversation;
 use App\Models\MediaUpload;
 use App\Models\Message;
 use App\Models\MessageTemplate;
-use App\Models\TeamUser;
 use App\Services\Calling\CallService;
 use App\Services\Contacts\ContactService;
 use App\Services\Groups\GroupService;
-use App\Services\Inbox\BusinessHoursService;
 use App\Services\Inbox\ConversationService;
+use App\Services\Inbox\InboundMessageService;
 use App\Services\Inbox\MessageFormatter;
 use App\Services\Notifications\NotificationService;
 use App\Support\Realtime;
@@ -197,43 +194,7 @@ class WebhookProcessor
             $payload['referral'] = $msg['referral']; // click-to-WhatsApp ad
         }
 
-        $message = new Message(array_merge([
-            'business_id' => $business->id,
-            'conversation_id' => $conversation->id,
-            'wamid' => $wamid,
-            'direction' => 'inbound',
-            'sender_type' => 'contact',
-            'status' => 'received',
-            'payload' => $payload ?: null,
-        ], $attrs));
-        $message->created_at = $at;
-        $message->save();
-
-        $conversation->forceFill([
-            'unread_count' => $conversation->unread_count + 1,
-            'last_message_at' => $at,
-            'last_message_preview' => MessageFormatter::preview($message->type, $message->text),
-        ])->save();
-        $this->conversations->recordInbound($conversation, $at);
-        $contact->forceFill(['last_message_at' => $at])->saveQuietly();
-
-        Realtime::emit(new MessageCreated($business->id, [
-            'conversation_id' => $conversation->id,
-            'message' => $this->formatter->formatOne($message),
-        ]));
-        $this->conversations->broadcast($conversation);
-
-        $this->notifyInbound($business, $conversation->fresh(), $contact, $message, $isNew);
-
-        InboundMessageReceived::dispatch($message);
-
-        try {
-            app(BusinessHoursService::class)->maybeSendAwayMessage($conversation->fresh(), $message);
-        } catch (\Throwable $e) {
-            Log::warning('Away message failed', ['error' => $e->getMessage()]);
-        }
-
-        return $message;
+        return app(InboundMessageService::class)->store($business, $contact, $conversation, $isNew, $attrs + ['wamid' => $wamid, 'payload' => $payload ?: null], $at);
     }
 
     /** @return array{0: array, 1: array} [message attributes, payload] */
@@ -284,14 +245,15 @@ class WebhookProcessor
                 $i = $msg['interactive'] ?? [];
                 $reply = $i['button_reply'] ?? $i['list_reply'] ?? null;
                 if ($reply) {
-                    $payload['interactive'] = ['type' => $i['type'] ?? null, 'reply' => $reply];
+                    $payload['interactive'] = ['type' => $i['type'] ?? null, 'reply' => $reply]
+                        + (isset($i['button_reply']) ? ['button_reply' => $reply] : ['list_reply' => $reply]);
                     $payload['button_reply'] = $reply;
 
                     return [['type' => 'interactive', 'text' => $reply['title'] ?? null], $payload];
                 }
                 if (isset($i['nfm_reply'])) {
                     $response = json_decode((string) ($i['nfm_reply']['response_json'] ?? ''), true);
-                    $payload['interactive'] = ['type' => 'nfm_reply', 'flow_response' => $response ?? $i['nfm_reply']];
+                    $payload['interactive'] = ['type' => 'nfm_reply', 'flow_response' => $response ?? $i['nfm_reply'], 'nfm_reply' => $i['nfm_reply']];
 
                     return [['type' => 'interactive', 'text' => $i['nfm_reply']['body'] ?? 'Form submitted'], $payload];
                 }
@@ -340,28 +302,6 @@ class WebhookProcessor
             'reactions' => $reactions,
             'message' => $this->formatter->formatOne($target),
         ]));
-    }
-
-    private function notifyInbound(Business $business, Conversation $c, Contact $contact, Message $message, bool $isNew): void
-    {
-        $title = $isNew ? 'New chat from '.($contact->name ?: '+'.$contact->wa_id) : 'New message from '.($contact->name ?: '+'.$contact->wa_id);
-        $data = ['conversation_id' => $c->id, 'message_id' => $message->id, 'event' => $isNew ? 'chat_initiated' : 'msg_received'];
-
-        if ($c->assignee_id) {
-            $recipients = [$c->assignee_id];
-        } else {
-            $teamIds = $c->teams()->pluck('teams.id')->all() ?: array_filter([$c->team_id]);
-            $recipients = $teamIds ? TeamUser::whereIn('team_id', $teamIds)->pluck('user_id')->unique()->values()->all() : [];
-            if (! $recipients) {
-                if ($c->is_bot_active && ! $isNew) {
-                    return; // the bot is handling it; agents see it in the inbox
-                }
-                $recipients = BusinessUser::where('business_id', $business->id)->where('is_active', true)->whereNotNull('accepted_at')->pluck('user_id')->all();
-            }
-        }
-        if ($recipients) {
-            $this->notifications->notify($business->id, $recipients, 'conversation', $title, MessageFormatter::preview($message->type, $message->text), $data);
-        }
     }
 
     /** Coexistence: messages the business sent from the WhatsApp Business app are mirrored into the inbox. */

@@ -31,6 +31,11 @@ class WhatsappFlow extends TenantModel
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function submissions(): HasMany
+    {
+        return $this->hasMany(WhatsappFlowSubmission::class, 'whatsapp_flow_id');
+    }
+
     public function screens(): HasMany
     {
         return $this->hasMany(WhatsappFlowScreen::class, 'whatsapp_flow_id')->orderBy('position');

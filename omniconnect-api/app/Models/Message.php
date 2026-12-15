@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
@@ -25,6 +26,18 @@ class Message extends TenantModel
             'pinned_at' => 'datetime',
             'pin_expires_at' => 'datetime',
         ];
+    }
+
+    /** A chat's messages, without those from before it was deleted. */
+    public function scopeVisibleIn(Builder $q, Conversation $c): void
+    {
+        $q->where('conversation_id', $c->id)->when($c->history_from, fn ($w) => $w->where('created_at', '>', $c->history_from->format('Y-m-d H:i:s.u')));
+    }
+
+    /** The time with microseconds: a date object in a where() loses them, and messages often share a second. */
+    public function createdAtExact(): string
+    {
+        return $this->created_at->format('Y-m-d H:i:s.u');
     }
 
     public function conversation(): BelongsTo

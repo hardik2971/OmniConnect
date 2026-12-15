@@ -3,6 +3,7 @@
 namespace App\Services\Shopify;
 
 use App\Models\ShopifyAbandonedCheckout;
+use App\Models\ShopifyConnection;
 use App\Models\ShopifyOrder;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
@@ -32,9 +33,18 @@ class ShopifyCommerceService
         if (in_array($q['cod_status'] ?? null, self::COD_STATUSES, true)) {
             $query->where('cod_status', $q['cod_status']);
         }
+        if (is_string($q['financial_status'] ?? null) && $q['financial_status'] !== '') {
+            $query->where('financial_status', strtolower($q['financial_status']));
+        }
+        if (is_string($q['fulfillment_status'] ?? null) && $q['fulfillment_status'] !== '') {
+            // Shopify sends null until something ships.
+            $query->where(fn ($w) => $q['fulfillment_status'] === 'unfulfilled'
+                ? $w->whereNull('fulfillment_status')->orWhereIn('fulfillment_status', ['', 'unfulfilled'])
+                : $w->where('fulfillment_status', strtolower($q['fulfillment_status'])));
+        }
         if ($search = trim((string) ($q['search'] ?? ''))) {
             $like = '%'.$search.'%';
-            $query->where(fn ($w) => $w->where('order_number', 'like', $like)
+            $query->where(fn ($w) => $w->where('order_number', 'like', $like)->orWhere('email', 'like', $like)
                 ->orWhere('customer_name', 'like', $like)->orWhere('customer_phone', 'like', $like));
         }
         [$sort, $order] = self::sort($q, ['created_at', 'order_number', 'total_price', 'customer_name']);
@@ -49,6 +59,7 @@ class ShopifyCommerceService
         return [
             'id' => $r->id,
             'order_number' => $r->order_number,
+            'contact_id' => $r->contact_id,
             'customer_name' => $r->customer_name,
             'customer_phone' => $r->customer_phone,
             'email' => $r->email,
@@ -103,13 +114,15 @@ class ShopifyCommerceService
         ];
     }
 
-    public function stats(): array
+    /** @param array{from?: \DateTimeInterface, to?: \DateTimeInterface} $range when the order or cart was started; empty = all time */
+    public function stats(array $range = []): array
     {
-        $orders = fn () => ShopifyOrder::query();
-        $carts = fn () => ShopifyAbandonedCheckout::query();
+        $within = fn ($q) => isset($range['from'], $range['to']) ? $q->whereBetween('created_at', [$range['from'], $range['to']]) : $q;
+        $orders = fn () => $within(ShopifyOrder::query());
+        $carts = fn () => $within(ShopifyAbandonedCheckout::query());
         // Money is reported in the shop's currency (orders in other currencies are left out of the sums).
-        $currency = \App\Models\ShopifyConnection::query()->value('currency')
-            ?: $orders()->whereNotNull('currency')->latest('created_at')->value('currency');
+        $currency = ShopifyConnection::query()->value('currency')
+            ?: ShopifyOrder::query()->whereNotNull('currency')->latest('created_at')->value('currency');
         $inCurrency = fn ($q) => $currency ? $q->where(fn ($w) => $w->where('currency', $currency)->orWhereNull('currency')) : $q;
 
         return [
@@ -128,7 +141,9 @@ class ShopifyCommerceService
                 'recovered' => $carts()->where('status', 'recovered')->count(),
                 'completed' => $carts()->where('status', 'completed')->count(),
                 'pending' => $carts()->where('status', 'pending')->count(),
+                'reminded' => $carts()->whereNotNull('recovery_sent_at')->count(),
             ],
+            'abandoned_value' => round((float) $inCurrency($carts())->sum('total_price'), 2),
         ];
     }
 }

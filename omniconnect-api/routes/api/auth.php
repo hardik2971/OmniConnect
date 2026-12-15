@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\InvitationController;
 use App\Http\Controllers\Api\V1\Auth\OtpController;
+use App\Http\Controllers\Api\V1\Auth\SessionController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -31,7 +32,12 @@ Route::prefix('auth')->group(function () {
         Route::get('me', [AuthController::class, 'me']);
         Route::post('logout', [AuthController::class, 'logout']);
         Route::post('select-account', [AuthController::class, 'selectAccount']);
+        Route::post('accounts', [AuthController::class, 'createAccount'])->middleware('throttle:5,1');
         Route::put('change-password', [AuthController::class, 'changePassword']);
+
+        Route::get('sessions', [SessionController::class, 'index']);
+        Route::post('sessions/revoke-others', [SessionController::class, 'revokeOthers']);
+        Route::delete('sessions/{id}', [SessionController::class, 'destroy'])->whereNumber('id');
     });
 });
 

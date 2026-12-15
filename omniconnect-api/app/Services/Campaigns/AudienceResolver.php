@@ -3,6 +3,7 @@
 namespace App\Services\Campaigns;
 
 use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\Segment;
 use App\Services\Contacts\SegmentService;
 use Illuminate\Database\Eloquent\Builder;
@@ -77,7 +78,7 @@ class AudienceResolver
     /** Audience-wide counts for the wizard. */
     public function counts(array $spec): array
     {
-        $empty = ['audience_total' => 0, 'eligible_count' => 0, 'opted_out_count' => 0, 'blocked_count' => 0, 'invalid_number_count' => 0];
+        $empty = ['audience_total' => 0, 'eligible_count' => 0, 'opted_out_count' => 0, 'blocked_count' => 0, 'invalid_number_count' => 0, 'window_open_count' => 0];
         $query = $this->baseQuery($spec);
         if (! $query) {
             return $empty;
@@ -85,7 +86,8 @@ class AudienceResolver
         $total = (clone $query)->count();
         $optedOut = (clone $query)->where(fn ($q) => $q->where('contacts.allow_campaign', false)->orWhereNull('contacts.allow_campaign'))->count();
         $blocked = (clone $query)->where('contacts.allow_campaign', true)->where('contacts.is_blocked', true)->count();
-        $eligible = count($this->eligibleContactIds($spec));
+        $eligibleIds = $this->eligibleContactIds($spec);
+        $eligible = count($eligibleIds);
         $invalid = max(0, $total - $optedOut - $blocked - $eligible);
 
         return [
@@ -94,7 +96,20 @@ class AudienceResolver
             'opted_out_count' => $total - $eligible,
             'blocked_count' => $blocked,
             'invalid_number_count' => $invalid,
+            'window_open_count' => $this->windowOpenCount($eligibleIds),
         ];
+    }
+
+    /** How many of these contacts wrote in the last 24 hours, so a message that is not a template can reach them. */
+    public function windowOpenCount(array $contactIds): int
+    {
+        $n = 0;
+        foreach (array_chunk($contactIds, 1000) as $chunk) {
+            $n += Conversation::withTrashed()->whereIn('contact_id', $chunk)->where('channel', Conversation::WHATSAPP)
+                ->where('window_expires_at', '>', now())->distinct()->count('contact_id');
+        }
+
+        return $n;
     }
 
     /** Ids of the audience's ineligible ("invalid") contacts: opted out, blocked or with an unusable number. */

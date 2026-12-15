@@ -2,9 +2,11 @@
 
 namespace App\Services\Bot;
 
+use App\Events\Domain\ConversationAssigned;
 use App\Jobs\Bot\ResumeBotDelayJob;
 use App\Models\BotEdge;
 use App\Models\BotFlow;
+use App\Models\BotFlowRun;
 use App\Models\BotNode;
 use App\Models\Business;
 use App\Models\ChatbotSettings;
@@ -13,8 +15,15 @@ use App\Models\Conversation;
 use App\Models\ConversationBotSession;
 use App\Models\Message;
 use App\Models\MessageTemplate;
+use App\Models\Pipeline;
+use App\Models\PipelineStage;
 use App\Models\Tag;
 use App\Models\Team;
+use App\Services\AI\AiAgentService;
+use App\Services\Commerce\ProductSearch;
+use App\Services\Crm\PipelineService;
+use App\Services\Inbox\ConversationService;
+use App\Services\Notifications\NotificationService;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use App\Support\Tenant;
 use Illuminate\Support\Carbon;
@@ -34,12 +43,12 @@ use Illuminate\Support\Str;
  */
 class BotEngine
 {
-    private const VIEW_MORE_DATES = 'View more dates';
+    public const VIEW_MORE_DATES = 'View more dates';
 
     private const DATE_PAGE_SIZE = 5;
 
     /** Safety net against cycles of non-waiting nodes within one walk. */
-    private const MAX_HOPS = 200;
+    public const MAX_HOPS = 200;
 
     private const PAYMENT_REMINDER_COOLDOWN_SECONDS = 120;
 
@@ -94,8 +103,12 @@ class BotEngine
                 return true;
             }
 
+            $waitingNode = $session?->status === ConversationBotSession::WAITING && $session->current_node_id ? BotNode::find($session->current_node_id) : null;
+            $waitsForReply = $waitingNode?->node_type === 'wait_reply';
+
             // A typed keyword may switch flows even mid-session (a button/list tap never does).
-            $keywordFlow = $in['is_interactive'] ? null : $this->matchKeywordFlow($in['body'], $session?->status === ConversationBotSession::ACTIVE);
+            $keywordFlow = $in['is_interactive'] ? null
+                : $this->matchKeywordFlow($in['body'], $waitsForReply || $session?->status === ConversationBotSession::ACTIVE);
             if ($keywordFlow && ! $conversation->assignee_id) {
                 if ($session && $session->isLive()) {
                     $this->recordEnded($conversation, $session->flow_id);
@@ -110,26 +123,92 @@ class BotEngine
                 return true;
             }
 
+            if ($waitsForReply) {
+                return $this->resumeWithReply($session, $waitingNode, $conversation, $in['body']);
+            }
+
             if ($session && $session->status === ConversationBotSession::WAITING) {
                 return false; // paused on a Time Delay: the message goes to the inbox / other automations
             }
 
-            // Default flow (chatbot settings) for unowned chats, at most once per cooldown window.
-            $defaultFlowId = $this->settings->get($conversation->business_id)['default_flow_id'] ?? null;
-            if ($defaultFlowId && ! $conversation->assignee_id && ! $conversation->ai_agent_active
-                && (! $session || ($session->updated_at && $session->updated_at->lt(now()->subHours(self::DEFAULT_FLOW_COOLDOWN_HOURS))))
-                && BotFlow::whereKey($defaultFlowId)->where('is_active', true)->exists()) {
-                return $this->startSession($conversation, $defaultFlowId, $message);
-            }
+            $flowId = $this->flowForMessage($conversation, $session);
 
-            return false;
+            return $flowId !== null && $this->startSession($conversation, $flowId, $message);
         });
     }
 
-    /** Start (or restart) a flow for a conversation. False when the flow is missing or has no nodes. */
-    public function startSession(Conversation $conversation, string $flowId, ?Message $trigger = null): bool
+    /**
+     * The flow an ordinary message starts in a chat nobody owns: one for new customers, then one for any
+     * message, then the default flow (the last two at most once per cooldown window).
+     */
+    private function flowForMessage(Conversation $conversation, ?ConversationBotSession $session): ?string
     {
-        return Tenant::run($conversation->business_id, function () use ($conversation, $flowId) {
+        if ($conversation->assignee_id || $conversation->ai_agent_active) {
+            return null;
+        }
+        $triggered = BotFlow::where('is_active', true)->whereIn('trigger_type', ['first_message', 'any_message'])->orderBy('created_at')->get(['id', 'trigger_type']);
+        $first = $triggered->firstWhere('trigger_type', 'first_message');
+        if ($first && ! $session && Message::where('conversation_id', $conversation->id)->where('direction', 'inbound')->limit(2)->count() <= 1) {
+            return $first->id;
+        }
+        if ($session && ! $session->updated_at?->lt(now()->subHours(self::DEFAULT_FLOW_COOLDOWN_HOURS))) {
+            return null;
+        }
+        if ($any = $triggered->firstWhere('trigger_type', 'any_message')) {
+            return $any->id;
+        }
+        $default = $this->settings->get($conversation->business_id)['default_flow_id'] ?? null;
+
+        return $default && BotFlow::whereKey($default)->where('is_active', true)->exists() ? $default : null;
+    }
+
+    /** The reply a Wait for reply step was waiting for. False when its time ran out at the same moment. */
+    private function resumeWithReply(ConversationBotSession $session, BotNode $node, Conversation $conversation, string $reply): bool
+    {
+        $claimed = ConversationBotSession::whereKey($session->id)->where('status', ConversationBotSession::WAITING)->where('current_node_id', $node->id)
+            ->update(['status' => ConversationBotSession::ACTIVE, 'resume_at' => null, 'last_user_message_at' => now()]);
+        if ($claimed === 0) {
+            return false;
+        }
+        $key = trim((string) $node->save_variable);
+        if ($key !== '') {
+            $this->saveAnswer($session, $conversation, $key, $reply);
+        }
+        $this->advanceToBranch($session->id, $this->edgesFrom($node->id), 'replied', $conversation);
+
+        return true;
+    }
+
+    /**
+     * Start the live flow made for abandoned carts. False when there is none, someone already handles the
+     * chat, or its first message could not be sent: the caller then sends its usual recovery template.
+     *
+     * @param  array<string, string>  $variables  customer_name, recovery_url, order_total, currency
+     */
+    public function startForAbandonedCheckout(Contact $contact, array $variables): bool
+    {
+        return Tenant::run($contact->business_id, function () use ($contact, $variables) {
+            $flow = BotFlow::where('is_active', true)->where('trigger_type', 'checkout_abandoned')->orderBy('created_at')->first();
+            if (! $flow) {
+                return false;
+            }
+            $conversation = app(ConversationService::class)->findOrCreateForContact($contact);
+            if ($conversation->assignee_id || $this->hasActiveSession($conversation) || ! $this->startSession($conversation, $flow->id, null, $variables)) {
+                return false;
+            }
+
+            return ConversationBotSession::where('conversation_id', $conversation->id)->value('status') !== ConversationBotSession::ERROR;
+        });
+    }
+
+    /**
+     * Start (or restart) a flow for a conversation. False when the flow is missing or has no nodes.
+     *
+     * @param  array<string, string>  $variables  known before the first step runs
+     */
+    public function startSession(Conversation $conversation, string $flowId, ?Message $trigger = null, array $variables = []): bool
+    {
+        return Tenant::run($conversation->business_id, function () use ($conversation, $flowId, $variables) {
             $flow = BotFlow::find($flowId);
             if (! $flow) {
                 return false;
@@ -144,7 +223,7 @@ class BotEngine
 
             $now = now();
             $attributes = [
-                'flow_id' => $flowId, 'current_node_id' => $startNode->id, 'variables' => [],
+                'flow_id' => $flowId, 'current_node_id' => $startNode->id, 'variables' => $variables,
                 'status' => ConversationBotSession::ACTIVE, 'resume_at' => null, 'pending_flow_token' => null,
                 'pending_payment_request_id' => null, 'pending_creem_payment_request_id' => null,
                 'step_count' => 0, 'fallback_count' => 0, 'exit_notice_sent' => false,
@@ -157,6 +236,8 @@ class BotEngine
                 $session = ConversationBotSession::create(['conversation_id' => $conversation->id] + $attributes);
             }
 
+            $this->closeRuns($conversation, BotFlowRun::REPLACED);
+            BotFlowRun::create(['flow_id' => $flowId, 'conversation_id' => $conversation->id, 'status' => BotFlowRun::RUNNING, 'started_at' => $now]);
             $this->setBotActive($conversation, true);
             $this->messages->recordActivity($conversation, ['event' => 'started', 'bot' => $flow->name, 'rule' => null]);
             $this->hops = 0;
@@ -221,7 +302,9 @@ class BotEngine
                 return false;
             }
             $this->hops = 0;
-            $this->advanceToNext($session, $node, $conversation);
+            $node->node_type === 'wait_reply'
+                ? $this->advanceToBranch($session->id, $this->edgesFrom($node->id), 'timeout', $conversation)
+                : $this->advanceToNext($session, $node, $conversation);
 
             return true;
         });
@@ -424,7 +507,7 @@ class BotEngine
         if ($normalized === '') {
             return null;
         }
-        $flows = BotFlow::where('is_active', true)->whereNotNull('trigger_keywords')->orderBy('created_at')->get();
+        $flows = BotFlow::where('is_active', true)->where('trigger_type', 'keyword')->whereNotNull('trigger_keywords')->orderBy('created_at')->get();
 
         foreach ($flows as $flow) {
             foreach ((array) $flow->trigger_keywords as $kw) {
@@ -576,32 +659,13 @@ class BotEngine
                 }
             }
 
-            $trimmed = trim($messageBody);
-            if ($inputType === 'email' && ! preg_match('/^[^\s@]+@[^\s@]+\.[^\s@]+$/', $trimmed)) {
-                $this->messages->sendText($conversation, "Please enter a valid email address.\n\n".$prompt());
+            if ($problem = BotRules::answerProblem($inputType, $messageBody)) {
+                $this->messages->sendText($conversation, $problem."\n\n".$prompt());
                 $session->forceFill(['last_user_message_at' => now()])->save();
 
                 return;
             }
-
-            $phoneDigits = null;
-            if ($inputType === 'phone') {
-                $cleaned = preg_replace('/[\s\-().+]/', '', $trimmed);
-                if (! preg_match('/^\d{7,15}$/', $cleaned)) {
-                    $this->messages->sendText($conversation, "Please enter a valid mobile number.\n\n".$prompt());
-                    $session->forceFill(['last_user_message_at' => now()])->save();
-
-                    return;
-                }
-                $phoneDigits = $cleaned;
-            }
-
-            if ($inputType === 'number' && ($trimmed === '' || ! is_numeric($trimmed))) {
-                $this->messages->sendText($conversation, "Please enter a valid number.\n\n".$prompt());
-                $session->forceFill(['last_user_message_at' => now()])->save();
-
-                return;
-            }
+            $phoneDigits = $inputType === 'phone' ? BotRules::phoneDigits($messageBody) : null;
 
             if ($saveKey !== '') {
                 $value = match ($saveKey) {
@@ -690,7 +754,7 @@ class BotEngine
             return false;
         }
 
-        return $this->edgesFrom($next->id)->contains(fn (BotEdge $e) => (! $e->condition_value || $e->condition_value === 'default') && $e->target_node_id);
+        return $this->edgesFrom($next->id)->contains(fn (BotEdge $e) => in_array($e->condition_value, [null, '', 'default'], true) && $e->target_node_id);
     }
 
     private function handleWebhookListAnswer(ConversationBotSession $session, BotNode $node, Conversation $conversation, array $variables,
@@ -782,7 +846,7 @@ class BotEngine
                 return; // wait for the answer
 
             case 'condition':
-                $this->advanceToBranch($sessionId, $this->edgesFrom($node->id), (string) $this->matchCondition($node->conditions ?? [], $variables, $attrs), $conversation);
+                $this->advanceToBranch($sessionId, $this->edgesFrom($node->id), (string) BotRules::match($node->conditions ?? [], $variables, $attrs, $this->tagNames($conversation)), $conversation);
 
                 return;
 
@@ -921,7 +985,8 @@ class BotEngine
             case 'template':
                 $template = $node->template_id ? MessageTemplate::find($node->template_id) : null;
                 if ($node->template_id) {
-                    if (! $template || ! $this->succeeded($this->messages->sendTemplate($conversation, $template))) {
+                    $components = $template ? $this->templateComponents($template, $node->notify_template_variables, $render) : [];
+                    if (! $template || ! $this->succeeded($this->messages->sendTemplate($conversation, $template, $components))) {
                         $this->haltFlow($sessionId, $conversation, $node->id, 'template send failed');
 
                         return;
@@ -944,6 +1009,36 @@ class BotEngine
                 ResumeBotDelayJob::dispatch($sessionId)->delay(now()->addSeconds($delay));
 
                 return; // resumes via ResumeBotDelayJob / bot:process-delays
+
+            case 'wait_reply':
+                $until = now()->addMinutes(max(1, (int) ($node->wait_minutes ?? 60)));
+                ConversationBotSession::whereKey($sessionId)->update([
+                    'status' => ConversationBotSession::WAITING, 'current_node_id' => $node->id, 'resume_at' => $until,
+                ]);
+                ResumeBotDelayJob::dispatch($sessionId)->delay($until);
+
+                return; // resumes on the next message (resumeWithReply) or when the time is up
+
+            case 'end_session':
+                $text = $render($node->content_text);
+                if (trim($text) !== '' && ! $this->succeeded($this->messages->sendText($conversation, $text))) {
+                    $this->haltFlow($sessionId, $conversation, $node->id, 'closing message send failed');
+
+                    return;
+                }
+                $this->completeSession($sessionId, $conversation);
+
+                return;
+
+            case 'search_product':
+                $this->executeSearchProduct($sessionId, $node, $conversation, $variables, $attrs, $render);
+
+                return;
+
+            case 'create_deal':
+                $this->advanceToBranch($sessionId, $this->edgesFrom($node->id), $this->createDeal($node, $conversation, $render) ? 'created' : 'error', $conversation);
+
+                return;
 
             case 'catalog':
             case 'product':
@@ -979,9 +1074,9 @@ class BotEngine
                 ConversationBotSession::whereKey($sessionId)->update(['status' => ConversationBotSession::HANDED_OFF, 'handed_off_at' => now()]);
                 $this->setBotActive($conversation, false);
                 $this->recordEnded($conversation, $node->flow_id);
-                if (class_exists(\App\Services\AI\AiAgentService::class)) {
+                if (class_exists(AiAgentService::class)) {
                     try {
-                        app(\App\Services\AI\AiAgentService::class)->activate($conversation->fresh());
+                        app(AiAgentService::class)->activate($conversation->fresh(), $node->ai_chatbot_id);
                     } catch (\Throwable $e) {
                         Log::warning('[bot.engine] AI agent activation failed', ['conversation_id' => $conversation->id, 'error' => $e->getMessage()]);
                     }
@@ -1097,6 +1192,103 @@ class BotEngine
         }
     }
 
+    /** Look products up by the customer's last message (or a saved answer) and send the matches. */
+    private function executeSearchProduct(string $sessionId, BotNode $node, Conversation $conversation, array $variables, array $attrs, callable $render): void
+    {
+        $query = self::productQuery($node, $variables, $attrs) ?? '';
+        if ($node->search_source !== 'variable') {
+            $last = Message::where('conversation_id', $conversation->id)->where('direction', 'inbound')->orderByDesc('created_at')->first();
+            $query = $last ? $this->parseInbound($last)['body'] : '';
+        }
+        $products = app(ProductSearch::class)->find($query, min(max((int) ($node->search_limit ?? 5), 1), 10));
+        if ($products->isNotEmpty()) {
+            if (! $this->succeeded($this->messages->sendFoundProducts($conversation, $products, $render($node->content_text) ?: null))) {
+                $this->haltFlow($sessionId, $conversation, $node->id, 'found products send failed');
+
+                return;
+            }
+            $key = trim((string) $node->save_variable);
+            if ($key !== '') {
+                $session = ConversationBotSession::find($sessionId);
+                $session->forceFill(['variables' => array_merge($session->variables ?? [], [$key => $products->pluck('name')->implode(', ')])])->save();
+            }
+        }
+        $this->advanceToBranch($sessionId, $this->edgesFrom($node->id), $products->isNotEmpty() ? 'found' : 'not_found', $conversation);
+    }
+
+    /** The saved answer a Search product step looks up; null when it uses the customer's last message. */
+    public static function productQuery(BotNode $node, array $variables, array $attrs): ?string
+    {
+        if ($node->search_source !== 'variable') {
+            return null;
+        }
+        $key = WebhookRequestBuilder::normalizeVariableName((string) $node->search_variable);
+
+        return WebhookRequestBuilder::resolveCi($variables, $key) ?? WebhookRequestBuilder::resolveCi($attrs, $key) ?? '';
+    }
+
+    /** The stage a Create deal step puts its deal in: the chosen one, else the first open stage of the pipeline. */
+    public static function dealStage(BotNode $node): ?PipelineStage
+    {
+        $pipeline = $node->deal_pipeline_id ?: Pipeline::query()->where('is_default', true)->value('id');
+        $stages = PipelineStage::query()->where('pipeline_id', $pipeline)->orderBy('position')->get();
+
+        return $node->deal_stage_id ? $stages->firstWhere('id', $node->deal_stage_id) : $stages->firstWhere('type', PipelineStage::OPEN);
+    }
+
+    /** "1,499.00" / "{{budget}}" → the amount, 0 when there is no number in it. */
+    public static function dealValue(string $rendered): float
+    {
+        $number = preg_replace('/[^\d.]/', '', $rendered);
+
+        return is_numeric($number) ? min((float) $number, 9999999999.0) : 0.0;
+    }
+
+    private function createDeal(BotNode $node, Conversation $conversation, callable $render): bool
+    {
+        try {
+            $pipelines = app(PipelineService::class);
+            $pipelines->ensureDefault();
+            $stage = self::dealStage($node);
+            if (! $stage) {
+                throw new \RuntimeException('the pipeline or stage no longer exists');
+            }
+            $owner = Conversation::whereKey($conversation->id)->value('assignee_id');
+            $contact = Contact::find($conversation->contact_id);
+            $pipelines->createDeal([
+                'stage_id' => $stage->id,
+                'title' => mb_substr(trim($render($node->deal_title)) ?: 'Deal with '.($contact?->label() ?: 'a customer'), 0, 255),
+                'value' => self::dealValue($render((string) $node->deal_value)),
+                'contact_id' => $conversation->contact_id,
+                'owner_id' => $owner && $this->isBusinessMember($owner, $conversation->business_id) ? $owner : null,
+            ], null);
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('[bot.engine] deal not created', ['node_id' => $node->id, 'error' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
+    /** Names of the tags on the contact and on the chat. */
+    private function tagNames(Conversation $conversation): array
+    {
+        return Contact::find($conversation->contact_id)?->tags()->pluck('name')
+            ->merge($conversation->tags()->pluck('name'))->unique()->values()->all() ?? [];
+    }
+
+    /** Body parameters of a template from the step's {"1": "{{name}}"} map. A template without variables gets none. */
+    private function templateComponents(MessageTemplate $template, ?array $vars, callable $render): array
+    {
+        $params = collect($vars ?? [])->map(fn ($v) => $render((string) $v))->sortKeys(SORT_NATURAL)
+            ->map(fn ($v, $k) => ($template->parameter_format === 'named' && ! ctype_digit((string) $k))
+                ? ['type' => 'text', 'parameter_name' => (string) $k, 'text' => $v !== '' ? $v : '-']
+                : ['type' => 'text', 'text' => $v !== '' ? $v : '-'])->values()->all();
+
+        return $params ? [['type' => 'body', 'parameters' => $params]] : [];
+    }
+
     private function executeAssignTeam(BotNode $node, Conversation $conversation): void
     {
         $teamId = ($node->team_ids ?? [])[0] ?? null;
@@ -1135,9 +1327,9 @@ class BotEngine
     {
         Conversation::whereKey($conversation->id)->update($updates);
         $fresh = Conversation::find($conversation->id);
-        if ($fresh && class_exists(\App\Events\Domain\ConversationAssigned::class)) {
+        if ($fresh && class_exists(ConversationAssigned::class)) {
             try {
-                event(new \App\Events\Domain\ConversationAssigned($fresh));
+                event(new ConversationAssigned($fresh));
             } catch (\Throwable $e) {
                 Log::warning('[bot.engine] ConversationAssigned dispatch failed', ['error' => $e->getMessage()]);
             }
@@ -1157,18 +1349,13 @@ class BotEngine
         $to = preg_replace('/\D/', '', (string) $node->notify_country_code).$phone;
         $business = Business::find($conversation->business_id);
         $wa = app(WhatsAppCloudService::class);
-        $renderVars = fn (?array $vars) => collect($vars ?? [])->map(fn ($v) => $render((string) $v))->all();
 
-        $sendTemplate = function (?string $templateId, ?array $vars) use ($wa, $business, $to, $renderVars) {
+        $sendTemplate = function (?string $templateId, ?array $vars) use ($wa, $business, $to, $render) {
             $template = $templateId ? MessageTemplate::find($templateId) : null;
             if (! $template) {
                 throw new \RuntimeException('template_missing');
             }
-            $params = collect($renderVars($vars))->sortKeys(SORT_NATURAL)
-                ->map(fn ($v, $k) => ($template->parameter_format === 'named' && ! ctype_digit((string) $k))
-                    ? ['type' => 'text', 'parameter_name' => (string) $k, 'text' => $v !== '' ? $v : '-']
-                    : ['type' => 'text', 'text' => $v !== '' ? $v : '-'])->values()->all();
-            $wa->sendTemplate($business, $to, $template->name, $template->language, $params ? [['type' => 'body', 'parameters' => $params]] : []);
+            $wa->sendTemplate($business, $to, $template->name, $template->language, $this->templateComponents($template, $vars, $render));
         };
 
         try {
@@ -1199,7 +1386,7 @@ class BotEngine
             $this->messages->recordActivity($conversation, ['event' => 'notify_failed', 'bot' => $this->flowName($node->flow_id), 'to' => $to, 'reason' => 'send_failed', 'detail' => $e->getMessage()]);
             try {
                 if ($business?->owner_user_id) {
-                    app(\App\Services\Notifications\NotificationService::class)->notify($conversation->business_id, [$business->owner_user_id],
+                    app(NotificationService::class)->notify($conversation->business_id, [$business->owner_user_id],
                         'system', 'Chatbot alert not sent', "The alert to {$to} was not sent: ".$e->getMessage(), ['conversation_id' => $conversation->id]);
                 }
             } catch (\Throwable) {
@@ -1363,7 +1550,7 @@ class BotEngine
     private function advanceToBranch(string $sessionId, Collection $edges, string $branchKey, Conversation $conversation): void
     {
         $edge = $edges->first(fn (BotEdge $e) => $e->condition_value === $branchKey)
-            ?? $edges->first(fn (BotEdge $e) => ! $e->condition_value || $e->condition_value === 'default');
+            ?? $edges->first(fn (BotEdge $e) => in_array($e->condition_value, [null, '', 'default'], true));
 
         if (! $edge) {
             $this->completeSession($sessionId, $conversation);
@@ -1437,7 +1624,16 @@ class BotEngine
 
     private function recordEnded(Conversation $conversation, ?string $flowId): void
     {
+        $session = ConversationBotSession::where('conversation_id', $conversation->id)->first(['status', 'step_count']);
+        $this->closeRuns($conversation, $session && ! $session->isLive() ? $session->status : BotFlowRun::REPLACED, $session?->step_count);
         $this->messages->recordActivity($conversation, ['event' => 'ended', 'bot' => $this->flowName($flowId), 'rule' => null]);
+    }
+
+    private function closeRuns(Conversation $conversation, string $status, ?int $steps = null): void
+    {
+        $steps ??= ConversationBotSession::where('conversation_id', $conversation->id)->value('step_count');
+        BotFlowRun::where('conversation_id', $conversation->id)->whereNull('ended_at')
+            ->update(['status' => $status, 'step_count' => (int) $steps, 'ended_at' => now()]);
     }
 
     private function flowName(?string $flowId): ?string
@@ -1490,36 +1686,6 @@ class BotEngine
         return $list;
     }
 
-    /** Index of the first matching condition, or -1 (→ the default edge). */
-    private function matchCondition(array $conditions, array $variables, array $attrs): int
-    {
-        foreach (array_values($conditions) as $i => $cond) {
-            $key = WebhookRequestBuilder::normalizeVariableName((string) ($cond['variable'] ?? ''));
-            $value = WebhookRequestBuilder::resolveCi($variables, $key) ?? WebhookRequestBuilder::resolveCi($attrs, $key) ?? '';
-            $raw = $cond['value'] ?? '';
-            $operator = $cond['operator'] ?? null;
-
-            if ($operator === 'contains') {
-                $candidates = is_array($raw) ? $raw : [$raw];
-                $match = collect($candidates)->contains(fn ($v) => is_string($v) && $v !== '' && str_contains(mb_strtolower($value), mb_strtolower($v)));
-            } else {
-                $compare = (string) ((is_array($raw) ? ($raw[0] ?? '') : $raw) ?? '');
-                $match = match ($operator) {
-                    'equals' => mb_strtolower($value) === mb_strtolower($compare),
-                    'not_equals' => mb_strtolower($value) !== mb_strtolower($compare),
-                    'greater_than' => is_numeric($value) && is_numeric($compare) && (float) $value > (float) $compare,
-                    'less_than' => is_numeric($value) && is_numeric($compare) && (float) $value < (float) $compare,
-                    default => false,
-                };
-            }
-            if ($match) {
-                return $i;
-            }
-        }
-
-        return -1;
-    }
-
     private function readOptionPage(array $variables, string $listKey): int
     {
         return max((int) (WebhookRequestBuilder::resolveCi($variables, WebhookRequestBuilder::optionsPageVariableKey($listKey)) ?? 0), 0);
@@ -1537,7 +1703,8 @@ class BotEngine
         return array_map(fn ($o) => ['label' => BotMessageService::capOptionTitle($o['label'], count($page)), 'value' => $o['value']], $page);
     }
 
-    private function questionChoices(BotNode $node, array $variables, Conversation $conversation): array
+    /** The options a question offers right now (also used by the dry run). */
+    public function questionChoices(BotNode $node, array $variables, Conversation $conversation): array
     {
         $static = array_values(array_filter($node->choices ?? [], fn ($c) => is_string($c) && trim($c) !== ''));
         $inputType = strtolower((string) $node->input_type);

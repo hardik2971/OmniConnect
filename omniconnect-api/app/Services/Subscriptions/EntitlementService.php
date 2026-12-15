@@ -27,6 +27,7 @@ class EntitlementService
         'google' => 'google_connections',
         'hubspot' => 'hubspot_connections',
         'shopify' => 'shopify_connections',
+        'woocommerce' => 'woocommerce_connections',
     ];
 
     /** Limit key → usage metric key in usage(). */
@@ -297,7 +298,9 @@ class EntitlementService
             'api_calls_per_month' => $this->sumMonthly('connector_api_usages', $businessId, $monthKey, 'total_calls'),
             'webhook_endpoints' => $this->count('connector_webhooks', $businessId),
             'ai_replies_per_month' => $this->count('messages', $businessId, fn ($q) => $q
-                ->where('direction', 'outbound')->where('sender_type', 'ai')->where('created_at', '>=', $monthStart)),
+                ->where('direction', 'outbound')->where('sender_type', 'ai')->where('created_at', '>=', $monthStart))
+                // Every answer of a voice bot on the phone is an AI reply too.
+                + $this->count('phone_call_turns', $businessId, fn ($q) => $q->where('is_ai', true)->where('created_at', '>=', $monthStart)),
             'chatbots_max' => $this->count('bot_flows', $businessId),
             'contacts_max' => $this->count('contacts', $businessId),
             'segments_max' => $this->count('segments', $businessId),

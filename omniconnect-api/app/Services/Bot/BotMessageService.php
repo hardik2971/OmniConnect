@@ -9,8 +9,12 @@ use App\Models\Conversation;
 use App\Models\MediaUpload;
 use App\Models\Message;
 use App\Models\MessageTemplate;
+use App\Models\Product;
+use App\Services\Channels\ChannelSender;
+use App\Services\Commerce\ProductSearch;
 use App\Services\Inbox\OutboundMessageService;
 use App\Services\WhatsApp\WhatsAppCloudService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -140,7 +144,7 @@ class BotMessageService
             if (! $disk->exists($path)) {
                 throw new \RuntimeException('Bot media file missing or unreadable');
             }
-            $result = $this->whatsApp->sendMedia($business, (string) $contact->wa_id, $metaType, $url,
+            $result = ! $conversation->isWhatsapp() ? app(ChannelSender::class)->deliver($conversation, $message) : $this->whatsApp->sendMedia($business, (string) $contact->wa_id, $metaType, $url,
                 $caption !== '' ? $caption : null, $metaType === 'document' ? ($displayName ?: null) : null);
             $message->forceFill(['wamid' => $result['wamid'] ?? null, 'status' => 'sent', 'sent_at' => now()])->save();
         } catch (\Throwable $e) {
@@ -213,6 +217,39 @@ class BotMessageService
         } catch (\Throwable $e) {
             Log::warning('[bot] catalog product lookup failed', ['error' => $e->getMessage()]);
         }
+
+        return $this->sendRetailerProducts($conversation, $business, $retailerIds, $bodyText, $headerText);
+    }
+
+    /**
+     * Products found by a Search product step: tappable cards when every one is in the connected WhatsApp
+     * catalog, else a text list (also on the channels that have no cards).
+     *
+     * @param  Collection<int, Product>  $products
+     */
+    public function sendFoundProducts(Conversation $conversation, Collection $products, ?string $intro): ?Message
+    {
+        $business = Business::find($conversation->business_id);
+        if ($business?->catalog_id && $conversation->isWhatsapp() && $products->every(fn (Product $p) => $p->meta_synced_at !== null)) {
+            return $this->sendRetailerProducts($conversation, $business, $products->map->catalogRetailerId()->all(), $intro);
+        }
+
+        return $this->sendText($conversation, self::productList($products, $intro));
+    }
+
+    /** @param  Collection<int, Product>  $products */
+    public static function productList(Collection $products, ?string $intro): string
+    {
+        $lines = $products->map(fn (Product $p) => '• '.$p->name
+            .($p->price !== null ? ': '.number_format($p->effectivePrice(), 2).' '.$p->currency : '')
+            .(ProductSearch::inStock($p) ? '' : ' (out of stock)'))->implode("\n");
+
+        return trim(trim((string) $intro)."\n\n".$lines);
+    }
+
+    /** @param  string[]  $retailerIds */
+    private function sendRetailerProducts(Conversation $conversation, Business $business, array $retailerIds, ?string $bodyText, ?string $headerText = null): ?Message
+    {
         if (! $retailerIds) {
             return null;
         }

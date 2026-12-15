@@ -5,6 +5,7 @@ namespace App\Listeners\Commerce;
 use App\Events\Domain\InboundMessageReceived;
 use App\Models\Message;
 use App\Services\Commerce\CatalogCheckoutService;
+use App\Services\Commerce\DiscountService;
 use App\Services\Commerce\OrderService;
 use App\Support\Tenant;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -44,6 +45,10 @@ class HandleCatalogInbound implements ShouldQueue
                     return;
                 }
                 if ($message->type === 'interactive' && $checkout->processFlowSubmission($message)) {
+                    return;
+                }
+                // Before the address step: a customer asked for their address may type a code instead.
+                if (app(DiscountService::class)->handleTyped($message)) {
                     return;
                 }
                 if ($checkout->processAddressReply($message)) {

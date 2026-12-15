@@ -119,7 +119,7 @@ namespace App\Services\AI {
     if (! class_exists(ClaudeClient::class)) {
         class ClaudeClient
         {
-            public function complete(string $system, array $messages, int $maxTokens = 1024): string
+            public function complete(string $system, array $messages, int $maxTokens = 1024, ?float $temperature = null): string
             {
                 return '';
             }

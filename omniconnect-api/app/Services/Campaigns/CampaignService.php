@@ -14,7 +14,9 @@ use App\Models\DripRecipientMessage;
 use App\Models\MessageTemplate;
 use App\Models\User;
 use App\Services\Subscriptions\EntitlementService;
+use App\Support\ContactText;
 use App\Support\Tenant;
+use App\Support\Timezones;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -64,10 +66,14 @@ class CampaignService
             'message_template_id' => ['nullable', 'required_if:reach_method,template', 'uuid', $tenant('message_templates')],
             'template_language' => ['sometimes', 'nullable', 'string', 'min:1', 'max:10'],
             'template_variables' => ['sometimes', 'nullable', 'array'],
-            'message_body' => ['sometimes', 'nullable', 'string', 'max:4096'],
+            'message_body' => ['nullable', 'required_if:reach_method,session_message', 'string', 'max:4096', function ($attribute, $value, $fail) {
+                if ($problem = ContactText::problem((string) $value)) {
+                    $fail($problem);
+                }
+            }],
             'schedule_type' => ['sometimes', 'nullable', Rule::in(['send_now', 'scheduled', 'now', 'later'])], // now|later = UI aliases
             'scheduled_at' => ['sometimes', 'nullable', 'date'],
-            'timezone' => ['sometimes', 'nullable', 'string', 'max:64', 'timezone:all'],
+            'timezone' => ['sometimes', 'nullable', 'string', 'max:64', Timezones::rule()],
             'auto_retry_enabled' => ['sometimes', 'boolean'],
             'auto_retry_until' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'sms_fallback_enabled' => ['sometimes', 'boolean'],
@@ -78,7 +84,7 @@ class CampaignService
     {
         $rules = self::createRules();
         $rules['name'] = ['sometimes', 'string', 'max:255', 'regex:/\S/'];
-        foreach (['drip_id', 'segment_id', 'message_template_id', 'tag_ids'] as $key) {
+        foreach (['drip_id', 'segment_id', 'message_template_id', 'tag_ids', 'message_body'] as $key) {
             $rules[$key] = array_values(array_filter($rules[$key], fn ($r) => ! is_string($r) || ! str_starts_with($r, 'required_if')));
         }
 
@@ -221,8 +227,13 @@ class CampaignService
 
     public function delete(Campaign $campaign): void
     {
+        if (in_array($campaign->status, [Campaign::STATUS_SENT, Campaign::STATUS_CANCELLED, Campaign::STATUS_FAILED], true)) {
+            $campaign->delete(); // recipient rows stay: the daily sending limit counts them
+
+            return;
+        }
         if (! in_array($campaign->status, [Campaign::STATUS_DRAFT, Campaign::STATUS_SCHEDULED], true)) {
-            throw new CampaignException('Only draft or scheduled campaigns can be deleted.');
+            throw new CampaignException("A campaign that is sending or paused can't be deleted. Cancel it first.");
         }
         DB::transaction(function () use ($campaign) {
             CampaignContact::query()->where('campaign_id', $campaign->id)->delete();
@@ -273,6 +284,9 @@ class CampaignService
         }
         $this->assertTemplateApproved($c);
         $this->assertChannelConnected($c);
+        if ($this->isWritten($c) && ! $this->audience->windowOpenCount($this->audience->eligibleContactIds($this->audienceSpec($c)))) {
+            throw new CampaignException('Nobody in this audience wrote to you in the last 24 hours, so WhatsApp would refuse this message. Use an approved template instead.');
+        }
         if ($c->status === Campaign::STATUS_DRAFT) {
             // A scheduled campaign was already counted when it was published.
             $this->assertCampaignQuota($c);
@@ -307,6 +321,7 @@ class CampaignService
         if ($c->status !== Campaign::STATUS_DRAFT) {
             throw new CampaignException('Only draft campaigns can be scheduled.');
         }
+        $timezone = Timezones::normalize($timezone);
         $this->assertTemplateApproved($c);
 
         $at = $this->parseDate($scheduledAt, $timezone);
@@ -659,8 +674,17 @@ class CampaignService
             "You've reached your plan's campaign limit ({limit} per 30 days). Upgrade to send more.");
     }
 
+    /** A message written for this campaign, not a template or a drip. */
+    private function isWritten(Campaign $c): bool
+    {
+        return ! $c->isDrip() && $c->reach_method === Campaign::REACH_SESSION_MESSAGE;
+    }
+
     private function assertTemplateApproved(Campaign $c): void
     {
+        if ($this->isWritten($c) && trim((string) $c->message_body) === '') {
+            throw new CampaignException('Write a message for this campaign first.');
+        }
         if ($c->isDrip() || $c->reach_method !== Campaign::REACH_TEMPLATE) {
             return;
         }
@@ -724,6 +748,11 @@ class CampaignService
             if (array_key_exists($k, $data) && $data[$k] === '') {
                 $data[$k] = null;
             }
+        }
+
+        // Browsers may report an old name, such as Asia/Calcutta.
+        if (! empty($data['timezone'])) {
+            $data['timezone'] = Timezones::normalize($data['timezone']);
         }
 
         // UI aliases: "later" without a date is a plain draft; with a date it is a scheduled draft.

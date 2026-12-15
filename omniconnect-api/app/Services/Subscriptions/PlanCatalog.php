@@ -66,7 +66,7 @@ final class PlanCatalog
         'message', 'question', 'condition', 'whatsapp_flow', 'google_sheet', 'subscribe', 'unsubscribe',
         'update_attribute', 'set_tags', 'assign_team', 'assign_user', 'trigger_chatbot', 'update_chat_status',
         'template', 'time_delay', 'webhook', 'catalog', 'product', 'start-ai-agent', 'notify_number',
-        'collect_payment', 'collect_payment_creem',
+        'collect_payment', 'collect_payment_creem', 'wait_reply', 'end_session', 'search_product', 'create_deal',
     ];
 
     public const FEATURE_KEYS = [

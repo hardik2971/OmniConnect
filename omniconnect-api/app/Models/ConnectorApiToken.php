@@ -13,6 +13,7 @@ class ConnectorApiToken extends TenantModel
     {
         return [
             'scopes' => 'array',
+            'is_active' => 'boolean',
             'allowed_ips' => 'array',
             'last_used_at' => 'datetime',
             'expires_at' => 'datetime',
@@ -25,7 +26,7 @@ class ConnectorApiToken extends TenantModel
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    /** revoked > expired > active */
+    /** revoked > expired > paused > active */
     public function status(): string
     {
         if ($this->revoked_at) {
@@ -33,6 +34,9 @@ class ConnectorApiToken extends TenantModel
         }
         if ($this->expires_at && $this->expires_at->isPast()) {
             return 'expired';
+        }
+        if ($this->is_active === false) {
+            return 'paused';
         }
 
         return 'active';

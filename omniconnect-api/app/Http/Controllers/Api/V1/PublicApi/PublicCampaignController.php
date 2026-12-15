@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Api\V1\PublicApi;
 
 use App\Models\MessageTemplate;
+use App\Services\Subscriptions\PlanLimitException;
 use App\Support\ApiResponse;
+use App\Support\Timezones;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -30,7 +33,7 @@ class PublicCampaignController extends PublicApiController
     {
         try {
             return ApiResponse::success($fn(), $message);
-        } catch (ValidationException|\Illuminate\Database\Eloquent\ModelNotFoundException|\App\Services\Subscriptions\PlanLimitException $e) {
+        } catch (ValidationException|ModelNotFoundException|PlanLimitException $e) {
             throw $e;
         } catch (\Throwable $e) {
             return ApiResponse::error($e->getMessage() ?: 'Campaign action failed.', 400);
@@ -119,7 +122,7 @@ class PublicCampaignController extends PublicApiController
         if (! $svc = $this->service()) {
             return $this->unavailable();
         }
-        $data = $request->validate(['scheduled_at' => ['required', 'date', 'after:now'], 'timezone' => ['nullable', 'timezone', 'max:64']]);
+        $data = $request->validate(['scheduled_at' => ['required', 'date', 'after:now'], 'timezone' => ['nullable', 'string', 'max:64', Timezones::rule()]]);
         $campaign = $svc->findOrFail($id);
 
         return $this->attempt(fn () => $svc->transform($svc->schedule($campaign, $data['scheduled_at'], $data['timezone'] ?? null, $this->actor($request))),

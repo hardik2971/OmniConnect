@@ -7,24 +7,28 @@ use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\ConversationNote;
 use App\Models\Message;
 use App\Models\MessageTemplate;
 use App\Models\TeamInboxSetting;
+use App\Services\AI\AiAgentException;
+use App\Services\AI\AiAgentService;
 use App\Services\AI\ClaudeClient;
 use App\Services\Calling\CallService;
 use App\Services\Contacts\ContactService;
 use App\Services\Inbox\ConversationService;
 use App\Services\Inbox\MessageFormatter;
 use App\Services\Inbox\OutboundMessageService;
+use App\Services\Inbox\TemplateParams;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use App\Support\ApiResponse;
+use App\Support\Phone;
 use App\Support\Realtime;
-use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** /conversations — the team inbox. */
 class ConversationController extends Controller
@@ -76,15 +80,18 @@ class ConversationController extends Controller
         ]);
         $contact = ! empty($data['contact_id'])
             ? Contact::findOrFail($data['contact_id'])
-            : (Contact::where('wa_id', \App\Support\Phone::parse($data['contact_no'], $data['country_code'] ?? null)['wa_id'])->first()
+            : (Contact::where('wa_id', Phone::parse($data['contact_no'], $data['country_code'] ?? null)['wa_id'])->first()
                 ?? app(ContactService::class)->create(['contact_no' => $data['contact_no'], 'country_code' => $data['country_code'] ?? null, 'name' => $data['name'] ?? null], $request->user()));
 
         $conversation = $this->conversations->findOrCreateForContact($contact);
+        if (! $contact->wa_id && $conversation->isWhatsapp()) {
+            throw ValidationException::withMessages(['contact_id' => 'This contact has no WhatsApp number. Add one first.']);
+        }
         $message = null;
         if (! empty($data['template'])) {
             $template = MessageTemplate::where('name', $data['template']['name'])
                 ->when(! empty($data['template']['language']), fn ($q) => $q->where('language', $data['template']['language']))->firstOrFail();
-            $components = app(\App\Services\Inbox\TemplateParams::class)->build($template, $data['template']['variables'] ?? [], $contact);
+            $components = app(TemplateParams::class)->build($template, $data['template']['variables'] ?? [], $contact);
             $message = app(OutboundMessageService::class)->sendTemplate($conversation, $template, $components, $request->user());
             $this->conversations->claimForSender($conversation->fresh(), $request->user());
         }
@@ -104,10 +111,28 @@ class ConversationController extends Controller
             'is_favorite' => 'sometimes|boolean',
             'is_bot_active' => 'sometimes|boolean',
             'ai_agent_active' => 'sometimes|boolean',
+            'ai_chatbot_id' => 'sometimes|nullable|uuid',
         ]);
-        $c = $this->conversations->patch(Conversation::findOrFail($id), $data, $request->user());
+        $c = Conversation::findOrFail($id);
+        $changesAgent = array_key_exists('ai_chatbot_id', $data) && $data['ai_chatbot_id'] !== $c->ai_chatbot_id;
+        if (($data['ai_agent_active'] ?? false) && (! $c->ai_agent_active || $changesAgent)) {
+            try {
+                app(AiAgentService::class)->takeOver($c, array_key_exists('ai_chatbot_id', $data) ? $data['ai_chatbot_id'] : $c->ai_chatbot_id);
+            } catch (AiAgentException $e) {
+                return ApiResponse::error($e->getMessage(), $e->status);
+            }
+            unset($data['ai_agent_active'], $data['is_bot_active']);
+        }
+        $c = $this->conversations->patch($c, $data, $request->user());
 
         return ApiResponse::success($this->conversations->format($c->fresh(), $request->user()), 'Updated');
+    }
+
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $this->conversations->delete(Conversation::findOrFail($id), $request->user());
+
+        return ApiResponse::success(null, 'Chat deleted');
     }
 
     public function transcript(Request $request, string $id): Response
@@ -129,7 +154,7 @@ class ConversationController extends Controller
         // Blue ticks for the customer (best effort; never blocks the UI).
         $latest = Message::where('conversation_id', $c->id)->where('direction', 'inbound')->whereNotNull('wamid')->latest('created_at')->first();
         $business = Business::find($c->business_id);
-        if ($latest && $business?->phone_number_id && $business->access_token && $latest->created_at->gt(now()->subDays(30))) {
+        if ($latest && $c->isWhatsapp() && $business?->phone_number_id && $business->access_token && $latest->created_at->gt(now()->subDays(30))) {
             try {
                 app(WhatsAppCloudService::class)->markRead($business, $latest->wamid);
             } catch (\Throwable $e) {
@@ -163,7 +188,7 @@ class ConversationController extends Controller
     public function assign(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
-            'assignee_id' => 'present_without:is_bot|nullable|uuid',
+            'assignee_id' => [$request->has('is_bot') ? 'sometimes' : 'present', 'nullable', 'uuid'], // null = unassign
             'team_id' => 'nullable|uuid',
             'team_ids' => 'nullable|array|max:20',
             'team_ids.*' => 'uuid',
@@ -174,7 +199,7 @@ class ConversationController extends Controller
         $c = Conversation::findOrFail($id);
         $c = $this->conversations->assign($c, $data['assignee_id'] ?? null, $teamIds, isset($data['is_bot']) ? (bool) $data['is_bot'] : null, $request->user());
         if (! empty($data['note'])) {
-            \App\Models\ConversationNote::create(['conversation_id' => $c->id, 'user_id' => $request->user()->id, 'body' => $data['note']]);
+            ConversationNote::create(['conversation_id' => $c->id, 'user_id' => $request->user()->id, 'body' => $data['note']]);
         }
 
         return ApiResponse::success($this->conversations->format($c->fresh(), $request->user()), 'Assigned');
@@ -229,7 +254,7 @@ class ConversationController extends Controller
         ]));
 
         $customerIndicator = false;
-        if ($typing && TeamInboxSetting::where('user_id', $user->id)->value('show_typing_indicator') && $c->isWindowOpen()) {
+        if ($typing && $c->isWhatsapp() && TeamInboxSetting::where('user_id', $user->id)->value('show_typing_indicator') && $c->isWindowOpen()) {
             $latest = Message::where('conversation_id', $c->id)->where('direction', 'inbound')->whereNotNull('wamid')->latest('created_at')->first();
             $business = Business::find($c->business_id);
             if ($latest && $business?->phone_number_id && $business->access_token) {
@@ -248,7 +273,7 @@ class ConversationController extends Controller
     public function aiSummary(Request $request, string $id): JsonResponse
     {
         $c = Conversation::findOrFail($id);
-        $count = Message::where('conversation_id', $c->id)->where('type', '!=', 'system')->count();
+        $count = Message::visibleIn($c)->where('type', '!=', 'system')->count();
         if ($c->ai_summary) {
             return ApiResponse::success([
                 'summary' => $c->ai_summary,
@@ -265,7 +290,7 @@ class ConversationController extends Controller
     {
         $c = Conversation::findOrFail($id);
 
-        return $this->generateSummary($c, Message::where('conversation_id', $c->id)->where('type', '!=', 'system')->count());
+        return $this->generateSummary($c, Message::visibleIn($c)->where('type', '!=', 'system')->count());
     }
 
     private function generateSummary(Conversation $c, int $count): JsonResponse
@@ -275,13 +300,13 @@ class ConversationController extends Controller
         }
         $c->loadMissing('contact');
         $customer = $c->contact?->name ?: 'Customer';
-        $lines = Message::where('conversation_id', $c->id)->where('type', '!=', 'system')->latest('created_at')->limit(150)->get()->reverse()
+        $lines = Message::visibleIn($c)->where('type', '!=', 'system')->latest('created_at')->limit(150)->get()->reverse()
             ->map(fn (Message $m) => '['.$m->created_at?->format('Y-m-d H:i').'] '.($m->direction === 'inbound' ? $customer : 'Business').': '
                 .(trim((string) $m->text) !== '' ? mb_substr(preg_replace('/\s+/', ' ', $m->text), 0, 600) : '['.$m->type.']'))
             ->implode("\n");
 
         $summary = app(ClaudeClient::class)->complete(
-            'You summarise WhatsApp customer-support conversations for the business\'s support agents. '
+            'You summarise customer-support conversations for the business\'s support agents. '
             .'Write 3-6 short bullet points: what the customer wants, what has been done or promised, open questions, and the next step. '
             .'Be factual, do not invent details, and reply in the language most used in the conversation.',
             [['role' => 'user', 'content' => "Conversation transcript:\n\n".$lines]],

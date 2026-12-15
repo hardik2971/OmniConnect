@@ -33,8 +33,11 @@ class WhatsAppFlowService
         return [
             'id' => $flow->id,
             'name' => $flow->name,
+            'description' => $flow->description,
             'category' => $flow->category,
             'categories' => $this->categoriesOf($flow),
+            // Written as JSON or built in Meta: saving `screens` replaces that document.
+            'custom_json' => is_array($flow->flow_json),
             // Uppercase to match Meta's flow statuses (DRAFT | PUBLISHED | DEPRECATED).
             'status' => strtoupper((string) $flow->status),
             'meta_flow_id' => $flow->meta_flow_id,
@@ -108,6 +111,7 @@ class WhatsAppFlowService
             $flow = WhatsappFlow::create([
                 'created_by' => $user?->id,
                 'name' => $this->normalizeName($data['name']),
+                'description' => $data['description'] ?? null,
                 ...$this->categoryAttributes($data),
                 'status' => WhatsappFlow::DRAFT,
                 'flow_json' => $data['json'] ?? null,
@@ -137,6 +141,9 @@ class WhatsAppFlowService
             $scalar = [];
             if (array_key_exists('name', $data)) {
                 $scalar['name'] = $this->normalizeName($data['name']);
+            }
+            if (array_key_exists('description', $data)) {
+                $scalar['description'] = $data['description'];
             }
             if (array_key_exists('category', $data) || array_key_exists('categories', $data)) {
                 $scalar += $this->categoryAttributes($data);
@@ -196,6 +203,16 @@ class WhatsAppFlowService
 
             return $e;
         }
+    }
+
+    /** What stops this form from being published. JSON written by hand is left to Meta's own check. */
+    public function problems(?WhatsappFlow $flow, array $data): array
+    {
+        if (isset($data['json']) || (! array_key_exists('screens', $data) && is_array($flow?->flow_json))) {
+            return [];
+        }
+
+        return FlowJsonBuilder::problems($data['screens'] ?? ($flow ? $this->screensOf($flow) : []));
     }
 
     /** Builds the Flow JSON, creates + publishes it on Meta, and stores the Meta link. */
@@ -377,6 +394,7 @@ class WhatsAppFlowService
             $row = WhatsappFlowScreen::create([
                 'whatsapp_flow_id' => $flow->id,
                 'title' => (string) ($screen['title'] ?? ''),
+                'subtitle' => trim((string) ($screen['subtitle'] ?? '')) ?: null,
                 'button_label' => (string) ($screen['button_label'] ?? ''),
                 'position' => $si,
             ]);
@@ -410,6 +428,7 @@ class WhatsAppFlowService
 
         return $flow->screens->map(fn (WhatsappFlowScreen $s) => ($withIds ? ['id' => $s->id] : []) + [
             'title' => $s->title,
+            'subtitle' => $s->subtitle,
             'button_label' => $s->button_label,
             'fields' => $s->fields->map(fn (WhatsappFlowField $f) => ($withIds ? ['id' => $f->id] : []) + [
                 'type' => $f->type,

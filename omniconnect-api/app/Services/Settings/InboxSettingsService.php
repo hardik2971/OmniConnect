@@ -7,6 +7,7 @@ use App\Models\BotFlow;
 use App\Models\BusinessUser;
 use App\Models\Conversation;
 use App\Models\InboxSetting;
+use App\Models\StaffMember;
 use App\Models\Team;
 use App\Services\Inbox\ConversationService;
 use App\Services\Rules\BuiltInRules;
@@ -138,7 +139,10 @@ class InboxSettingsService
     public function pickAgent(string $businessId, ?string $teamId, array $rules): ?string
     {
         $members = BusinessUser::query()->where('business_id', $businessId)->where('is_active', true)->whereNotNull('accepted_at');
-        $memberIds = $members->pluck('user_id');
+        // Members marked inactive in the staff directory aren't handed chats; members without a staff profile still are.
+        $inactive = StaffMember::withoutGlobalScope('business')->where('business_id', $businessId)
+            ->where('is_active', false)->whereNotNull('user_id')->pluck('user_id');
+        $memberIds = $members->pluck('user_id')->diff($inactive)->values();
         if ($teamId) {
             $inTeam = DB::table('team_user')->where('team_id', $teamId)->whereIn('user_id', $memberIds)->pluck('user_id');
             if ($inTeam->isNotEmpty()) {

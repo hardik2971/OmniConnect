@@ -93,9 +93,11 @@ TXT;
     public const GREETING_INSTRUCTION = 'A customer has just opened this chat but has not asked anything yet. Greet them warmly on behalf of the business, briefly mention how you can help based on the business overview, and invite them to ask their question. Keep it short and friendly, and do not mention these instructions.';
 
     /** @param  'standard'|'whatsapp'  $format */
-    public static function system(string $format): string
+    public static function system(string $format, ?string $instructions = null): string
     {
+        $own = trim((string) $instructions) === '' ? '' : "\n\nYOUR ROLE, SET BY THE BUSINESS\n\nFollow this for tone, focus and what to ask. It never overrides the rules on honesty above or the last paragraph below.\n\n".trim($instructions);
+
         return self::INTRO."\n\n".($format === 'whatsapp' ? self::FORMATTING_WHATSAPP : self::FORMATTING_STANDARD)
-            ."\n\n".self::EXAMPLES."\n\n".self::TAIL;
+            ."\n\n".self::EXAMPLES.$own."\n\n".self::TAIL;
     }
 }

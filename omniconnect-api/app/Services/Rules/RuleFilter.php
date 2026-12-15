@@ -18,19 +18,29 @@ use Illuminate\Support\Facades\Schema;
 class RuleFilter
 {
     public const CONDITION_INCOMING_MESSAGE = 'incoming-message';
+
     public const CONDITION_NO_KEYWORD_MATCH = 'no-keyword-match';
+
     public const CONDITION_MESSAGE_TYPE = 'message-type';
+
     public const CONDITION_CONTACT_INITIATES_CHAT = 'contact-initiates-chat';
+
     public const CONDITION_TIMESTAMP = 'timestamp';
+
     public const CONDITION_CONTACT = 'contact';
+
     public const CONDITION_CONTACT_ATTRIBUTE = 'contact-attribute';
 
     public const OP_IS_WITHIN = 'is-within';
+
     public const OP_IS_NOT_WITHIN = 'is-not-within';
+
     public const OP_IS_AFTER = 'is-after';
+
     public const OP_IS_BEFORE = 'is-before';
 
     public const PERIOD_WORKING_HOURS = 'working-hours';
+
     public const PERIOD_SPECIFIC_TIME = 'specific-time';
 
     public const DEFAULT_TIMEZONE = 'Asia/Kolkata';
@@ -210,7 +220,7 @@ class RuleFilter
         };
     }
 
-    private function matchesKeywords(string $body, array $value, ?string $messageType): bool
+    public function matchesKeywords(string $body, array $value, ?string $messageType): bool
     {
         $keywords = array_values(array_filter((array) ($value['keywords'] ?? []), fn ($k) => is_string($k) && trim($k) !== ''));
         if (! $keywords) {

@@ -22,7 +22,7 @@ class ExpireConversationWindows extends Command
     {
         $count = 0;
         Conversation::withoutGlobalScopes()
-            ->where('is_expired', false)
+            ->where('is_expired', false)->whereIn('channel', Conversation::WINDOW_CHANNELS)
             ->whereNotNull('window_expires_at')
             ->where('window_expires_at', '<=', now())
             ->orderBy('id')

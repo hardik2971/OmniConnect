@@ -11,6 +11,7 @@ use App\Support\Tenant;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
@@ -27,6 +28,7 @@ class AuthenticateConnectorToken
         'invalid' => ['TOKEN_INVALID', 'Invalid API token.', 401],
         'revoked' => ['TOKEN_REVOKED', 'This API token has been revoked.', 401],
         'expired' => ['TOKEN_EXPIRED', 'This API token has expired.', 401],
+        'paused' => ['TOKEN_PAUSED', 'This API token is paused.', 401],
         'ip_not_allowed' => ['IP_NOT_ALLOWED', 'This API token cannot be used from your IP address.', 403],
     ];
 
@@ -120,7 +122,7 @@ class AuthenticateConnectorToken
         if (! $body || $request->isMethod('GET')) {
             return null;
         }
-        $body = array_filter($body, fn ($v) => ! $v instanceof \Illuminate\Http\UploadedFile);
+        $body = array_filter($body, fn ($v) => ! $v instanceof UploadedFile);
         $json = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         return $json === false ? null : mb_substr($json, 0, 2000);

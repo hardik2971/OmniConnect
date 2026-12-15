@@ -8,11 +8,18 @@ use App\Models\BusinessUser;
 use App\Models\User;
 use App\Services\AI\AiImageService;
 use App\Services\AI\ClaudeClient;
+use App\Services\Users\DefaultTeamService;
+use App\Support\Timezones;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class AuthService
 {
+    public const TRIAL_DAYS = 14;
+
+    public const MAX_OWNED_WORKSPACES = 10;
+
     /** Creates the user, their first business and the owner membership. */
     public function register(array $data): array
     {
@@ -26,30 +33,58 @@ class AuthService
                 'is_email_verified' => (bool) ($data['is_email_verified'] ?? false),
             ]);
 
-            $business = Business::create([
+            $business = $this->createBusiness($user, [
                 'name' => $data['business_name'],
-                'email' => $user->email,
                 'phone' => $data['phone_number'] ?? null,
                 'industry' => $data['industry'] ?? null,
-                'owner_user_id' => $user->id,
-                'trial_ends_at' => now()->addDays(14),
-                'timezone' => $data['timezone'] ?? 'Asia/Kolkata',
+                'trial_ends_at' => now()->addDays(self::TRIAL_DAYS),
+                'timezone' => Timezones::normalize($data['timezone'] ?? null) ?? 'Asia/Kolkata',
             ]);
-
-            BusinessUser::create([
-                'business_id' => $business->id,
-                'user_id' => $user->id,
-                'roles' => [Role::Owner->value],
-                'accepted_at' => now(),
-            ]);
-
-            $user->update(['current_business_id' => $business->id]);
-
-            // Default "General" routing team, with the owner as its first member.
-            app(\App\Services\Users\DefaultTeamService::class)->ensure($business->id, $user->id);
 
             return [$user, $business];
         });
+    }
+
+    /**
+     * Another workspace for someone who already has an account. One free trial per person: the new
+     * workspace gets what is left of the trial they started with, and needs its own plan after that.
+     *
+     * @param  array{name: string, business_category?: ?string, team_size?: ?string, timezone?: ?string}  $data
+     */
+    public function createWorkspace(User $user, array $data): Business
+    {
+        return DB::transaction(function () use ($user, $data) {
+            User::query()->lockForUpdate()->find($user->id);
+            $owned = Business::withTrashed()->where('owner_user_id', $user->id)->get(['id', 'trial_ends_at', 'deleted_at']);
+            if ($owned->whereNull('deleted_at')->count() >= self::MAX_OWNED_WORKSPACES) {
+                throw ValidationException::withMessages(['name' => 'You can own up to '.self::MAX_OWNED_WORKSPACES.' workspaces.']);
+            }
+            $trialEndsAt = $owned->isEmpty() ? now()->addDays(self::TRIAL_DAYS) : ($owned->pluck('trial_ends_at')->filter()->min() ?? now());
+
+            return $this->createBusiness($user, [
+                'name' => $data['name'],
+                'business_category' => $data['business_category'] ?? null,
+                'team_size' => $data['team_size'] ?? null,
+                'trial_ends_at' => $trialEndsAt,
+                'timezone' => Timezones::normalize($data['timezone'] ?? null) ?? 'Asia/Kolkata',
+            ]);
+        });
+    }
+
+    /** The business, its owner's membership and the default "General" routing team. */
+    private function createBusiness(User $user, array $attributes): Business
+    {
+        $business = Business::create($attributes + ['email' => $user->email, 'owner_user_id' => $user->id]);
+        BusinessUser::create([
+            'business_id' => $business->id,
+            'user_id' => $user->id,
+            'roles' => [Role::Owner->value],
+            'accepted_at' => now(),
+        ]);
+        $user->update(['current_business_id' => $business->id]);
+        app(DefaultTeamService::class)->ensure($business->id, $user->id);
+
+        return $business;
     }
 
     /** Active memberships for the account picker. */

@@ -5,10 +5,38 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
-/** status: open | pending | solved. One WhatsApp conversation per contact (reopened rather than duplicated). */
+/**
+ * status: open | pending | solved. One conversation per contact and channel (reopened rather than duplicated).
+ * A deleted chat keeps its row, because calls and reports point at it, and comes back empty when the customer writes again.
+ */
 class Conversation extends TenantModel
 {
+    use SoftDeletes;
+
+    public const WHATSAPP = 'whatsapp';
+
+    public const WEBCHAT = 'webchat';
+
+    public const TELEGRAM = 'telegram';
+
+    public const SMS = 'sms';
+
+    public const MESSENGER = 'messenger';
+
+    public const INSTAGRAM = 'instagram';
+
+    /** Every channel and the name people know it by. */
+    public const CHANNELS = [
+        self::WHATSAPP => 'WhatsApp', self::WEBCHAT => 'Website', self::TELEGRAM => 'Telegram',
+        self::SMS => 'SMS', self::MESSENGER => 'Messenger', self::INSTAGRAM => 'Instagram',
+    ];
+
+    /** Channels that only allow answers for 24 hours after the customer's last message. */
+    public const WINDOW_CHANNELS = [self::WHATSAPP, self::MESSENGER, self::INSTAGRAM];
+
     /** 24h customer-service window (WhatsApp). */
     public const WINDOW_HOURS = 24;
 
@@ -27,7 +55,35 @@ class Conversation extends TenantModel
             'first_response_at' => 'datetime',
             'resolved_at' => 'datetime',
             'ai_summary_generated_at' => 'datetime',
+            'history_from' => 'datetime:Y-m-d H:i:s.u',
         ];
+    }
+
+    /** Microseconds, so a message sent right after the chat was deleted isn't hidden with the old ones. */
+    public function setHistoryFromAttribute(mixed $value): void
+    {
+        $this->attributes['history_from'] = $value === null ? null : Carbon::parse($value)->format('Y-m-d H:i:s.u');
+    }
+
+    public function isWebchat(): bool
+    {
+        return $this->channel === self::WEBCHAT;
+    }
+
+    /** WhatsApp has templates, forms, product cards, reactions and calls; the other channels don't. */
+    public function isWhatsapp(): bool
+    {
+        return $this->channel === null || $this->channel === self::WHATSAPP;
+    }
+
+    public function hasWindow(): bool
+    {
+        return in_array($this->channel ?? self::WHATSAPP, self::WINDOW_CHANNELS, true);
+    }
+
+    public function aiChatbot(): BelongsTo
+    {
+        return $this->belongsTo(AiChatbot::class);
     }
 
     public function contact(): BelongsTo
@@ -71,16 +127,16 @@ class Conversation extends TenantModel
         return $this->belongsToMany(Tag::class, 'conversation_tag')->using(ConversationTagLink::class)->withPivot('id')->withTimestamps();
     }
 
-    /** True while the 24h customer-service window is open (free-form messages allowed). */
+    /** True while the 24h customer-service window is open (free-form messages allowed). Some channels have no window. */
     public function isWindowOpen(): bool
     {
-        return $this->window_expires_at !== null && $this->window_expires_at->isFuture();
+        return ! $this->hasWindow() || $this->window_expires_at !== null && $this->window_expires_at->isFuture();
     }
 
     /** open | expired | awaiting_reply (customer never wrote). */
     public function windowState(): string
     {
-        if ($this->last_inbound_at === null) {
+        if ($this->last_inbound_at === null && $this->hasWindow()) {
             return 'awaiting_reply';
         }
 

@@ -4,7 +4,9 @@ namespace App\Services\Commerce;
 
 use App\Models\Business;
 use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\CreemPaymentRequest;
+use App\Models\DiscountCode;
 use App\Models\Message;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -25,6 +27,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * WhatsApp catalog orders: record inbound orders, fulfilment status changes (with notification
@@ -45,7 +48,7 @@ class OrderService
     private function productDetails(Business $business, array $retailerIds): array
     {
         $map = [];
-        $local = Product::where(fn ($q) => $q->whereIn('retailer_id', $retailerIds)->orWhereIn('sku', $retailerIds)->orWhereIn('id', array_filter($retailerIds, fn ($r) => \Illuminate\Support\Str::isUuid($r))))
+        $local = Product::where(fn ($q) => $q->whereIn('retailer_id', $retailerIds)->orWhereIn('sku', $retailerIds)->orWhereIn('id', array_filter($retailerIds, fn ($r) => Str::isUuid($r))))
             ->get(['id', 'sku', 'retailer_id', 'name', 'image_url']);
         foreach ($local as $p) {
             $map[$p->catalogRetailerId()] = ['name' => $p->name, 'image' => $p->image_url];
@@ -130,6 +133,8 @@ class OrderService
             return $order;
         });
 
+        app(DiscountService::class)->applyHeld($order, $conversation);
+
         // Attach an order card to the inbound message so the inbox renders it.
         $payload = (array) ($message->payload ?? []);
         $payload['catalog'] = [
@@ -139,9 +144,9 @@ class OrderService
                 'name' => $i['name'], 'quantity' => $i['quantity'], 'price' => $i['price'], 'currency' => $i['currency'],
                 'image' => $details[$i['retailer_id']]['image'] ?? null,
             ], $items),
-            'total' => $total,
+            'total' => (float) $order->total_amount,
             'currency' => $order->currency,
-        ];
+        ] + ($order->discount_code ? ['discount_code' => $order->discount_code, 'discount' => (float) $order->discount_amount] : []);
         Message::whereKey($message->id)->update(['payload' => json_encode($payload)]);
 
         // Confirm to the customer. A TEMPLATE confirmation arms the delivery gate so the payment
@@ -234,16 +239,30 @@ class OrderService
         }
         $shipping = isset($data['shipping_amount']) ? max(0, (float) $data['shipping_amount']) : 0.0;
         $subtotal = array_reduce($items, fn ($sum, $i) => $sum + $i['price'] * $i['quantity'], 0.0);
-        $conversation = \App\Models\Conversation::where('contact_id', $contact->id)->orderByDesc('updated_at')->first();
+        $conversation = Conversation::where('contact_id', $contact->id)->orderByDesc('updated_at')->first();
         $paymentStatus = $data['payment_status'] ?? CommerceConstants::PAYMENT_UNPAID;
+        $problem = null;
 
-        $order = DB::transaction(function () use ($data, $contact, $conversation, $items, $subtotal, $shipping, $currency, $paymentStatus, $products, $qty) {
+        $order = DB::transaction(function () use ($data, $contact, $conversation, $items, $subtotal, $shipping, $currency, $paymentStatus, $products, $qty, &$problem) {
+            $discount = 0.0;
+            $code = null;
+            if (trim((string) ($data['discount_code'] ?? '')) !== '') {
+                $code = DiscountCode::where('code', DiscountService::normalize($data['discount_code']))->lockForUpdate()->first();
+                $problem = $code ? app(DiscountService::class)->problem($code, $subtotal, $currency, $contact->id) : 'There is no such code.';
+                if ($problem) {
+                    return null;
+                }
+                $discount = DiscountService::amount($code, $subtotal);
+            }
             $order = Order::create([
+                'discount_code_id' => $code?->id,
+                'discount_code' => $code?->code,
+                'discount_amount' => $code ? $discount : null,
                 'conversation_id' => $conversation?->id,
                 'contact_id' => $contact->id,
                 'contact_name' => $contact->name,
                 'contact_phone' => $contact->wa_id ?: trim(($contact->country_code ?? '').($contact->phone ?? '')) ?: null,
-                'total_amount' => round($subtotal + $shipping, 2),
+                'total_amount' => round($subtotal - $discount + $shipping, 2),
                 'shipping_amount' => $shipping > 0 ? $shipping : null,
                 'currency' => $currency,
                 'note' => $data['note'] ?? null,
@@ -269,6 +288,10 @@ class OrderService
 
             return $order;
         });
+
+        if (! $order) {
+            return ['ok' => false, 'error' => $problem, 'status' => 422];
+        }
 
         $sent = ! empty($data['notify']) ? $this->notify($order, 'order_placed')['sent'] : false;
 
@@ -332,11 +355,11 @@ class OrderService
     public static function toCsv(iterable $orders): string
     {
         $fh = fopen('php://temp', 'r+');
-        fputcsv($fh, ['order_id', 'reference', 'ordered_at', 'contact_name', 'contact_phone', 'items', 'total_amount', 'currency', 'status', 'payment_status', 'payment_method', 'payment_reference', 'shipping_address']);
+        fputcsv($fh, ['order_id', 'reference', 'ordered_at', 'contact_name', 'contact_phone', 'items', 'total_amount', 'currency', 'status', 'payment_status', 'payment_method', 'payment_reference', 'shipping_address', 'discount_code', 'discount_amount']);
         foreach ($orders as $o) {
             $items = collect($o->items)->map(fn ($i) => ($i->name ?: $i->retailer_id).' x'.$i->quantity)->implode('; ');
             fputcsv($fh, [$o->id, $o->reference(), optional($o->ordered_at ?? $o->created_at)->toIso8601String(), $o->contact_name, $o->contact_phone,
-                $items, $o->total_amount, $o->currency, $o->status, $o->payment_status, $o->payment_method, $o->payment_reference, $o->shipping_address]);
+                $items, $o->total_amount, $o->currency, $o->status, $o->payment_status, $o->payment_method, $o->payment_reference, $o->shipping_address, $o->discount_code, $o->discount_amount]);
         }
         rewind($fh);
         $csv = stream_get_contents($fh);

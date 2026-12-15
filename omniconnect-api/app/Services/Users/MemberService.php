@@ -35,6 +35,7 @@ class MemberService
             'email' => $u?->email,
             'phone' => $u?->phone_number,
             'country_code' => $u?->country_code,
+            'language' => $u?->language,
             'avatar_url' => $u?->avatar_url,
             'profile_picture' => $u?->avatar_url,
             'roles' => $m->roles ?? [],

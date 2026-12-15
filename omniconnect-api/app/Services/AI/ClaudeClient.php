@@ -4,6 +4,8 @@ namespace App\Services\AI;
 
 use App\Exceptions\ServiceUnavailableException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -18,6 +20,12 @@ class ClaudeClient
     public const ENDPOINT = 'https://api.anthropic.com/v1/messages';
 
     public const OPENAI_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
+
+    /** Figures of the last call, as far as the provider reports them. @var array{model?: ?string, input_tokens?: ?int, output_tokens?: ?int} */
+    public array $usage = [];
+
+    /** Seconds to wait for an answer. */
+    public int $timeout = 90;
 
     /** OpenAI-compatible chat endpoint: OpenAI by default, or OPENAI_BASE_URL (Gemini, Groq, OpenRouter, Ollama…). */
     public static function openAiEndpoint(): string
@@ -48,14 +56,28 @@ class ClaudeClient
      *
      * @throws ServiceUnavailableException when no API key is configured or the API fails.
      */
-    public function complete(string $system, array $messages, int $maxTokens = 1024): string
+    public function complete(string $system, array $messages, int $maxTokens = 1024, ?float $temperature = null): string
     {
+        $this->usage = [];
+
         return $this->provider() === 'openai'
-            ? $this->completeWithOpenAi($system, $messages, $maxTokens)
-            : $this->completeWithAnthropic($system, $messages, $maxTokens);
+            ? $this->completeWithOpenAi($system, $messages, $maxTokens, $temperature)
+            : $this->completeWithAnthropic($system, $messages, $maxTokens, $temperature);
     }
 
-    private function completeWithAnthropic(string $system, array $messages, int $maxTokens): string
+    /** Some models don't take a temperature: ask again without it instead of failing. */
+    private static function post(PendingRequest $http, string $url, array $body): Response
+    {
+        $response = $http->post($url, $body);
+        if ($response->status() === 400 && isset($body['temperature']) && str_contains(strtolower($response->body()), 'temperature')) {
+            unset($body['temperature']);
+            $response = $http->post($url, $body);
+        }
+
+        return $response;
+    }
+
+    private function completeWithAnthropic(string $system, array $messages, int $maxTokens, ?float $temperature): string
     {
         $key = config('services.anthropic.key');
         if (! $key) {
@@ -63,20 +85,22 @@ class ClaudeClient
         }
 
         try {
-            $response = Http::withHeaders([
+            $response = self::post(Http::withHeaders([
                 'x-api-key' => $key,
                 'anthropic-version' => '2023-06-01',
-            ])->acceptJson()->timeout(90)->post(self::ENDPOINT, array_filter([
+            ])->acceptJson()->timeout($this->timeout), self::ENDPOINT, array_filter([
                 'model' => config('services.anthropic.model'),
                 'max_tokens' => $maxTokens,
                 'system' => $system !== '' ? $system : null,
                 'messages' => $messages,
+                'temperature' => $temperature,
             ], fn ($v) => $v !== null));
         } catch (ConnectionException) {
             throw new ServiceUnavailableException('Could not reach the AI service. Please try again.', 502);
         }
 
         $this->throwIfFailed($response);
+        $this->usage = ['model' => $response->json('model'), 'input_tokens' => $response->json('usage.input_tokens'), 'output_tokens' => $response->json('usage.output_tokens')];
 
         return trim(collect($response->json('content', []))
             ->where('type', 'text')
@@ -84,7 +108,7 @@ class ClaudeClient
             ->implode("\n"));
     }
 
-    private function completeWithOpenAi(string $system, array $messages, int $maxTokens): string
+    private function completeWithOpenAi(string $system, array $messages, int $maxTokens, ?float $temperature): string
     {
         $key = config('services.openai.key');
         $endpoint = self::openAiEndpoint();
@@ -100,19 +124,17 @@ class ClaudeClient
         }
 
         try {
-            $response = Http::withToken($key)
-                ->acceptJson()
-                ->timeout(90)
-                ->post($endpoint, [
-                    'model' => config('services.openai.model'),
-                    $limitField => $maxTokens,
-                    'messages' => $chat,
-                ]);
+            $response = self::post(Http::withToken($key)->acceptJson()->timeout($this->timeout), $endpoint, [
+                'model' => config('services.openai.model'),
+                $limitField => $maxTokens,
+                'messages' => $chat,
+            ] + ($temperature === null ? [] : ['temperature' => $temperature]));
         } catch (ConnectionException) {
             throw new ServiceUnavailableException('Could not reach the AI service. Please try again.', 502);
         }
 
         $this->throwIfFailed($response);
+        $this->usage = ['model' => $response->json('model'), 'input_tokens' => $response->json('usage.prompt_tokens'), 'output_tokens' => $response->json('usage.completion_tokens')];
 
         return trim((string) $response->json('choices.0.message.content', ''));
     }

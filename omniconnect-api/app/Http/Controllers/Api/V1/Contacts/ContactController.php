@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 /** /contacts */
 class ContactController extends Controller
@@ -25,6 +26,7 @@ class ContactController extends Controller
             'search' => 'nullable|string|max:100',
             'tag' => 'nullable',
             'source' => 'nullable|string|max:100',
+            'lifecycle_stage' => ['nullable', Rule::in(Contact::LIFECYCLE_STAGES)],
             'segment_id' => 'nullable|uuid',
             'allow_campaign' => 'nullable|in:true,false,1,0',
             'is_blocked' => 'nullable|in:true,false,1,0',
@@ -44,7 +46,7 @@ class ContactController extends Controller
     {
         $contact = Contact::with('tags:tags.id,tags.name')->findOrFail($id);
         $data = $this->contacts->format($contact, $this->mask($request));
-        $data['conversation_id'] = $contact->conversation()->value('id');
+        $data['conversation_id'] = $contact->conversations()->whereNotNull('last_message_at')->orderByDesc('last_message_at')->value('id') ?? $contact->conversation()->value('id');
 
         return ApiResponse::success($data);
     }
@@ -65,7 +67,7 @@ class ContactController extends Controller
         $contact = Contact::findOrFail($id);
         $data = $request->validate($this->rules(false));
         $contact = $this->contacts->update($contact, $data, $request->user());
-        if ($conversation = $contact->conversation()->first()) {
+        foreach ($contact->conversations()->get() as $conversation) {
             app(ConversationService::class)->broadcast($conversation);
         }
 
@@ -154,6 +156,9 @@ class ContactController extends Controller
             'phone' => ['sometimes', 'nullable', 'string', 'max:32'],
             'email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'source' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'company' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'lifecycle_stage' => ['sometimes', 'required', Rule::in(Contact::LIFECYCLE_STAGES)],
+            'is_muted' => ['sometimes', 'boolean'],
             'allow_campaign' => ['sometimes', 'boolean'],
             'tags' => ['sometimes', 'array', 'max:50'],
             'tags.*' => ['string', 'max:100'],

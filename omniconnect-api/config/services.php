@@ -33,6 +33,9 @@ return [
         'key' => env('OPENAI_API_KEY'),
         'model' => env('OPENAI_MODEL', 'gpt-4o-mini'),
         'base_url' => env('OPENAI_BASE_URL'), // empty = OpenAI; set for any OpenAI-compatible provider
+        // Written-out calls always use OpenAI. Only needed when OPENAI_API_KEY belongs to another provider.
+        'transcription_key' => env('OPENAI_TRANSCRIPTION_KEY'),
+        'transcription_model' => env('OPENAI_TRANSCRIPTION_MODEL', 'whisper-1'),
     ],
 
     'anthropic' => [
@@ -69,6 +72,16 @@ return [
         'webhook_url' => env('HUBSPOT_WEBHOOK_URL'),
         'workflow_action_url' => env('HUBSPOT_WORKFLOW_ACTION_URL'),
         'timeline_event_type' => env('HUBSPOT_TIMELINE_EVENT_TYPE'),
+    ],
+    'salesforce' => [
+        'client_id' => env('SALESFORCE_CLIENT_ID'),
+        'client_secret' => env('SALESFORCE_CLIENT_SECRET'),
+        'login_url' => env('SALESFORCE_LOGIN_URL', 'https://login.salesforce.com'),
+    ],
+    'zoho' => [
+        'client_id' => env('ZOHO_CLIENT_ID'),
+        'client_secret' => env('ZOHO_CLIENT_SECRET'),
+        'accounts_url' => env('ZOHO_ACCOUNTS_URL', 'https://accounts.zoho.com'),
     ],
     'shopify' => [
         'api_key' => env('SHOPIFY_API_KEY'),
@@ -125,7 +138,7 @@ return [
         'subject' => env('VAPID_SUBJECT', 'mailto:support@omniconnect.app'),
     ],
     'landing' => ['push_admin_secret' => env('LANDING_PUSH_ADMIN_SECRET')],
-    'support' => ['email' => env('SUPPORT_EMAIL'), 'url' => env('SUPPORT_URL'), 'whatsapp' => env('SUPPORT_WHATSAPP')],
+    'support' => ['email' => env('SUPPORT_EMAIL'), 'desk_secret' => env('SUPPORT_DESK_SECRET'), 'url' => env('SUPPORT_URL'), 'whatsapp' => env('SUPPORT_WHATSAPP')],
 
     // Android push (FCM HTTP v1). `credentials` = service-account JSON file path or raw JSON; the
     // individual fields override it. Delivery is skipped (debug log) when unconfigured.

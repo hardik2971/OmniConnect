@@ -17,6 +17,7 @@ class ShopifyConfig
         'write_orders',
         'read_merchant_managed_fulfillment_orders',
         'read_third_party_fulfillment_orders',
+        'read_products',
     ];
 
     public const STATE_PURPOSE = 'shopify';

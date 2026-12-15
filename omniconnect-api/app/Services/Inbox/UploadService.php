@@ -3,6 +3,7 @@
 namespace App\Services\Inbox;
 
 use App\Models\MediaUpload;
+use App\Support\Tenant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +25,10 @@ class UploadService
     public function store(UploadedFile $file, ?string $forceType, ?string $userId, string $folder = 'uploads'): MediaUpload
     {
         $mime = (string) ($file->getMimeType() ?: $file->getClientMimeType() ?: 'application/octet-stream');
+        // Sound recordings in an MP4 or Ogg container can be detected as video or plain data.
+        if (str_starts_with((string) $file->getClientMimeType(), 'audio/') && in_array($mime, ['video/mp4', 'application/ogg', 'video/ogg'], true)) {
+            $mime = $mime === 'video/mp4' ? 'audio/mp4' : 'audio/ogg';
+        }
         $ext = strtolower($file->getClientOriginalExtension() ?: (string) $file->guessExtension());
         if (in_array($ext, self::BLOCKED_EXTENSIONS, true)) {
             throw ValidationException::withMessages(['file' => 'This file type is not allowed.']);
@@ -38,7 +43,7 @@ class UploadService
         }
 
         $folder = trim(preg_replace('/[^a-z0-9_\-]/i', '', $folder), '-_') ?: 'uploads';
-        $path = $file->storeAs($folder.'/'.\App\Support\Tenant::idOrFail().'/'.now()->format('Y/m'), Str::uuid().($ext ? '.'.$ext : ''), 'public');
+        $path = $file->storeAs($folder.'/'.Tenant::idOrFail().'/'.now()->format('Y/m'), Str::uuid().($ext ? '.'.$ext : ''), 'public');
         if ($path === false) {
             throw ValidationException::withMessages(['file' => 'The file could not be stored.']);
         }

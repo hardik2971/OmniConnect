@@ -2,19 +2,28 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Exceptions\ServiceUnavailableException;
 use App\Exceptions\WhatsAppException;
 use App\Models\Business;
+use App\Models\MediaUpload;
 use App\Models\MessageTemplate;
 use App\Models\TemplateCatalog;
 use App\Models\User;
+use App\Support\SafeUrlFetcher;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Message templates: local rows mirrored to Meta (WABA /message_templates). Create submits to Meta when the
  * channel is connected (otherwise a DRAFT is kept), sync pulls Meta's list, import builds a template from the
  * seeded catalog (media headers get a sample handle through the resumable upload API).
+ *
+ * A media header may carry our own `media_url` (the uploaded file). Meta never sees that key: the file is sent as
+ * the review sample, and the link is used again when a message goes out.
  */
 class TemplateService
 {
@@ -88,14 +97,149 @@ class TemplateService
                     }
                 }
                 $c['buttons'] = $buttons;
+                $this->checkButtonCounts($buttons, "components.$i.buttons");
+            }
+            if ($type === 'CAROUSEL') {
+                if ($category === 'AUTHENTICATION') {
+                    throw ValidationException::withMessages(["components.$i.type" => 'Authentication templates can\'t have a carousel.']);
+                }
+                $c['cards'] = $this->validateCards((array) ($c['cards'] ?? []), "components.$i.cards");
             }
             $out[] = $c;
         }
         if (! isset($types['BODY'])) {
             throw ValidationException::withMessages(['components' => 'A BODY component is required.']);
         }
+        if (isset($types['CAROUSEL']) && array_intersect_key($types, ['HEADER' => 1, 'FOOTER' => 1, 'BUTTONS' => 1])) {
+            throw ValidationException::withMessages(['components' => 'A carousel has only a message text above its cards: remove the header, footer and buttons.']);
+        }
 
         return $out;
+    }
+
+    /** Meta's caps per kind of button (quick replies are only capped by the total). */
+    private function checkButtonCounts(array $buttons, string $key): void
+    {
+        $count = array_count_values(array_column($buttons, 'type'));
+        foreach (['URL' => [2, 'website'], 'PHONE_NUMBER' => [1, 'call'], 'COPY_CODE' => [1, 'copy code']] as $type => [$max, $label]) {
+            if (($count[$type] ?? 0) > $max) {
+                throw ValidationException::withMessages([$key => "WhatsApp allows at most $max $label ".Str::plural('button', $max).'.']);
+            }
+        }
+    }
+
+    /** 2 to 10 cards: each a picture or video, an optional text and 1 or 2 buttons, all built the same way. */
+    private function validateCards(array $cards, string $key): array
+    {
+        $fail = fn (string $at, string $message) => throw ValidationException::withMessages([$at => $message]);
+        $cards = array_values($cards);
+        if (count($cards) < 2 || count($cards) > 10) {
+            $fail($key, 'A carousel needs 2 to 10 cards.');
+        }
+        $shape = null;
+        foreach ($cards as $i => $card) {
+            $at = "$key.$i";
+            $n = 'Card '.($i + 1);
+            $parts = [];
+            foreach ((array) ($card['components'] ?? []) as $part) {
+                $type = strtoupper((string) ($part['type'] ?? ''));
+                if (! in_array($type, ['HEADER', 'BODY', 'BUTTONS'], true) || isset($parts[$type])) {
+                    $fail($at, "$n can have one picture or video, one text and one set of buttons.");
+                }
+                $parts[$type] = ['type' => $type] + $part;
+            }
+            $format = strtoupper((string) ($parts['HEADER']['format'] ?? ''));
+            if (! in_array($format, ['IMAGE', 'VIDEO'], true)) {
+                $fail($at, "$n needs a picture or a video.");
+            }
+            $parts['HEADER']['format'] = $format;
+            $text = trim((string) ($parts['BODY']['text'] ?? ''));
+            if (mb_strlen($text) > 160) {
+                $fail($at, 'The text of card '.($i + 1).' can be at most 160 characters.');
+            }
+            if ($text === '') {
+                unset($parts['BODY']);
+            }
+            $buttons = array_values((array) ($parts['BUTTONS']['buttons'] ?? []));
+            if (! $buttons || count($buttons) > 2) {
+                $fail($at, "$n needs 1 or 2 buttons.");
+            }
+            foreach ($buttons as $j => $b) {
+                $buttons[$j]['type'] = $type = strtoupper((string) ($b['type'] ?? ''));
+                if (! in_array($type, ['QUICK_REPLY', 'URL', 'PHONE_NUMBER'], true)) {
+                    $fail($at, 'A card button can be a quick reply, a website or a call.');
+                }
+                $label = trim((string) ($b['text'] ?? ''));
+                if ($label === '' || mb_strlen($label) > 25) {
+                    $fail($at, 'Every button on card '.($i + 1).' needs a text of at most 25 characters.');
+                }
+            }
+            $parts['BUTTONS']['buttons'] = $buttons;
+            $mine = [$format, isset($parts['BODY']), array_column($buttons, 'type')];
+            if ($shape !== null && $mine !== $shape) {
+                $fail($at, "$n differs from card 1. All cards need the same kind of media, the same buttons, and a text on all or none.");
+            }
+            $shape ??= $mine;
+            $cards[$i] = ['components' => array_values(array_filter([$parts['HEADER'], $parts['BODY'] ?? null, $parts['BUTTONS']]))];
+        }
+
+        return $cards;
+    }
+
+    /** Things a draft may still miss but Meta's review can't do without. */
+    private function assertReviewable(array $components): void
+    {
+        $blocks = [['', $components]];
+        foreach ($components as $c) {
+            foreach (($c['type'] ?? '') === 'CAROUSEL' ? $c['cards'] : [] as $i => $card) {
+                $blocks[] = ['Card '.($i + 1).': ', $card['components']];
+            }
+        }
+        foreach ($blocks as [$where, $parts]) {
+            foreach ($parts as $part) {
+                if ($where && $part['type'] === 'HEADER' && empty($part['media_url']) && empty($part['example']['header_handle'])) {
+                    throw ValidationException::withMessages(['components' => $where.'add the '.($part['format'] === 'VIDEO' ? 'video' : 'picture').'.']);
+                }
+                foreach ($part['buttons'] ?? [] as $b) {
+                    if (($b['type'] ?? '') === 'URL' && str_contains((string) ($b['url'] ?? ''), '{{') && empty($b['example'])) {
+                        throw ValidationException::withMessages(['components' => $where.'give a full sample address for the website button with a variable.']);
+                    }
+                }
+            }
+        }
+    }
+
+    /** The components as Meta takes them: without our own `media_url`. */
+    private function forMeta(array $components): array
+    {
+        foreach ($components as &$c) {
+            unset($c['media_url']);
+            foreach ($c['cards'] ?? [] as $i => $card) {
+                $c['cards'][$i]['components'] = $this->forMeta($card['components'] ?? []);
+            }
+        }
+
+        return $components;
+    }
+
+    /** Keeps our file links when Meta's copy of a template replaces ours. */
+    private function keepMediaUrls(array $new, array $old): array
+    {
+        $old = collect($old)->keyBy(fn ($c) => strtoupper((string) ($c['type'] ?? '')));
+        foreach ($new as &$c) {
+            $was = $old[strtoupper((string) ($c['type'] ?? ''))] ?? null;
+            if (! $was) {
+                continue;
+            }
+            if (! empty($was['media_url']) && strtoupper((string) ($was['format'] ?? '')) === strtoupper((string) ($c['format'] ?? ''))) {
+                $c['media_url'] = $was['media_url'];
+            }
+            foreach ($c['cards'] ?? [] as $i => $card) {
+                $c['cards'][$i]['components'] = $this->keepMediaUrls($card['components'] ?? [], $was['cards'][$i]['components'] ?? []);
+            }
+        }
+
+        return $new;
     }
 
     public function create(Business $b, array $data, ?User $actor): array
@@ -120,12 +264,13 @@ class TemplateService
 
         $submitted = false;
         if (($data['submit'] ?? true) && $b->waba_id && $b->access_token) {
+            $this->assertReviewable($components);
             $components = $row['components'] = $this->withMediaSamples($b, $components);
             $res = $this->cloud->graph($b, 'POST', $b->waba_id.'/message_templates', array_filter([
                 'name' => $name,
                 'language' => $language,
                 'category' => $category,
-                'components' => $components,
+                'components' => $this->forMeta($components),
                 'parameter_format' => strtoupper($row['parameter_format']) === 'NAMED' ? 'NAMED' : null,
                 'allow_category_change' => $data['allow_category_change'] ?? null,
             ], fn ($v) => $v !== null));
@@ -154,6 +299,11 @@ class TemplateService
         }
         $metaChange = array_intersect_key($updates, array_flip(['components', 'category']));
         if ($metaChange && $t->meta_template_id) {
+            if (isset($updates['components'])) {
+                $this->assertReviewable($updates['components']);
+                $updates['components'] = $this->withMediaSamples($b, $updates['components']);
+                $metaChange['components'] = $this->forMeta($updates['components']);
+            }
             $this->cloud->graph($b, 'POST', $t->meta_template_id, $metaChange);
             $updates['status'] = 'PENDING';
             $updates['rejected_reason'] = null;
@@ -162,14 +312,15 @@ class TemplateService
             if (! $b->waba_id || ! $b->access_token) {
                 throw ValidationException::withMessages(['submit' => 'Connect a WhatsApp number in Settings › WhatsApp channel before submitting templates for review.']);
             }
-            $components = $this->withMediaSamples($b, $updates['components'] ?? $t->components ?? []);
+            $components = $updates['components'] ?? $t->components ?? [];
+            $this->assertReviewable($components);
+            $components = $this->withMediaSamples($b, $components);
             $res = $this->cloud->graph($b, 'POST', $b->waba_id.'/message_templates', array_filter([
-                'name' => $t->name, 'language' => $t->language, 'category' => $category, 'components' => $components,
+                'name' => $t->name, 'language' => $t->language, 'category' => $category, 'components' => $this->forMeta($components),
                 'parameter_format' => strtoupper((string) $t->parameter_format) === 'NAMED' ? 'NAMED' : null,
                 'allow_category_change' => $data['allow_category_change'] ?? null,
             ], fn ($v) => $v !== null));
-            $updates += [
-                'components' => $components,
+            $updates = ['components' => $components] + $updates + [
                 'meta_template_id' => $res['id'] ?? null,
                 'status' => strtoupper((string) ($res['status'] ?? 'PENDING')),
                 'category' => strtoupper((string) ($res['category'] ?? $category)),
@@ -182,22 +333,58 @@ class TemplateService
         return $t;
     }
 
-    /** Meta reviews a media header only with a sample file: attach a generated one when none was given (best effort). */
+    /**
+     * Meta reviews a media header only with a sample file: the chosen file (`media_url`), else a generated one.
+     * A generated sample is best effort; a file the user chose must arrive, or they should know.
+     */
     private function withMediaSamples(Business $b, array $components): array
     {
         foreach ($components as &$c) {
-            if (strtoupper((string) ($c['type'] ?? '')) === 'HEADER' && in_array(strtoupper((string) ($c['format'] ?? '')), ['IMAGE', 'DOCUMENT', 'VIDEO'], true)
-                && empty($c['example']['header_handle'])) {
-                try {
-                    $c['example'] = ['header_handle' => [$this->sampleHeaderHandle($b, strtoupper((string) $c['format']))]];
-                } catch (\Throwable $e) {
-                    Log::info('Template sample header upload skipped', ['error' => $e->getMessage()]);
-                }
+            foreach ($c['cards'] ?? [] as $i => $card) {
+                $c['cards'][$i]['components'] = $this->withMediaSamples($b, $card['components'] ?? []);
+            }
+            $format = strtoupper((string) ($c['format'] ?? ''));
+            if (strtoupper((string) ($c['type'] ?? '')) !== 'HEADER' || ! in_array($format, ['IMAGE', 'DOCUMENT', 'VIDEO'], true) || ! empty($c['example']['header_handle'])) {
+                continue;
+            }
+            if (! empty($c['media_url'])) {
+                $c['example'] = ['header_handle' => [$this->resumableUpload($b, ...$this->fileAt((string) $c['media_url']))]];
+
+                continue;
+            }
+            try {
+                $c['example'] = ['header_handle' => [$this->sampleHeaderHandle($b, $format)]];
+            } catch (\Throwable $e) {
+                Log::info('Template sample header upload skipped', ['error' => $e->getMessage()]);
             }
         }
         unset($c);
 
         return $components;
+    }
+
+    /**
+     * Content and type of a chosen file: read from our own storage when it was uploaded here, else fetched.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function fileAt(string $url): array
+    {
+        $upload = MediaUpload::query()->where('path', Str::after($url, '/storage/'))->first();
+        if ($upload && $upload->publicUrl() === $url && ($bytes = Storage::disk($upload->disk)->get($upload->path)) !== null) {
+            return [$bytes, (string) $upload->mime_type];
+        }
+        try {
+            $response = app(SafeUrlFetcher::class)->get($url, 16 * 1024 * 1024);
+        } catch (\InvalidArgumentException|ConnectionException) {
+            $response = null;
+        }
+        $mime = strtolower(trim((string) strtok((string) $response?->header('Content-Type'), ';')));
+        if (! $response?->successful() || ! preg_match('#^(image/(jpeg|png)|video/(mp4|3gpp)|application/pdf)$#', $mime)) {
+            throw ValidationException::withMessages(['components' => 'The picture or video at '.Str::limit($url, 80).' could not be read. Upload the file instead.']);
+        }
+
+        return [$response->body(), $mime];
     }
 
     public function delete(Business $b, MessageTemplate $t): void
@@ -241,7 +428,7 @@ class TemplateService
                     'meta_template_id' => $row['id'] ?? $t->meta_template_id,
                     'status' => strtoupper((string) ($row['status'] ?? 'PENDING')),
                     'category' => strtoupper((string) ($row['category'] ?? $t->category ?? 'UTILITY')),
-                    'components' => $row['components'] ?? $t->components ?? [],
+                    'components' => isset($row['components']) ? $this->keepMediaUrls($row['components'], $t->components ?? []) : ($t->components ?? []),
                     'parameter_format' => strtolower((string) ($row['parameter_format'] ?? 'positional')),
                     'rejected_reason' => ($row['rejected_reason'] ?? 'NONE') !== 'NONE' ? mb_substr((string) $row['rejected_reason'], 0, 255) : null,
                     'synced_at' => now(),
@@ -340,7 +527,7 @@ class TemplateService
     {
         $appId = (string) config('services.meta.app_id');
         if ($appId === '') {
-            throw new \App\Exceptions\ServiceUnavailableException('Media uploads to Meta need META_APP_ID to be configured.');
+            throw new ServiceUnavailableException('Media uploads to Meta need META_APP_ID to be configured.');
         }
         $token = $this->cloud->token($b);
         $session = $this->cloud->graph($b, 'POST', $appId.'/uploads?'.http_build_query(['file_length' => strlen($bytes), 'file_type' => $mime]));
