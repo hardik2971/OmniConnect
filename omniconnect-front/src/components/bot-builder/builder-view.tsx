@@ -5,25 +5,30 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  addEdge, Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow,
+  addEdge, Background, BackgroundVariant, Controls, MiniMap, Panel, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow,
   type Connection, type Edge,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import { AnimatePresence, motion } from "framer-motion"
-import { AlertTriangle, ArrowLeft, Download, Plus, Save, Settings2, X } from "lucide-react"
+import { AlertTriangle, ArrowLeft, Download, LayoutGrid, Play, Plus, Redo2, Rocket, Save, Settings2, Sparkles, Undo2, X } from "lucide-react"
 import { toast } from "sonner"
-import { botApi } from "@/api/automations.api"
+import { botApi, type GeneratedFlow } from "@/api/automations.api"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Dialog, Sheet } from "@/components/ui/dialog"
-import { Field, Select, Textarea } from "@/components/ui/input"
-import { ChipInput } from "@/components/shared/chip-input"
+import { Sheet } from "@/components/ui/dialog"
+import { confirm } from "@/components/shared/confirm"
 import { ErrorState } from "@/components/shared/states"
+import { AiEditDialog } from "@/components/bot-builder/ai-edit-dialog"
 import { BotNode } from "@/components/bot-builder/bot-node"
+import { BuilderContext } from "@/components/bot-builder/builder-context"
+import { FlowSettingsDialog, startsWith } from "@/components/bot-builder/flow-settings"
 import { Inspector } from "@/components/bot-builder/inspector"
+import { Simulator } from "@/components/bot-builder/simulator"
+import { useHistory } from "@/components/bot-builder/use-history"
+import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import { NODE_SPECS, PALETTE_GROUPS, outputsFor, rows, text, type BotNodeKind } from "@/components/bot-builder/node-types"
-import { edgeDefaults, flowProblems, toCanvas, toGraph, type FlowNode } from "@/components/bot-builder/graph"
+import { arrange, editedCanvas, edgeDefaults, flowProblems, toCanvas, toGraph, type FlowNode } from "@/components/bot-builder/graph"
 import { errorMessage } from "@/lib/http"
 import { cn, downloadBlob, uid } from "@/lib/utils"
 import type { BotFlow } from "@/types/models"
@@ -90,61 +95,10 @@ function freeSpot(pos: { x: number; y: number }, nodes: FlowNode[]) {
   return p
 }
 
-function SettingsDialog({ flow, open, onClose, onSaved }: { flow: BotFlow; open: boolean; onClose: () => void; onSaved: (f: BotFlow) => void }) {
-  const [keywords, setKeywords] = useState<string[]>(flow.trigger_keywords ?? [])
-  const [match, setMatch] = useState<"exact" | "contains">(flow.trigger_match === "contains" ? "contains" : "exact")
-  const [description, setDescription] = useState(flow.description ?? "")
-  const [busy, setBusy] = useState(false)
-  const save = async () => {
-    setBusy(true)
-    try {
-      onSaved(await botApi.update(flow.id, { trigger_keywords: keywords, trigger_match: match, description: description.trim() || null }))
-      toast.success("Chatbot settings saved")
-      onClose()
-    } catch (e) {
-      toast.error(errorMessage(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Chatbot settings"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button loading={busy} onClick={save}>
-            Save settings
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <Field label="Start keywords" hint="While the chatbot is live, a customer message matching one of these starts it. Leave empty to start it only from a rule or an agent.">
-          <ChipInput value={keywords} onChange={setKeywords} placeholder="track, order status" />
-        </Field>
-        <Field label="Match">
-          <Select value={match} onChange={(e) => setMatch(e.target.value as "exact" | "contains")}>
-            <option value="exact">The whole message is the keyword</option>
-            <option value="contains">The message contains the keyword</option>
-          </Select>
-        </Field>
-        <Field label="Description">
-          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} className="min-h-[70px]" maxLength={5000} />
-        </Field>
-      </div>
-    </Dialog>
-  )
-}
-
 function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
   const qc = useQueryClient()
   const [flow, setFlow] = useState(initialFlow)
-  const initial = useMemo(() => toCanvas(initialFlow), [initialFlow])
+  const initial = useMemo(() => toCanvas(initialFlow.draft ?? initialFlow), [initialFlow])
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(initial.nodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initial.edges)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -159,7 +113,25 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
   const selected = nodes.find((n) => n.id === selectedId) ?? null
   const isDesktop = useIsDesktop()
   const [paletteOpen, setPaletteOpen] = useState(false)
-  const problems = useMemo(() => flowProblems(nodes, edges), [nodes, edges])
+  const [dryRun, setDryRun] = useState(false)
+  const [visited, setVisited] = useState<string[]>([])
+  const [aiOpen, setAiOpen] = useState(false)
+  const aiEnabled = useAiEnabled()
+  const [hasDraft, setHasDraft] = useState(!!initialFlow.draft)
+  const problems = useMemo(() => flowProblems(nodes, edges, flow.trigger_type), [nodes, edges, flow.trigger_type])
+  const starts = startsWith(flow)
+  const builder = useMemo(() => ({ visited: new Set(dryRun ? visited : []), startsWith: starts }), [dryRun, visited, starts])
+  const show = useCallback(
+    (s: { nodes: FlowNode[]; edges: Edge[] }) => {
+      setNodes(s.nodes)
+      setEdges(s.edges)
+      setSelectedId(s.nodes.find((n) => n.selected)?.id ?? null)
+      setDirty(true)
+    },
+    [setNodes, setEdges],
+  )
+  const history = useHistory(show)
+  const { remember, undo, redo, forget } = history
   const variables = useMemo(
     () =>
       Array.from(
@@ -185,11 +157,12 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
     (c: Connection) => {
       if (!c.source || !c.target || c.source === c.target) return
       const handle = c.sourceHandle ?? "next"
+      remember()
       // One edge per output: re-wiring an output replaces its old edge.
       setEdges((eds) => addEdge({ ...c, sourceHandle: handle, id: `e-${uid()}`, ...edgeDefaults }, eds.filter((e) => !(e.source === c.source && (e.sourceHandle ?? "next") === handle))))
       setDirty(true)
     },
-    [setEdges],
+    [setEdges, remember],
   )
 
   const addNode = (kind: BotNodeKind, dropAt?: { x: number; y: number }) => {
@@ -202,26 +175,36 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
     const base = dropAt ?? (anchor ? { x: anchor.position.x + GAP_X, y: anchor.position.y } : rf.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }))
     const position = freeSpot(base, nodes)
     const handle = !dropAt && anchor ? freeHandle(anchor, edges) : null
+    remember()
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), { id, type: kind, position, data, selected: true }])
     if (anchor && handle) setEdges((es) => [...es, { id: `e-${uid()}`, source: anchor.id, sourceHandle: handle, target: id, ...edgeDefaults }])
     setSelectedId(id)
     setDirty(true)
   }
 
-  const persist = useCallback(async () => {
-    const graph = toGraph(nodes, edges)
-    if (name.trim() && name.trim() !== flow.name) await botApi.update(flow.id, { name: name.trim() })
-    const saved = await botApi.save(flow.id, graph)
-    const next = toCanvas(saved)
-    // Keep the canvas where the user left it: saved nodes get server ids, positions are unchanged.
-    setNodes(next.nodes)
-    setEdges(next.edges)
-    setSelectedId(null)
-    setFlow((f) => ({ ...f, ...saved, name: name.trim() || f.name }))
-    setDirty(false)
-    qc.invalidateQueries({ queryKey: ["bot-flows"] })
-    return saved
-  }, [nodes, edges, name, flow.id, flow.name, qc, setNodes, setEdges])
+  /** A live chatbot is saved as a draft beside the published version; `publish` replaces that version. */
+  const persist = useCallback(
+    async (publish: boolean) => {
+      const graph = toGraph(nodes, edges)
+      if (name.trim() && name.trim() !== flow.name) await botApi.update(flow.id, { name: name.trim() })
+      const asDraft = active && !publish
+      const saved = await (asDraft ? botApi.saveDraft : publish ? botApi.publish : botApi.save)(flow.id, graph)
+      if (!asDraft) {
+        // New steps get server ids; positions are unchanged, so the canvas stays where the user left it.
+        const next = toCanvas(saved)
+        setNodes(next.nodes)
+        setEdges(next.edges)
+        setSelectedId(null)
+        setVisited([])
+        forget()
+      }
+      setHasDraft(asDraft)
+      setFlow((f) => ({ ...f, ...saved, name: name.trim() || f.name }))
+      setDirty(false)
+      qc.invalidateQueries({ queryKey: ["bot-flows"] })
+    },
+    [nodes, edges, name, flow.id, flow.name, active, qc, setNodes, setEdges, forget],
+  )
 
   const save = useCallback(async () => {
     if (!name.trim()) {
@@ -230,25 +213,73 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
     }
     setSaving(true)
     try {
-      await persist()
-      toast.success(problems.length ? "Chatbot saved as a draft. Fix the highlighted steps before going live." : "Chatbot saved")
+      await persist(false)
+      toast.success(
+        active ? "Draft saved. Customers see it once you publish." : problems.length ? "Chatbot saved as a draft. Fix the highlighted steps before going live." : "Chatbot saved",
+      )
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
       setSaving(false)
     }
-  }, [persist, problems.length, name])
+  }, [persist, problems.length, name, active])
+
+  const discard = async () => {
+    if (!(await confirm({ title: "Discard the unpublished changes?", description: "The builder goes back to the version customers use now.", danger: true, confirmLabel: "Discard changes" }))) return
+    try {
+      const saved = await botApi.discardDraft(flow.id)
+      const next = toCanvas(saved)
+      setNodes(next.nodes)
+      setEdges(next.edges)
+      setSelectedId(null)
+      setFlow((f) => ({ ...f, ...saved }))
+      setHasDraft(false)
+      setDirty(false)
+      forget()
+      qc.invalidateQueries({ queryKey: ["bot-flows"] })
+      toast.success("Changes discarded")
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+
+  const tidy = () => {
+    remember()
+    setNodes((ns) => arrange(ns, edges))
+    setDirty(true)
+    setTimeout(() => void rf.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }), 50)
+  }
+
+  const applyAiEdit = (answer: GeneratedFlow) => {
+    const next = editedCanvas(answer, nodes)
+    remember()
+    show(next)
+    setTimeout(() => void rf.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }), 50)
+    toast.success("Changed on the canvas. Check it, then save it or undo it.")
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault()
         void save()
+        return
+      }
+      // While typing, Ctrl+Z belongs to the field.
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))
+      if (!(e.ctrlKey || e.metaKey) || typing) return
+      const key = e.key.toLowerCase()
+      if (key === "y" || (key === "z" && e.shiftKey)) {
+        e.preventDefault()
+        redo()
+      } else if (key === "z") {
+        e.preventDefault()
+        undo()
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [save])
+  }, [save, undo, redo])
 
   const toggleActive = async (v: boolean) => {
     if (v && problems.length) {
@@ -258,10 +289,10 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
     }
     setToggling(true)
     try {
-      if (v && dirty) await persist()
-      await botApi.update(flow.id, { is_active: v })
+      if (v) await persist(true)
+      else await botApi.update(flow.id, { is_active: false })
       setActive(v)
-      toast.success(v ? "Chatbot is live" : "Chatbot switched to draft")
+      toast.success(!v ? "Chatbot switched off" : active ? "Published. New messages use this version." : "Chatbot is live")
       qc.invalidateQueries({ queryKey: ["bot-flows"] })
     } catch (e) {
       toast.error(errorMessage(e))
@@ -272,7 +303,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
 
   const exportJson = () => {
     const graph = toGraph(nodes, edges)
-    const body = { name, description: flow.description ?? null, trigger_keywords: flow.trigger_keywords ?? null, trigger_match: flow.trigger_match ?? "exact", ...graph }
+    const body = { name, description: flow.description ?? null, trigger_keywords: flow.trigger_keywords ?? null, trigger_match: flow.trigger_match ?? "exact", trigger_type: flow.trigger_type ?? "keyword", ...graph }
     downloadBlob(new Blob([JSON.stringify(body, null, 2)], { type: "application/json" }), `${name || "chatbot"}.json`)
   }
 
@@ -281,7 +312,10 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
       flowId={flow.id}
       node={selected}
       variables={variables}
+      startsWith={starts}
+      onEditStart={() => setSettingsOpen(true)}
       onChange={(data) => {
+        remember(`edit-${selected.id}`)
         const outs = outputsFor(selected.type as BotNodeKind, data).map((o) => o.id)
         setNodes((ns) => ns.map((n) => (n.id === selected.id ? { ...n, data } : n)))
         // Drop edges whose output disappeared (a removed button, rule or status code).
@@ -289,6 +323,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
         setDirty(true)
       }}
       onDelete={() => {
+        remember()
         setNodes((ns) => ns.filter((n) => n.id !== selected.id))
         setEdges((es) => es.filter((e) => e.source !== selected.id && e.target !== selected.id))
         setSelectedId(null)
@@ -296,6 +331,8 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
       }}
     />
   ) : null
+
+  const simulator = <Simulator flowId={flow.id} graph={() => toGraph(nodes, edges)} onVisited={setVisited} />
 
   return (
     <div className="flex h-[calc(100dvh-4rem)] min-h-0 flex-col">
@@ -321,8 +358,24 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
         <Button variant="outline" size="sm" className="md:hidden" onClick={() => setPaletteOpen(true)}>
           <Plus /> Add step
         </Button>
+        {aiEnabled && (
+          <Button variant="ghost" size="sm" onClick={() => setAiOpen(true)}>
+            <Sparkles className="text-accent" /> Change with AI
+          </Button>
+        )}
+        <Button
+          variant={dryRun ? "outline" : "ghost"}
+          size="sm"
+          aria-pressed={dryRun}
+          onClick={() => {
+            setDryRun((o) => !o)
+            setVisited([])
+          }}
+        >
+          <Play /> Dry run
+        </Button>
         <label className="flex items-center gap-2 text-sm">
-          <Switch checked={active} disabled={toggling} onCheckedChange={toggleActive} label={active ? "Switch chatbot to draft" : "Make chatbot live"} /> {active ? "Live" : "Draft"}
+          <Switch checked={active} disabled={toggling} onCheckedChange={toggleActive} label={active ? "Switch chatbot off" : "Make chatbot live"} /> {active ? "Live" : "Draft"}
         </label>
         <Button variant="ghost" size="icon-sm" aria-label="Chatbot settings" onClick={() => setSettingsOpen(true)}>
           <Settings2 />
@@ -330,10 +383,23 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
         <Button variant="ghost" size="icon-sm" aria-label="Export as JSON" onClick={exportJson}>
           <Download />
         </Button>
-        <Button onClick={save} loading={saving} variant={dirty ? "primary" : "outline"}>
-          <Save /> {dirty ? "Save changes" : "Saved"}
+        <Button onClick={save} loading={saving} variant={dirty && !active ? "primary" : "outline"} disabled={active && !dirty}>
+          <Save /> {active ? (dirty ? "Save draft" : hasDraft ? "Draft saved" : "Saved") : dirty ? "Save changes" : "Saved"}
         </Button>
+        {active && (
+          <Button onClick={() => toggleActive(true)} loading={toggling} disabled={!dirty && !hasDraft}>
+            <Rocket /> Publish
+          </Button>
+        )}
       </div>
+      {hasDraft && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-accent-soft px-4 py-2 text-[13px]">
+          <span className="flex-1">{active ? "This is an unpublished draft. Customers still get the published version." : "You have unpublished changes."}</span>
+          <Button variant="ghost" size="sm" onClick={discard}>
+            Discard changes
+          </Button>
+        </div>
+      )}
       <AnimatePresence initial={false}>
         {issuesOpen && problems.length > 0 && (
           <motion.div
@@ -375,34 +441,65 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
             if (kind in NODE_SPECS && kind !== "start") addNode(kind as BotNodeKind, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
           }}
         >
-          <ReactFlow<FlowNode, Edge>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={(c) => {
-              // The Start node is created with deletable: false, so it can't be removed.
-              onNodesChange(c)
-              if (Array.from(c).some((x) => x.type !== "select" && x.type !== "dimensions")) setDirty(true)
-            }}
-            onEdgesChange={(c) => {
-              onEdgesChange(c)
-              if (Array.from(c).some((x) => x.type === "remove")) setDirty(true)
-            }}
-            onConnect={onConnect}
-            onSelectionChange={({ nodes: sel }) => setSelectedId(sel.length === 1 ? sel[0].id : null)}
-            onPaneClick={() => setSelectedId(null)}
-            deleteKeyCode={["Delete", "Backspace"]}
-            fitView
-            fitViewOptions={{ padding: 0.3, maxZoom: 1 }}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
-            <Controls position="bottom-left" className="pointer-coarse:[&_button]:!size-10" />
-            <MiniMap pannable zoomable className="!hidden lg:!block" nodeColor="var(--primary)" maskColor="color-mix(in oklab, var(--bg) 70%, transparent)" />
-          </ReactFlow>
+          <BuilderContext.Provider value={builder}>
+            <ReactFlow<FlowNode, Edge>
+              nodes={nodes}
+              onNodeDragStart={() => remember()}
+              onBeforeDelete={async ({ nodes: gone, edges: cut }) => {
+                if (gone.length || cut.length) remember()
+                return true
+              }}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onNodesChange={(c) => {
+                // The Start node is created with deletable: false, so it can't be removed.
+                onNodesChange(c)
+                if (Array.from(c).some((x) => x.type !== "select" && x.type !== "dimensions")) setDirty(true)
+              }}
+              onEdgesChange={(c) => {
+                onEdgesChange(c)
+                if (Array.from(c).some((x) => x.type === "remove")) setDirty(true)
+              }}
+              onConnect={onConnect}
+              onSelectionChange={({ nodes: sel }) => setSelectedId(sel.length === 1 ? sel[0].id : null)}
+              onPaneClick={() => setSelectedId(null)}
+              deleteKeyCode={["Delete", "Backspace"]}
+              fitView
+              fitViewOptions={{ padding: 0.3, maxZoom: 1 }}
+              proOptions={{ hideAttribution: true }}
+            >
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
+              <Controls position="bottom-left" className="pointer-coarse:[&_button]:!size-10" />
+              <Panel position="top-left" className="flex gap-0.5 rounded-xl border border-border bg-surface p-1 shadow-soft">
+                <Button variant="ghost" size="icon-sm" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={undo}>
+                  <Undo2 />
+                </Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={redo}>
+                  <Redo2 />
+                </Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Arrange steps" title="Arrange steps" onClick={tidy}>
+                  <LayoutGrid />
+                </Button>
+              </Panel>
+              <MiniMap pannable zoomable className="!hidden lg:!block" nodeColor="var(--primary)" maskColor="color-mix(in oklab, var(--bg) 70%, transparent)" />
+            </ReactFlow>
+          </BuilderContext.Provider>
         </div>
         <AnimatePresence initial={false}>
-          {selected && isDesktop && (
+          {dryRun && isDesktop && (
+            <motion.aside
+              key="dry-run"
+              aria-label="Dry run"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 360, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={{ type: "spring", stiffness: 360, damping: 36 }}
+              className="scrollbar-thin shrink-0 overflow-y-auto overflow-x-hidden border-l border-border bg-surface"
+            >
+              <div className="h-full w-[360px]">{simulator}</div>
+            </motion.aside>
+          )}
+          {selected && isDesktop && !dryRun && (
             <motion.aside
               key="inspector"
               initial={{ width: 0, opacity: 0 }}
@@ -428,18 +525,22 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
               />
             </div>
           </Sheet>
-          <Sheet open={!!selected} onClose={() => setSelectedId(null)} title="Edit step">
+          <Sheet open={!!selected && !dryRun} onClose={() => setSelectedId(null)} title="Edit step">
             {inspector ?? <span />}
+          </Sheet>
+          <Sheet open={dryRun} onClose={() => setDryRun(false)} title="Try the chatbot">
+            {simulator}
           </Sheet>
         </>
       )}
-      <SettingsDialog
+      <AiEditDialog open={aiOpen} onClose={() => setAiOpen(false)} graph={() => toGraph(nodes, edges)} onChanged={applyAiEdit} />
+      <FlowSettingsDialog
         key={`${flow.id}-${settingsOpen}`}
         flow={flow}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSaved={(f) => {
-          setFlow((cur) => ({ ...cur, trigger_keywords: f.trigger_keywords, trigger_match: f.trigger_match, description: f.description }))
+          setFlow((cur) => ({ ...cur, trigger_type: f.trigger_type, trigger_keywords: f.trigger_keywords, trigger_match: f.trigger_match, description: f.description }))
           qc.invalidateQueries({ queryKey: ["bot-flows"] })
         }}
       />

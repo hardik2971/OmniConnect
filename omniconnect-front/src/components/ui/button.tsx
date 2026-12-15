@@ -2,6 +2,7 @@
 
 import { forwardRef, type ButtonHTMLAttributes } from "react"
 import { Loader2 } from "lucide-react"
+import { useT, useTn } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "outline" | "danger" | "accent" | "link"
@@ -37,6 +38,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   { className, variant = "primary", size = "md", loading, disabled, children, type = "button", ...props },
   ref,
 ) {
+  const t = useT()
+  const tn = useTn()
+  const label = props["aria-label"]
   return (
     <button
       ref={ref}
@@ -49,9 +53,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         className,
       )}
       {...props}
+      aria-label={label && t(label)}
     >
       {loading && <Loader2 className="animate-spin" aria-hidden />}
-      {children}
+      {tn(children)}
     </button>
   )
 })

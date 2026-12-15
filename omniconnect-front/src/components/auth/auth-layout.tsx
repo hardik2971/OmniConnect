@@ -3,7 +3,9 @@
 import { motion } from "framer-motion"
 import { Check, CheckCheck } from "lucide-react"
 import { BrandWordmark } from "@/components/layout/brand"
+import { LanguageMenu } from "@/components/layout/language-menu"
 import { ThemeToggle } from "@/components/layout/topbar"
+import { useT, useTn } from "@/lib/i18n"
 
 const THREAD = [
   { from: "in", text: "Hi! Is the blue runner back in size 42?", delay: 0.4 },
@@ -58,27 +60,31 @@ function ThreadDemo() {
 }
 
 export function AuthLayout({ children }: { children: React.ReactNode }) {
+  const t = useT()
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+    <div className="grid grid-cols-1 min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
       <aside className="lagoon-pattern relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:flex">
         <BrandWordmark />
         <div className="flex flex-1 items-center">
           <div className="w-full">
-            <h2 className="mb-2 max-w-md text-[34px] font-semibold leading-[1.1]">Every WhatsApp conversation, one shared inbox.</h2>
+            <h2 className="mb-2 max-w-md text-[34px] font-semibold leading-[1.1]">{t("Every WhatsApp conversation, one shared inbox.")}</h2>
             <p className="mb-10 max-w-md text-[15px] text-lagoon-fg/80">
-              Reply as a team, automate the routine with chatbots, and turn chats into orders.
+              {t("Reply as a team, automate the routine with chatbots, and turn chats into orders.")}
             </p>
             <ThreadDemo />
           </div>
         </div>
-        <p className="text-xs text-lagoon-muted">Built on the WhatsApp Business Platform.</p>
+        <p className="text-xs text-lagoon-muted">{t("Built on the WhatsApp Business Platform.")}</p>
       </aside>
       <main className="relative flex flex-col">
         <div className="flex items-center justify-between p-5 lg:justify-end">
           <span className="lg:hidden">
             <BrandWordmark />
           </span>
-          <ThemeToggle />
+          <div className="flex items-center gap-1">
+            <LanguageMenu />
+            <ThemeToggle />
+          </div>
         </div>
         <div className="flex flex-1 items-center justify-center px-5 pb-12">
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="w-full max-w-[400px]">
@@ -91,10 +97,11 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
 }
 
 export function AuthHeading({ title, subtitle }: { title: string; subtitle?: React.ReactNode }) {
+  const tn = useTn()
   return (
     <div className="mb-7">
-      <h1 className="text-[28px] font-semibold leading-tight">{title}</h1>
-      {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
+      <h1 className="text-[28px] font-semibold leading-tight">{tn(title)}</h1>
+      {subtitle && <p className="mt-1.5 text-sm text-muted">{tn(subtitle)}</p>}
     </div>
   )
 }

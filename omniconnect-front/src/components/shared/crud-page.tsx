@@ -26,6 +26,12 @@ export interface CrudSectionProps<T extends { id: string }> {
   api: CrudResource<T>
   columns: Column<T>[]
   fields?: FieldDef[]
+  /** Other fields for a row that may only be changed in part. */
+  editFields?: (row: T) => FieldDef[]
+  /** Hides Delete for rows that can't be deleted here. */
+  canDelete?: (row: T) => boolean
+  /** Shows rows as a grid of cards; `actions` is the row's menu. */
+  card?: (row: T, actions: React.ReactNode) => React.ReactNode
   entity: string
   /** Map form values → request body. */
   toBody?: (v: Values) => Values
@@ -48,6 +54,9 @@ export function CrudSection<T extends { id: string }>({
   api,
   columns,
   fields,
+  editFields,
+  canDelete,
+  card,
   entity,
   toBody = (v) => v,
   toForm = (r) => r as unknown as Values,
@@ -74,41 +83,32 @@ export function CrudSection<T extends { id: string }>({
   const remove = useMutate((id: string) => api.remove!(id), { success: `${entity} deleted`, invalidate: [queryKey] })
 
   const hasMenu = canWrite && (api.update || api.remove || rowActions)
-  const cols: Column<T>[] = hasMenu
-    ? [
-        ...columns,
-        {
-          key: "__actions",
-          header: <span className="sr-only">Actions</span>,
-          className: "w-12 text-right",
-          cell: (row) => (
-            <div onClick={(e) => e.stopPropagation()}>
-              <Menu
-                portal
-                trigger={(p) => (
-                  <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${lower}`} {...p}>
-                    <MoreHorizontal />
-                  </Button>
-                )}
-                items={[
-                  ...(rowActions?.(row) ?? []),
-                  { label: "Edit", icon: <Pencil />, onSelect: () => setEditing(row), hidden: !api.update || !fields },
-                  {
-                    label: "Delete",
-                    icon: <Trash2 />,
-                    danger: true,
-                    hidden: !api.remove,
-                    onSelect: async () => {
-                      if (await confirm({ title: `Delete this ${lower}?`, danger: true, confirmLabel: "Delete" })) remove.mutate(row.id)
-                    },
-                  },
-                ]}
-              />
-            </div>
-          ),
-        },
-      ]
-    : columns
+  const actions = (row: T) => (
+    <div onClick={(e) => e.stopPropagation()}>
+      <Menu
+        portal
+        trigger={(p) => (
+          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${lower}`} {...p}>
+            <MoreHorizontal />
+          </Button>
+        )}
+        items={[
+          ...(rowActions?.(row) ?? []),
+          { label: "Edit", icon: <Pencil />, onSelect: () => setEditing(row), hidden: !api.update || !fields },
+          {
+            label: "Delete",
+            icon: <Trash2 />,
+            danger: true,
+            hidden: !api.remove || canDelete?.(row) === false,
+            onSelect: async () => {
+              if (await confirm({ title: `Delete this ${lower}?`, danger: true, confirmLabel: "Delete" })) remove.mutate(row.id)
+            },
+          },
+        ]}
+      />
+    </div>
+  )
+  const cols: Column<T>[] = hasMenu ? [...columns, { key: "__actions", header: <span className="sr-only">Actions</span>, className: "w-12 text-right", cell: actions }] : columns
 
   return (
     <>
@@ -128,6 +128,7 @@ export function CrudSection<T extends { id: string }>({
         sort={list.sort}
         onSortChange={list.setSort}
         onRowClick={onRowClick}
+        renderCard={card ? (row) => card(row, hasMenu ? actions(row) : null) : undefined}
         toolbar={
           <>
             {toolbar}
@@ -164,7 +165,7 @@ export function CrudSection<T extends { id: string }>({
             open={!!editing}
             onClose={() => setEditing(null)}
             title={`Edit ${lower}`}
-            fields={fields}
+            fields={editing && editFields ? editFields(editing) : fields}
             size={formSize}
             initial={editing ? toForm(editing) : null}
             onSubmit={(v) => update.mutateAsync({ id: editing!.id, body: v })}

@@ -1,34 +1,38 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
 import Link from "next/link"
-import { Check, ChevronLeft, ChevronRight, Clock, Filter, Rocket, Search, ShieldCheck, Sparkles, Tags, Upload, Users, UsersRound, Zap } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, Clock, FileCheck2, Filter, PenLine, Rocket, Search, ShieldCheck, Shuffle, Sparkles, Tags, Users, UsersRound, Zap } from "lucide-react"
 import { toast } from "sonner"
 import { campaignsApi, type AudienceSpec, type CampaignBody } from "@/api/campaigns.api"
-import { contactsApi, segmentsApi, tagsApi, attributeKeysApi } from "@/api/contacts.api"
+import { segmentsApi, tagsApi, attributeKeysApi } from "@/api/contacts.api"
 import { messageTemplatesApi } from "@/api/templates.api"
 import { dripsApi, aiApi, type AiComplianceResult } from "@/api/automations.api"
 import { AI_NOT_CONFIGURED, isAiUnavailable, useAiStatus } from "@/hooks/use-ai-status"
-import { uploadsApi } from "@/api/inbox.api"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card, CardBody } from "@/components/ui/card"
 import { Field, Input, Select } from "@/components/ui/input"
-import { Switch, Checkbox } from "@/components/ui/switch"
+import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { SkeletonRows } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/shared/page-header"
 import { EmptyState } from "@/components/shared/states"
 import { AnimatedCounter } from "@/components/shared/animated-counter"
-import { WhatsAppPreview, templateVariables } from "@/components/templates/whatsapp-preview"
+import { WhatsAppPreview } from "@/components/templates/whatsapp-preview"
+import { TemplateValueFields, emptyValues, toTemplateVariables, valuesReady, type TemplateValues } from "@/components/templates/template-values"
+import { AudienceFields } from "@/components/campaigns/audience-fields"
+import { MessageComposer, exampleText } from "@/components/campaigns/message-composer"
 import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { useDebounce } from "@/hooks/use-debounce"
+import { contactTextProblem, wordings } from "@/lib/contact-text"
 import { errorMessage } from "@/lib/http"
-import { contactPhone } from "@/lib/phone"
+import { browserTimezone } from "@/lib/timezones"
+import { T } from "@/lib/i18n"
 import { cn, formatNumber } from "@/lib/utils"
-import type { MessageTemplate, TemplateComponent } from "@/types/models"
+import type { MessageTemplate } from "@/types/models"
 
 const STEPS = [
   { key: "basics", label: "Basics" },
@@ -48,9 +52,11 @@ interface Draft {
   segment_id: string
   tag_ids: string[]
   contact_ids: string[]
+  /** An approved template, or a message written here for people who wrote in the last 24 hours. */
+  reach_method: "template" | "session_message"
   template: MessageTemplate | null
-  variables: Record<string, string>
-  header_media_url: string
+  values: TemplateValues
+  message_body: string
   schedule_type: "now" | "later"
   scheduled_at: string
   auto_retry_enabled: boolean
@@ -64,9 +70,10 @@ const initial: Draft = {
   segment_id: "",
   tag_ids: [],
   contact_ids: [],
+  reach_method: "template",
   template: null,
-  variables: {},
-  header_media_url: "",
+  values: emptyValues([]),
+  message_body: "",
   schedule_type: "now",
   scheduled_at: "",
   auto_retry_enabled: true,
@@ -83,21 +90,7 @@ function draftFromQuery(q: URLSearchParams): Draft {
   return { ...initial, campaign_type: drip ? "drip" : "single_send", drip_id: drip ? dripId : "", segment_id: segmentId }
 }
 
-/** Variable names in one component's text, in first-seen order. */
-const varsOf = (c?: TemplateComponent) => (c ? templateVariables([c]) : [])
-
-/**
- * Template values as `TemplateComponentBuilder` reads them: `body` and text-`header` values in placeholder order,
- * or the media URL as `header`. Values may be literal text or `{{contact.*}}` tokens.
- */
-function templateVariablesFor(d: Draft): Record<string, unknown> {
-  const comps = d.template?.components ?? []
-  const header = comps.find((c) => c.type === "HEADER")
-  const out: Record<string, unknown> = { body: varsOf(comps.find((c) => c.type === "BODY")).map((k) => d.variables[k] ?? "") }
-  if (header?.format === "TEXT" && varsOf(header).length) out.header = varsOf(header).map((k) => d.variables[k] ?? "")
-  else if (header?.format && header.format !== "TEXT" && d.header_media_url) out.header = d.header_media_url
-  return out
-}
+const isWritten = (d: Draft) => d.campaign_type === "single_send" && d.reach_method === "session_message"
 
 function audienceOf(d: Draft): AudienceSpec {
   return {
@@ -110,20 +103,23 @@ function audienceOf(d: Draft): AudienceSpec {
 
 function toBody(d: Draft): CampaignBody {
   const drip = d.campaign_type === "drip"
+  const written = isWritten(d)
+  const template = drip || written ? null : d.template
   return {
     name: d.name.trim(),
     channel: "whatsapp",
     campaign_type: d.campaign_type,
     drip_id: drip ? d.drip_id || null : null,
     ...audienceOf(d),
-    // Drips send their own step templates; a broadcast sends the chosen approved template.
-    reach_method: drip ? undefined : "template",
-    message_template_id: drip ? null : (d.template?.id ?? null),
-    template_language: drip ? undefined : d.template?.language,
-    template_variables: drip ? undefined : templateVariablesFor(d),
+    // Drips send their own step templates.
+    reach_method: drip ? undefined : d.reach_method,
+    message_template_id: template?.id ?? null,
+    template_language: template?.language,
+    template_variables: template ? toTemplateVariables(template.components, d.values) : undefined,
+    message_body: written ? d.message_body.trim() : undefined,
     schedule_type: d.schedule_type,
     scheduled_at: d.schedule_type === "later" && d.scheduled_at ? new Date(d.scheduled_at).toISOString() : null,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: browserTimezone(),
     auto_retry_enabled: d.auto_retry_enabled,
   }
 }
@@ -167,51 +163,28 @@ function AudienceCount({ draft }: { draft: Draft }) {
   const ready = audienceReady(draft)
   const q = useQuery({ queryKey: ["audience-count", body], queryFn: () => campaignsApi.audienceCounts(JSON.parse(body) as AudienceSpec), enabled: ready })
   const c = q.data
+  const written = isWritten(draft)
   const optedOut = c ? Math.max(0, c.audience_total - c.eligible_count - c.blocked_count - c.invalid_number_count) : 0
   return (
     <div className="lagoon-pattern rounded-xl p-5 text-white">
       <p className="text-sm text-lagoon-fg/80">Will receive this campaign</p>
       <p className="mt-1 font-display text-4xl font-semibold tabular-nums">
-        {!ready ? "—" : q.isLoading ? "…" : <AnimatedCounter key={c?.eligible_count} value={c?.eligible_count ?? 0} />}
+        {!ready ? "—" : q.isLoading ? "…" : <AnimatedCounter key={`${written}${c?.eligible_count}`} value={(written ? c?.window_open_count : c?.eligible_count) ?? 0} />}
       </p>
       {ready && c && (
         <div className="mt-3 space-y-1 text-[13px] text-lagoon-fg/80">
           <p>{formatNumber(c.audience_total)} in this audience</p>
+          {written && (
+            <p className="rounded-md bg-white/10 px-2 py-1 text-white">
+              {formatNumber(c.window_open_count)} of {formatNumber(c.eligible_count)} wrote in the last 24 hours and can get this message now. The others are skipped.
+            </p>
+          )}
           {optedOut > 0 && <p>{formatNumber(optedOut)} opted out of campaigns</p>}
           {c.blocked_count > 0 && <p>{formatNumber(c.blocked_count)} blocked and will be skipped</p>}
           {c.invalid_number_count > 0 && <p>{formatNumber(c.invalid_number_count)} have an invalid or duplicate number and will be skipped</p>}
         </div>
       )}
       {q.error ? <p className="mt-2 text-xs text-lagoon-fg/80">{errorMessage(q.error)}</p> : null}
-    </div>
-  )
-}
-
-function ContactPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const [search, setSearch] = useState("")
-  const s = useDebounce(search, 300)
-  const q = useQuery({ queryKey: ["contacts", "picker", s], queryFn: () => contactsApi.list({ search: s || undefined, per_page: 30, allow_campaign: true }) })
-  return (
-    <div className="rounded-xl border border-border">
-      <div className="border-b border-border p-2">
-        <Input icon={<Search />} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search contacts" className="h-9" />
-      </div>
-      <ul className="scrollbar-thin max-h-64 overflow-y-auto p-1">
-        {q.isLoading && <SkeletonRows rows={3} className="p-2" />}
-        {q.data?.items.map((c) => {
-          const on = value.includes(c.id)
-          return (
-            <li key={c.id}>
-              <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-surface-2">
-                <Checkbox checked={on} onCheckedChange={(v) => onChange(v ? [...value, c.id] : value.filter((x) => x !== c.id))} label={c.name} />
-                <span className="flex-1 truncate text-sm">{c.name}</span>
-                <span className="text-xs text-muted tabular-nums">{contactPhone(c)}</span>
-              </label>
-            </li>
-          )
-        })}
-      </ul>
-      <p className="border-t border-border px-3 py-2 text-xs text-muted">{value.length} selected</p>
     </div>
   )
 }
@@ -236,9 +209,8 @@ export function CampaignWizard() {
   const attrs = useQuery({ queryKey: ["attribute-keys", "names"], queryFn: attributeKeysApi.names })
   const [tplSearch, setTplSearch] = useState("")
 
-  const varKeys = useMemo(() => (d.template ? templateVariables(d.template.components) : []), [d.template])
-  const header = d.template?.components.find((c) => c.type === "HEADER")
-  const needsMedia = !!header?.format && header.format !== "TEXT" && header.format !== "LOCATION"
+  const [example, setExample] = useState(0)
+  const written = isWritten(d)
 
   useEffect(() => {
     // A new template invalidates the previous compliance verdict.
@@ -249,7 +221,7 @@ export function CampaignWizard() {
   const valid = [
     d.name.trim().length > 1 && (d.campaign_type === "single_send" || !!d.drip_id),
     audienceReady(d),
-    d.campaign_type === "drip" || (!!d.template && varKeys.every((k) => d.variables[k]?.trim()) && (!needsMedia || !!d.header_media_url)),
+    d.campaign_type === "drip" || (written ? !!d.message_body.trim() && !contactTextProblem(d.message_body) : !!d.template && valuesReady(d.template.components, d.values)),
     d.schedule_type === "now" || !!d.scheduled_at,
     true,
   ]
@@ -350,7 +322,7 @@ export function CampaignWizard() {
         </ol>
       </nav>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
         <Card className="overflow-hidden">
           <AnimatePresence mode="wait" custom={dir} initial={false}>
             <motion.div
@@ -368,8 +340,8 @@ export function CampaignWizard() {
                     <Field label="Campaign name" hint="Only your team sees this." required>
                       <Input autoFocus value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Diwali sale, early access" />
                     </Field>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <OptionCard active={d.campaign_type === "single_send"} onClick={() => set({ campaign_type: "single_send" })} icon={<Zap />} title="One-time broadcast" body="One template, sent once to the whole audience." />
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <OptionCard active={d.campaign_type === "single_send"} onClick={() => set({ campaign_type: "single_send" })} icon={<Zap />} title="One-time broadcast" body="One message, sent once to the whole audience." />
                       <OptionCard active={d.campaign_type === "drip"} onClick={() => set({ campaign_type: "drip" })} icon={<Clock />} title="Drip" body="Enrol the audience into a timed series of messages." />
                     </div>
                     {d.campaign_type === "drip" && (
@@ -390,57 +362,13 @@ export function CampaignWizard() {
                 {step === 1 && (
                   <>
                     <h2 className="text-xl font-semibold">Who should get it?</h2>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <OptionCard active={d.audience_type === "segment"} onClick={() => set({ audience_type: "segment" })} icon={<Filter />} title="A segment" body="A saved audience that updates itself." />
                       <OptionCard active={d.audience_type === "tags"} onClick={() => set({ audience_type: "tags" })} icon={<Tags />} title="Contacts with tags" body="Anyone carrying one of the tags you pick." />
                       <OptionCard active={d.audience_type === "contact_list"} onClick={() => set({ audience_type: "contact_list" })} icon={<Users />} title="Hand-picked contacts" body="Choose people one by one." />
                       <OptionCard active={d.audience_type === "all_contacts"} onClick={() => set({ audience_type: "all_contacts" })} icon={<UsersRound />} title="Everyone" body="All contacts who allow campaigns." />
                     </div>
-                    {d.audience_type === "segment" && (
-                      <Field label="Segment">
-                        <Select value={d.segment_id} onChange={(e) => set({ segment_id: e.target.value })}>
-                          <option value="">Choose a segment</option>
-                          {(segments.data?.items ?? []).map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name} ({formatNumber(s.contacts_count)})
-                            </option>
-                          ))}
-                        </Select>
-                      </Field>
-                    )}
-                    {d.audience_type === "tags" && (
-                      <Field label="Tags" hint="Contacts with any of these tags are included.">
-                        {tags.isLoading ? (
-                          <SkeletonRows rows={2} />
-                        ) : !(tags.data ?? []).length ? (
-                          <p className="text-sm text-muted">
-                            No tags yet. Add tags to contacts first, or <Link href="/settings/tags" className="text-primary underline">create tags</Link>.
-                          </p>
-                        ) : (
-                          <div className="flex flex-wrap gap-2" role="group" aria-label="Tags">
-                            {(tags.data ?? []).map((t) => {
-                              const on = d.tag_ids.includes(t.id)
-                              return (
-                                <button
-                                  key={t.id}
-                                  type="button"
-                                  aria-pressed={on}
-                                  onClick={() => set({ tag_ids: on ? d.tag_ids.filter((x) => x !== t.id) : [...d.tag_ids, t.id] })}
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm transition-colors",
-                                    on ? "border-primary bg-primary-soft text-fg" : "border-border text-muted hover:border-primary/40",
-                                  )}
-                                >
-                                  {on && <Check className="size-3.5" />}
-                                  {t.name}
-                                </button>
-                              )
-                            })}
-                          </div>
-                        )}
-                      </Field>
-                    )}
-                    {d.audience_type === "contact_list" && <ContactPicker value={d.contact_ids} onChange={(contact_ids) => set({ contact_ids })} />}
+                    <AudienceFields value={d} onChange={set} />
                   </>
                 )}
 
@@ -451,10 +379,16 @@ export function CampaignWizard() {
                       <p className="text-sm text-muted">A drip sends the templates set on each of its steps, so there is nothing to pick here. Continue to schedule it.</p>
                     ) : (
                     <>
-                    <p className="-mt-3 text-sm text-muted">Campaigns can only use templates Meta has approved.</p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <OptionCard active={!written} onClick={() => set({ reach_method: "template" })} icon={<FileCheck2 />} title="Approved template" body="Reaches everyone in the audience, at any time." />
+                      <OptionCard active={written} onClick={() => set({ reach_method: "session_message" })} icon={<PenLine />} title="Write a message" body="Only reaches people who wrote to you in the last 24 hours." />
+                    </div>
+                    {written && <MessageComposer value={d.message_body} onChange={(message_body) => set({ message_body })} fields={varChoices} />}
+                    {!written && (
+                    <>
                     {connected === false && <ConnectWhatsAppNotice>Campaigns need a connected number and an approved template.</ConnectWhatsAppNotice>}
                     <Input icon={<Search />} placeholder="Search approved templates" value={tplSearch} onChange={(e) => setTplSearch(e.target.value)} />
-                    <div className="scrollbar-thin grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
+                    <div className="scrollbar-thin grid grid-cols-1 max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
                       {templates.isLoading && <SkeletonRows rows={3} />}
                       {!templates.isLoading && tplItems.length === 0 && (
                         <EmptyState
@@ -470,10 +404,10 @@ export function CampaignWizard() {
                             tplSearch ? undefined : (
                               <span className="flex flex-wrap justify-center gap-2">
                                 <Link href="/campaigns/templates/new" className={buttonClass("primary", "sm")}>
-                                  Create a template
+                                  <T>Create a template</T>
                                 </Link>
                                 <Link href="/campaigns/templates/your" className={buttonClass("outline", "sm")}>
-                                  Your templates
+                                  <T>Your templates</T>
                                 </Link>
                               </span>
                             )
@@ -483,7 +417,7 @@ export function CampaignWizard() {
                       {tplItems.map((t) => (
                         <button
                           key={t.id}
-                          onClick={() => set({ template: t, variables: {}, header_media_url: "" })}
+                          onClick={() => set({ template: t, values: emptyValues(t.components) })}
                           className={cn(
                             "rounded-xl border p-3 text-left transition-colors",
                             d.template?.id === t.id ? "border-primary bg-primary-soft/50" : "border-border hover:border-primary/40",
@@ -497,49 +431,7 @@ export function CampaignWizard() {
                         </button>
                       ))}
                     </div>
-                    {varKeys.length > 0 && (
-                      <div className="space-y-3 rounded-xl bg-surface-2/50 p-4">
-                        <p className="text-sm font-medium">Fill the variables</p>
-                        {varKeys.map((k) => (
-                          <div key={k} className="grid items-center gap-2 sm:grid-cols-[90px_1fr_180px]">
-                            <span className="font-mono text-xs text-muted">{`{{${k}}}`}</span>
-                            <Input value={d.variables[k] ?? ""} onChange={(e) => set({ variables: { ...d.variables, [k]: e.target.value } })} placeholder="Text or a contact field" aria-label={`Value for ${k}`} />
-                            <Select aria-label={`Contact field for ${k}`} value="" onChange={(e) => e.target.value && set({ variables: { ...d.variables, [k]: e.target.value } })}>
-                              <option value="">Insert contact field</option>
-                              {varChoices.map((v) => (
-                                <option key={v.value} value={v.value}>
-                                  {v.label}
-                                </option>
-                              ))}
-                            </Select>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {needsMedia && (
-                      <Field label={`Header ${header?.format?.toLowerCase()}`} hint="Upload the file every recipient sees above the message." required>
-                        <div className="flex gap-2">
-                          <Input value={d.header_media_url} onChange={(e) => set({ header_media_url: e.target.value })} placeholder="https://" />
-                          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] border border-border px-3 text-sm hover:bg-surface-2">
-                            <Upload className="size-4" /> Upload
-                            <input
-                              type="file"
-                              hidden
-                              onChange={async (e) => {
-                                const f = e.target.files?.[0]
-                                if (!f) return
-                                try {
-                                  const up = await uploadsApi.upload(f, "campaigns")
-                                  set({ header_media_url: up.url })
-                                } catch (err) {
-                                  toast.error(errorMessage(err))
-                                }
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </Field>
-                    )}
+                    {d.template && <TemplateValueFields components={d.template.components} value={d.values} onChange={(values) => set({ values })} fields={varChoices} />}
                     {d.template && ai.configured && (
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center gap-3">
@@ -566,20 +458,27 @@ export function CampaignWizard() {
                     )}
                     </>
                     )}
+                    </>
+                    )}
                   </>
                 )}
 
                 {step === 3 && (
                   <>
                     <h2 className="text-xl font-semibold">When should it go out?</h2>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <OptionCard active={d.schedule_type === "now"} onClick={() => set({ schedule_type: "now" })} icon={<Rocket />} title="Send right away" body="Messages start leaving as soon as you launch." />
                       <OptionCard active={d.schedule_type === "later"} onClick={() => set({ schedule_type: "later" })} icon={<Clock />} title="Schedule for later" body="Pick a date and time in your time zone." />
                     </div>
                     {d.schedule_type === "later" && (
-                      <Field label="Send at" hint={`Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}>
+                      <Field label="Send at" hint={`Time zone: ${browserTimezone()}`}>
                         <Input type="datetime-local" value={d.scheduled_at} onChange={(e) => set({ scheduled_at: e.target.value })} />
                       </Field>
+                    )}
+                    {d.schedule_type === "later" && written && (
+                      <p className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
+                        This message only reaches people who wrote to you in the 24 hours before it goes out. For a later send, an approved template reaches everyone.
+                      </p>
                     )}
                     <label className="flex items-start gap-3 rounded-xl border border-border p-4">
                       <Switch checked={d.auto_retry_enabled} onCheckedChange={(v) => set({ auto_retry_enabled: v })} label="Retry failed messages" />
@@ -610,7 +509,9 @@ export function CampaignWizard() {
                         ],
                         d.campaign_type === "drip"
                           ? ["Drip series", drips.data?.find((x) => x.id === d.drip_id)?.name ?? "—"]
-                          : ["Template", `${d.template?.name} (${d.template?.language})`],
+                          : written
+                            ? ["Message", `Written for this campaign${wordings(d.message_body) > 1 ? `, ${formatNumber(wordings(d.message_body))} versions` : ""}`]
+                            : ["Template", `${d.template?.name} (${d.template?.language})`],
                         ["Sends", d.schedule_type === "now" ? "Immediately" : new Date(d.scheduled_at).toLocaleString()],
                         ["Auto retry", d.auto_retry_enabled ? "On" : "Off"],
                       ].map(([k, v]) => (
@@ -654,7 +555,22 @@ export function CampaignWizard() {
           {step <= 1 ? (
             <AudienceCount draft={d} />
           ) : (
-            <WhatsAppPreview components={d.template?.components ?? []} variables={d.variables} mediaUrl={d.header_media_url} empty="Pick a template to preview it." />
+            <>
+              <WhatsAppPreview
+                components={written ? (d.message_body.trim() ? [{ type: "BODY", text: exampleText(d.message_body, example) }] : []) : (d.template?.components ?? [])}
+                variables={written ? {} : d.values.vars}
+                mediaUrl={written ? null : d.values.media}
+                cards={d.values.cards}
+                empty={written ? "Write a message to preview it." : "Pick a template to preview it."}
+              />
+              {written && wordings(d.message_body) > 1 && (
+                <p className="text-center">
+                  <Button variant="ghost" size="sm" onClick={() => setExample((n) => n + 1)}>
+                    <Shuffle /> Another example
+                  </Button>
+                </p>
+              )}
+            </>
           )}
           {step > 1 && <AudienceCount draft={d} />}
         </aside>

@@ -15,7 +15,7 @@ export function SettingsOverview() {
       {groups.map((g) => (
         <section key={g} className="mb-8">
           <h2 className="mb-3 text-[15px] font-semibold">{g}</h2>
-          <Stagger className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <Stagger className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sections
               .filter((s) => s.group === g)
               .map((s) => {

@@ -112,7 +112,7 @@ export function AbandonedCartsView() {
   const status = useShopifyStatus()
   const connected = !!status.data?.connected
   const [filter, setFilter] = useState("")
-  const stats = useQuery({ queryKey: ["shopify", "stats"], queryFn: shopifyApi.stats, enabled: connected })
+  const stats = useQuery({ queryKey: ["shopify", "stats"], queryFn: () => shopifyApi.stats(), enabled: connected })
   const list = useList<ShopifyCart>(["shopify", "abandoned"], (p) => shopifyApi.abandonedCheckouts(p), { enabled: connected, filters: { status: filter || undefined } })
   const currency = (stats.data?.currency || status.data?.currency || "USD").toUpperCase()
   const c = stats.data?.carts
@@ -127,7 +127,7 @@ export function AbandonedCartsView() {
         <ShopifyConnectionCard description="Abandoned carts come from your Shopify store. Connect it to see them and send recovery reminders on WhatsApp." />
       ) : (
         <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Abandoned carts" value={c?.total} loading={stats.isLoading} icon={<ShoppingCart />} />
             <StatCard label="Waiting for a reminder" value={c?.pending} loading={stats.isLoading} icon={<Clock />} tone="warning" />
             <StatCard label="Recovered" value={c?.recovered} loading={stats.isLoading} icon={<Undo2 />} tone="accent" />

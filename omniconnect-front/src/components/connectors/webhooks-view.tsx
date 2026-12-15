@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { KeyRound, Phone, RefreshCw, ScrollText, Send } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
+import { Badge, type Tone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
@@ -15,10 +15,16 @@ import { confirm } from "@/components/shared/confirm"
 import { ConnectorsNav, StatusCode, toOptions } from "@/components/connectors/connectors-nav"
 import { connectorWebhooksApi, type WebhookBody, type WebhookLog } from "@/api/connectors.api"
 import { useMutate } from "@/hooks/use-mutate"
-import { formatDate } from "@/lib/utils"
+import { formatDate, timeAgo } from "@/lib/utils"
 import type { WebhookEndpoint } from "@/types/models"
 
 type Values = Record<string, unknown>
+
+const HEALTH: Record<NonNullable<WebhookEndpoint["health"]>, { label: string; tone: Tone }> = {
+  healthy: { label: "Healthy", tone: "success" },
+  degraded: { label: "Unreliable", tone: "warning" },
+  failing: { label: "Failing", tone: "danger" },
+}
 
 /** Form values → POST/PATCH body. An empty secret is left out (create: the API generates one; edit: unchanged). */
 function toBody(v: Values): WebhookBody {
@@ -173,6 +179,17 @@ export function WebhooksView() {
                 </div>
               )
             },
+          },
+          {
+            key: "health",
+            header: "Health",
+            hideOnMobile: true,
+            cell: (w) => (
+              <span>
+                {w.health ? <Badge tone={HEALTH[w.health].tone}>{HEALTH[w.health].label}</Badge> : <span className="text-muted">No deliveries yet</span>}
+                {w.last_dispatched_at && <span className="mt-0.5 block text-xs text-muted">{timeAgo(w.last_dispatched_at)}</span>}
+              </span>
+            ),
           },
           { key: "created", header: "Added", hideOnMobile: true, cell: (w) => <span className="text-muted">{formatDate(w.created_at)}</span> },
           {

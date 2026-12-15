@@ -16,6 +16,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
 import { CopyButton } from "@/components/shared/copy-button"
 import { OtpInput } from "@/components/auth/otp-input"
+import { SessionsCard } from "@/components/settings/sessions-card"
 import { twoFactorApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { cn, downloadBlob } from "@/lib/utils"
@@ -300,7 +301,7 @@ export function SecurityView() {
 
   return (
     <>
-      <PageHeader title="Security" description="Protect your sign-in with a second step." />
+      <PageHeader title="Security" description="Protect your sign-in, and see where it's being used." />
       <div className="space-y-5">
         <Card>
           <CardHeader
@@ -372,6 +373,7 @@ export function SecurityView() {
             </CardBody>
           </Card>
         )}
+        <SessionsCard />
       </div>
 
       <EnableDialog open={enable} onClose={() => setEnable(false)} onDone={refresh} />

@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch"
 import { ChipInput } from "@/components/shared/chip-input"
 import { toast } from "sonner"
 import { ApiError, errorMessage } from "@/lib/http"
+import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 export type FieldType =
@@ -85,6 +86,7 @@ export function ResourceFormFields({
   fields: FieldDef[]
   form: ReturnType<typeof useForm<Values>>
 }) {
+  const t_ = useT()
   const { register, control, formState } = form
   const conditional = fields.some((f) => f.showWhen)
   const values = conditional ? form.watch() : {}
@@ -153,7 +155,7 @@ export function ResourceFormFields({
                             on ? "border-primary bg-primary-soft text-primary-strong" : "border-border text-muted hover:text-fg",
                           )}
                         >
-                          {o.label}
+                          {t_(o.label)}
                         </button>
                       )
                     })}

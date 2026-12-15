@@ -121,7 +121,7 @@ function VariableMapping({
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   if (tokens.length === 0) return <p className="text-xs text-muted">This template has no variables.</p>
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       {tokens.map((t) => (
         <label key={t} className="flex items-center gap-2 text-xs">
           <span className="w-16 shrink-0 font-mono text-muted">{`{{${t}}}`}</span>

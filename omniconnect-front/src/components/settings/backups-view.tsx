@@ -236,7 +236,7 @@ function ChatImportCard() {
       />
       <CardBody className="space-y-4">
         <DropZone file={file} onFile={setFile} accept=".txt,.zip" hint="Exported chat (.txt or .zip)" />
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Find contact">
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or number" />
           </Field>

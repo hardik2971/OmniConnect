@@ -18,6 +18,7 @@ import { WhatsAppPreview } from "@/components/templates/whatsapp-preview"
 import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
+import { T } from "@/lib/i18n"
 import { timeAgo } from "@/lib/utils"
 import type { MessageTemplate } from "@/types/models"
 
@@ -51,7 +52,7 @@ export function YourTemplatesView() {
               <RefreshCw /> Sync from Meta
             </Button>
             <Link href="/campaigns/templates/new" className={buttonClass("primary")}>
-              <Plus /> New template
+              <Plus /> <T>New template</T>
             </Link>
           </>
         }
@@ -95,7 +96,7 @@ export function YourTemplatesView() {
           description: "Write one from scratch or start from the library. Meta usually reviews within minutes.",
           action: (
             <Link href="/campaigns/templates" className={buttonClass("primary", "sm")}>
-              Browse the library
+              <T>Browse the library</T>
             </Link>
           ),
         }}
@@ -105,7 +106,9 @@ export function YourTemplatesView() {
             header: "Template",
             cell: (r) => (
               <span>
-                <span className="block font-medium">{r.name}</span>
+                <span className="flex items-center gap-2 font-medium">
+                  {r.name} {r.components.some((c) => c.type === "CAROUSEL") && <Badge>Carousel</Badge>}
+                </span>
                 <span className="block max-w-sm truncate text-xs text-muted">{r.components.find((c) => c.type === "BODY")?.text}</span>
               </span>
             ),

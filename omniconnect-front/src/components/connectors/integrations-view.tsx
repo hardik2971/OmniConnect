@@ -2,78 +2,23 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { useQuery, type UseQueryResult } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { ExternalLink, FileSpreadsheet, Plug, RefreshCw, Unplug } from "lucide-react"
 import { toast } from "sonner"
-import { StatusBadge } from "@/components/ui/badge"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Field, Input, Select } from "@/components/ui/input"
-import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/shared/page-header"
 import { Stagger, StaggerItem } from "@/components/shared/motion"
 import { confirm } from "@/components/shared/confirm"
+import { CrmCard, GoogleCalendarCard } from "@/components/connectors/account-cards"
+import { IntegrationCard } from "@/components/connectors/integration-card"
 import { ConnectorsNav } from "@/components/connectors/connectors-nav"
 import { googleApi, hubspotApi } from "@/api/connectors.api"
-import { paymentConnectionApi, shopifyApi } from "@/api/commerce.api"
+import { paymentConnectionApi, shopifyApi, wooApi } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
-import { formatDate } from "@/lib/utils"
-import type { IntegrationStatus } from "@/types/models"
-
-function Tile({ letter, hue }: { letter: string; hue: number }) {
-  return (
-    <span
-      className="flex size-11 shrink-0 items-center justify-center rounded-xl font-display text-lg font-semibold text-white shadow-soft"
-      style={{ background: `linear-gradient(135deg, hsl(${hue} 70% 52%), hsl(${(hue + 30) % 360} 70% 42%))` }}
-      aria-hidden
-    >
-      {letter}
-    </span>
-  )
-}
-
-function IntegrationCard({
-  name,
-  description,
-  letter,
-  hue,
-  status,
-  children,
-}: {
-  name: string
-  description: string
-  letter: string
-  hue: number
-  status: UseQueryResult<IntegrationStatus>
-  children: React.ReactNode
-}) {
-  const s = status.data
-  return (
-    <div className="flex h-full flex-col rounded-[var(--radius-lg)] border border-border bg-surface p-5 shadow-soft transition-shadow hover:shadow-lift">
-      <div className="flex items-start gap-3">
-        <Tile letter={letter} hue={hue} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-semibold">{name}</h3>
-            {status.isLoading ? (
-              <Skeleton className="h-5 w-20 rounded-full" />
-            ) : (
-              <StatusBadge status={status.error ? "error" : s?.connected ? "connected" : "disconnected"} />
-            )}
-          </div>
-          <p className="mt-1 text-[13px] text-muted">{description}</p>
-          {s?.connected && (s.account || s.email || s.shop) && (
-            <p className="mt-2 truncate text-xs text-fg">
-              {s.account ?? s.email ?? s.shop}
-              {s.connected_at ? <span className="text-muted">, since {formatDate(s.connected_at)}</span> : null}
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="mt-5 flex flex-1 flex-col justify-end gap-3">{children}</div>
-    </div>
-  )
-}
+import { canAccess } from "@/lib/rbac"
+import { useAuthStore } from "@/store/auth-store"
 
 async function goToOAuth(fn: () => Promise<{ url: string }>) {
   try {
@@ -304,6 +249,20 @@ function ShopifyCard() {
   )
 }
 
+function WooCommerceCard() {
+  const status = useQuery({ queryKey: ["woocommerce", "status"], queryFn: wooApi.status })
+  const connected = !!status.data?.connected
+  return (
+    <IntegrationCard name="WooCommerce" letter="W" hue={275} status={status} description="Products, orders and discount codes from your WordPress store.">
+      <div>
+        <Link href="/commerce/woocommerce" className={buttonClass(connected ? "outline" : "primary", "sm")}>
+          {connected ? <ExternalLink /> : <Plug />} {connected ? "Manage store" : "Connect WooCommerce"}
+        </Link>
+      </div>
+    </IntegrationCard>
+  )
+}
+
 function PaymentCard({
   provider,
   name,
@@ -331,19 +290,36 @@ function PaymentCard({
 }
 
 export function IntegrationsView() {
+  const isAdmin = canAccess(useAuthStore((s) => s.roles), "settings") // only they may sign in to these accounts
   return (
     <>
       <PageHeader title="Integrations" description="Connect the tools your team already uses." />
       <ConnectorsNav />
-      <Stagger className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <Stagger className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <StaggerItem>
           <HubSpotCard />
         </StaggerItem>
         <StaggerItem>
           <GoogleSheetsCard />
         </StaggerItem>
+        {isAdmin && (
+          <>
+            <StaggerItem>
+              <GoogleCalendarCard />
+            </StaggerItem>
+            <StaggerItem>
+              <CrmCard provider="salesforce" />
+            </StaggerItem>
+            <StaggerItem>
+              <CrmCard provider="zoho" />
+            </StaggerItem>
+          </>
+        )}
         <StaggerItem>
           <ShopifyCard />
+        </StaggerItem>
+        <StaggerItem>
+          <WooCommerceCard />
         </StaggerItem>
         <StaggerItem>
           <PaymentCard provider="razorpay" name="Razorpay" letter="R" hue={220} description="Send payment links and QR codes in chats and track every payment." />

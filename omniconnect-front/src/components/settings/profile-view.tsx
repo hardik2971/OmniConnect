@@ -10,12 +10,14 @@ import { toast } from "sonner"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
-import { Field, Input } from "@/components/ui/input"
+import { Field, Input, Select } from "@/components/ui/input"
+import { chooseLanguage } from "@/components/layout/language-menu"
 import { Badge } from "@/components/ui/badge"
 import { PageHeader } from "@/components/shared/page-header"
 import { authApi } from "@/api/auth.api"
 import { usersApi } from "@/api/settings.api"
 import { ApiError, errorMessage } from "@/lib/http"
+import { LANGUAGES, useI18n, type Language } from "@/lib/i18n"
 import { ROLE_LABELS } from "@/lib/rbac"
 import { useAuthStore } from "@/store/auth-store"
 
@@ -40,6 +42,7 @@ export function ProfileView() {
   const user = useAuthStore((s) => s.user)
   const roles = useAuthStore((s) => s.roles)
   const updateUser = useAuthStore((s) => s.updateUser)
+  const language = useI18n((s) => s.language)
   const fileRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const qc = useQueryClient()
@@ -154,7 +157,7 @@ export function ProfileView() {
         <Card>
           <CardHeader title="Personal details" />
           <CardBody>
-            <form onSubmit={saveProfile} className="grid gap-4 sm:grid-cols-2">
+            <form onSubmit={saveProfile} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Full name" htmlFor="name" error={profile.formState.errors.name?.message}>
                 <Input id="name" {...profile.register("name")} />
               </Field>
@@ -174,9 +177,24 @@ export function ProfileView() {
         </Card>
 
         <Card>
+          <CardHeader title="Language" description="Menus, buttons and headings. Some longer texts are still in English." />
+          <CardBody>
+            <Field label="Interface language" htmlFor="language" className="max-w-xs">
+              <Select id="language" value={language} onChange={(e) => void chooseLanguage(e.target.value as Language)}>
+                {Object.entries(LANGUAGES).map(([value, label]) => (
+                  <option key={value} value={value} lang={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </CardBody>
+        </Card>
+
+        <Card>
           <CardHeader title="Password" description="Use 8 or more characters you don't use elsewhere." />
           <CardBody>
-            <form onSubmit={savePassword} className="grid gap-4 sm:grid-cols-3">
+            <form onSubmit={savePassword} className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field label="Current password" htmlFor="cur" error={pw.formState.errors.current_password?.message}>
                 <Input id="cur" type="password" autoComplete="current-password" {...pw.register("current_password")} />
               </Field>

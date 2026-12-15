@@ -38,8 +38,12 @@ export const authApi = {
   facebook: (body: SocialBody & { access_token: string }) => http.post<AuthPayload>("/auth/facebook", body),
   /** `id_token` from the Apple JS popup, or `ticket` from the `/auth/apple/callback` redirect. */
   apple: (body: SocialBody & ({ id_token: string } | { ticket: string }) & { name?: string }) => http.post<AuthPayload>("/auth/apple", body),
-  selectAccount: (body: { business_id: string; challenge_token?: string }) =>
+  /** Switches the signed-in user to another of their workspaces; the old token stops working. */
+  selectAccount: (body: { business_id: string }) =>
     http.post<AuthPayload & { business: Business }>("/auth/select-account", body),
+  /** Another workspace, owned by you; signs you in to it like `selectAccount`. */
+  createAccount: (body: { name: string; business_category?: string | null; team_size?: string | null; timezone?: string }) =>
+    http.post<AuthPayload & { business: Business }>("/auth/accounts", body),
   resetPassword: (body: { email: string; otp: string; password: string; password_confirmation: string }) =>
     http.post("/auth/reset-password", body),
   invitation: (token: string) =>
@@ -51,6 +55,24 @@ export const authApi = {
     http.post<AuthPayload>("/auth/invitation/accept", body),
   changePassword: (body: { current_password: string; password: string; password_confirmation: string }) =>
     http.put("/auth/change-password", body),
+}
+
+/** A device this person is signed in on (`GET /auth/sessions`). */
+export interface DeviceSession {
+  id: number
+  is_current: boolean
+  browser: string | null
+  os: string | null
+  ip_address: string | null
+  business_name: string | null
+  last_used_at: string | null
+  created_at: string | null
+}
+
+export const sessionsApi = {
+  list: () => http.get<DeviceSession[]>("/auth/sessions"),
+  revoke: (id: number) => http.delete(`/auth/sessions/${id}`),
+  revokeOthers: () => http.post<{ revoked: number }>("/auth/sessions/revoke-others"),
 }
 
 export interface OnboardingState {

@@ -22,8 +22,10 @@ export interface CampaignBody {
   reach_method?: "template" | "session_message"
   message_template_id?: string | null
   template_language?: string
-  /** `{ body: [...], header: [...] | "<media url>" }`; values may use `{{contact.name}}` etc. */
+  /** `{ body: [...], header: [...] | "<media url>", buttons: [...], cards: [{ body, header, buttons }] }`; values may use `{{contact.name}}` etc. */
   template_variables?: Record<string, unknown>
+  /** `session_message` only: `{Hi|Hello}` picks a wording per person, `{{contact.name}}` etc. are filled in. */
+  message_body?: string | null
   schedule_type?: "now" | "later" | null
   scheduled_at?: string | null
   timezone?: string

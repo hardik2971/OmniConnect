@@ -23,6 +23,7 @@ import { CampaignStatusBadge, MiniProgress, audienceLabel } from "@/components/c
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
+import { T } from "@/lib/i18n"
 import { downloadBlob, formatDate, formatNumber, formatPercent, humanize } from "@/lib/utils"
 import type { Campaign } from "@/types/models"
 
@@ -72,7 +73,7 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
               <Download /> Export
             </Button>
             <Link href="/campaigns/new" className={buttonClass("primary")}>
-              <Plus /> New campaign
+              <Plus /> <T>New campaign</T>
             </Link>
           </>
         }
@@ -81,7 +82,7 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
       </PageHeader>
 
       {!scheduledOnly && (
-        <div className="mb-6 grid gap-4 lg:grid-cols-[1fr_300px]">
+        <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
           <Stagger className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <StaggerItem>
               <StatCard label="Messages sent" icon={<Send />} value={s?.sent} loading={stats.isLoading} />
@@ -156,7 +157,7 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
           description: scheduledOnly ? "Pick “Schedule for later” in the campaign builder to queue a broadcast." : "Send an approved template to a segment and track delivery, reads and replies.",
           action: (
             <Link href="/campaigns/new" className={buttonClass("primary", "sm")}>
-              <Plus /> Create a campaign
+              <Plus /> <T>Create a campaign</T>
             </Link>
           ),
         }}
@@ -209,9 +210,10 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
                       label: "Delete",
                       icon: <Trash2 />,
                       danger: true,
-                      hidden: !["draft", "scheduled"].includes(r.status),
+                      hidden: ["sending", "paused"].includes(r.status),
                       onSelect: async () => {
-                        if (await confirm({ title: "Delete this campaign?", danger: true, confirmLabel: "Delete" })) remove.mutate(r.id)
+                        const sent = !["draft", "scheduled"].includes(r.status)
+                        if (await confirm({ title: "Delete this campaign?", description: sent ? "Its report is removed. Messages already sent stay in the chats." : undefined, danger: true, confirmLabel: "Delete" })) remove.mutate(r.id)
                       },
                     },
                   ]}

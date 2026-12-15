@@ -84,7 +84,7 @@ export function ConnectChannelCard({ onConnected }: { onConnected?: () => void }
           <p className="text-sm text-muted">
             {embeddedSignupEnabled() ? "Or enter the credentials" : "Enter the credentials"} from your Meta app dashboard (WhatsApp → API setup).
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="WhatsApp Business Account ID" htmlFor="waba">
               <Input id="waba" value={waba} onChange={(e) => setWaba(e.target.value)} inputMode="numeric" />
             </Field>

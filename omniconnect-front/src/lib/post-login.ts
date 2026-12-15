@@ -16,11 +16,11 @@ export function routeAfterAuth(payload: AuthPayload, next?: string | null, email
     store.setPending({ challengeToken: payload.challenge_token ?? null, email: email ?? payload.user?.email ?? null })
     return `/auth/verify?method=${payload.two_factor_method ?? "email"}${next ? `&next=${encodeURIComponent(next)}` : ""}`
   }
+  // The login already signed in to the default workspace; the picker switches to another one.
+  store.setSession(payload)
   if (payload.requires_account_selection && payload.accounts?.length) {
-    store.setPending({ accounts: payload.accounts, challengeToken: payload.challenge_token ?? payload.token ?? null, email: email ?? null })
     return `/auth/accounts${next ? `?next=${encodeURIComponent(next)}` : ""}`
   }
-  store.setSession(payload)
   const roles = useAuthStore.getState().roles
   // Only the owner runs first-run onboarding, and only until the API records it as completed.
   if (needsOnboarding(payload.business, roles)) return "/onboarding"

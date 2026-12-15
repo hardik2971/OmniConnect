@@ -17,10 +17,12 @@ import { confirm } from "@/components/shared/confirm"
 import { ContactsNav } from "@/components/contacts/contacts-nav"
 import { ContactDrawer } from "@/components/contacts/contact-drawer"
 import { ContactFormDialog } from "@/components/contacts/contact-form"
+import { LIFECYCLE, LifecycleBadge } from "@/components/contacts/lifecycle"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { contactPhone } from "@/lib/phone"
+import { T } from "@/lib/i18n"
 import { downloadBlob, timeAgo } from "@/lib/utils"
 import type { Contact } from "@/types/models"
 
@@ -31,11 +33,14 @@ export function ContactsView() {
   const openId = params.get("id")
   const [tag, setTag] = useState("")
   const [campaign, setCampaign] = useState("")
+  const [stage, setStage] = useState("")
   const [selected, setSelected] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
   const [exporting, setExporting] = useState(false)
 
-  const list = useList<Contact>(["contacts"], (p) => contactsApi.list(p), { filters: { tag: tag || undefined, allow_campaign: campaign || undefined } })
+  const list = useList<Contact>(["contacts"], (p) => contactsApi.list(p), {
+    filters: { tag: tag || undefined, allow_campaign: campaign || undefined, lifecycle_stage: stage || undefined },
+  })
   const tags = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names })
   const create = useMutate(contactsApi.create, { success: "Contact added", invalidate: [["contacts"]] })
   const bulkDelete = useMutate((ids: string[]) => contactsApi.bulkDelete(ids), {
@@ -71,7 +76,7 @@ export function ContactsView() {
         actions={
           <>
             <Link href="/contacts/import" className={buttonClass("outline")}>
-              <Upload /> Import
+              <Upload /> <T>Import</T>
             </Link>
             <Button onClick={() => setCreating(true)}>
               <Plus /> Add contact
@@ -120,6 +125,14 @@ export function ContactsView() {
                 </option>
               ))}
             </Select>
+            <Select value={stage} onChange={(e) => setStage(e.target.value)} className="h-9 w-36" aria-label="Filter by stage">
+              <option value="">Any stage</option>
+              {Object.entries(LIFECYCLE).map(([v, s]) => (
+                <option key={v} value={v}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
             <Select value={campaign} onChange={(e) => setCampaign(e.target.value)} className="h-9 w-44" aria-label="Campaign consent">
               <option value="">Any consent</option>
               <option value="true">Can receive campaigns</option>
@@ -135,7 +148,7 @@ export function ContactsView() {
           description: "Import a spreadsheet or add people one at a time. Everyone who messages you is added automatically.",
           action: (
             <Link href="/contacts/import" className={buttonClass("primary", "sm")}>
-              <Upload /> Import contacts
+              <Upload /> <T>Import contacts</T>
             </Link>
           ),
         }}
@@ -149,12 +162,13 @@ export function ContactsView() {
                 <Avatar name={r.name} size={32} />
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{r.name}</span>
-                  <span className="block text-xs text-muted">{r.email}</span>
+                  <span className="block truncate text-xs text-muted">{[r.company, r.email].filter(Boolean).join(", ")}</span>
                 </span>
               </span>
             ),
           },
           { key: "phone", header: "WhatsApp number", cell: (r) => <span className="tabular-nums">{contactPhone(r)}</span> },
+          { key: "lifecycle_stage", header: "Stage", hideOnMobile: true, cell: (r) => <LifecycleBadge stage={r.lifecycle_stage} /> },
           {
             key: "tags",
             header: "Tags",

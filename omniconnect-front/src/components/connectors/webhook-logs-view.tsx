@@ -3,7 +3,9 @@
 import { useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
+import { RotateCw } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Select } from "@/components/ui/input"
 import { DataTable } from "@/components/shared/data-table"
@@ -11,6 +13,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { ConnectorsNav, StatusCode, toOptions } from "@/components/connectors/connectors-nav"
 import { connectorWebhooksApi, type WebhookLog } from "@/api/connectors.api"
 import { useList } from "@/hooks/use-list"
+import { useMutate } from "@/hooks/use-mutate"
 import { formatDate } from "@/lib/utils"
 
 const TEST_EVENT = "test"
@@ -33,6 +36,11 @@ export function WebhookLogsView() {
   const events = useQuery({ queryKey: ["webhooks", "events"], queryFn: connectorWebhooksApi.events })
   const eventOptions = [...toOptions(events.data), { value: TEST_EVENT, label: "Test delivery" }]
   const eventLabel = (v: string) => eventOptions.find((o) => o.value === v)?.label ?? v
+  const retry = useMutate((id: string) => connectorWebhooksApi.retry(id), {
+    success: "Delivery sent again",
+    invalidate: [["webhooks"]],
+    onSuccess: () => setOpen(null),
+  })
   const list = useList<WebhookLog>(["webhooks", "logs"], (p) => connectorWebhooksApi.logs(p), {
     filters: { webhook_id: webhookId || undefined, event_type: event || undefined },
     perPage: 50,
@@ -101,6 +109,7 @@ export function WebhookLogsView() {
           { key: "event", header: "Event", cell: (l) => <Badge tone={l.event_type === TEST_EVENT ? "neutral" : "accent"}>{eventLabel(l.event_type)}</Badge> },
           { key: "url", header: "Endpoint", hideOnMobile: true, cell: (l) => <span className="block max-w-xs truncate font-mono text-xs text-muted">{l.url}</span> },
           { key: "attempts", header: "Attempts", hideOnMobile: true, cell: (l) => <span className="tabular-nums">{(l.retries_count ?? 0) + 1}</span> },
+          { key: "time", header: "Time", hideOnMobile: true, cell: (l) => <span className="tabular-nums text-muted">{l.response_time_ms != null ? `${l.response_time_ms} ms` : "—"}</span> },
           { key: "at", header: "When", cell: (l) => <span className="text-muted">{formatDate(l.last_attempt_at ?? l.created_at, true)}</span> },
         ]}
       />
@@ -110,6 +119,13 @@ export function WebhookLogsView() {
         title="Delivery details"
         description={open ? `${eventLabel(open.event_type)}, ${formatDate(open.created_at, true)}` : undefined}
         size="lg"
+        footer={
+          open && (
+            <Button variant="outline" loading={retry.isPending} onClick={() => retry.mutate(open.id)}>
+              <RotateCw /> Send again
+            </Button>
+          )
+        }
       >
         {open && (
           <div className="space-y-3 text-sm">

@@ -11,12 +11,14 @@ import { attributeKeysApi, tagsApi } from "@/api/contacts.api"
 import { usersApi, teamsApi } from "@/api/settings.api"
 import { catalogApi } from "@/api/commerce.api"
 import { googleApi } from "@/api/connectors.api"
+import { AiBotSelect } from "@/components/ai/ai-bot-select"
 import { Button } from "@/components/ui/button"
 import { Field, Input, Select, Textarea } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { ChipInput } from "@/components/shared/chip-input"
 import { errorMessage, http } from "@/lib/http"
-import { CONDITION_OPERATORS, NODE_SPECS, formatDelay, missingConfig, rows, strings, text, type Condition } from "@/components/bot-builder/node-types"
+import { pipelinesApi } from "@/api/crm.api"
+import { CONDITION_OPERATORS, NODE_SPECS, TAG_OPERATORS, formatDelay, missingConfig, rows, strings, text, type Condition } from "@/components/bot-builder/node-types"
 import { spreadsheetIdOf, type FlowNode } from "@/components/bot-builder/graph"
 
 type Data = Record<string, unknown>
@@ -129,6 +131,8 @@ export function Inspector({
   flowId,
   node,
   variables,
+  startsWith,
+  onEditStart,
   onChange,
   onDelete,
 }: {
@@ -136,6 +140,9 @@ export function Inspector({
   node: FlowNode
   /** Answers saved by other steps, offered in variable pickers. */
   variables: string[]
+  /** What starts the chatbot, shown on the Start step. */
+  startsWith: string
+  onEditStart: () => void
   onChange: (data: Data) => void
   onDelete: () => void
 }) {
@@ -147,7 +154,8 @@ export function Inspector({
 
   const templates = useQuery({ queryKey: ["templates", "names"], queryFn: messageTemplatesApi.names, enabled: is("template", "notify_number") })
   const attrs = useQuery({ queryKey: ["attribute-keys", "names"], queryFn: attributeKeysApi.names, enabled: is("condition", "update_attribute", "question") })
-  const tags = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names, enabled: is("set_tags") })
+  const tags = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names, enabled: is("set_tags", "condition") })
+  const pipelines = useQuery({ queryKey: ["pipelines"], queryFn: pipelinesApi.list, enabled: is("create_deal") })
   const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names, enabled: is("assign_user") })
   const teams = useQuery({ queryKey: ["teams", "names"], queryFn: teamsApi.names, enabled: is("assign_team") })
   const flows = useQuery({ queryKey: ["bot-flows", "all"], queryFn: () => botApi.list({ per_page: 100 }), enabled: is("trigger_chatbot") })
@@ -214,6 +222,8 @@ export function Inspector({
   const setCondition = (i: number, p: Partial<Condition>) => set({ conditions: conditions.map((c, j) => (j === i ? { ...c, ...p } : c)) })
   const delay = Number(d.delay_seconds ?? 0)
   const delayUnit = [...DELAY_UNITS].reverse().find((u) => delay >= u.value && delay % u.value === 0)?.value ?? 1
+  const waitMinutes = Number(d.wait_minutes ?? 60)
+  const waitUnit = waitMinutes >= 60 && waitMinutes % 60 === 0 ? 60 : 1
   const isPayment = is("collect_payment", "collect_payment_creem")
 
   return (
@@ -236,11 +246,22 @@ export function Inspector({
         </Field>
       )}
 
-      {kind === "start" && <p className="text-sm text-muted">Connect the first step to Start. Keywords that start this chatbot are set in the chatbot settings.</p>}
+      {kind === "start" && (
+        <>
+          <div className="rounded-xl border border-border bg-surface-2 p-3 text-sm">
+            <p className="text-xs text-muted">Starts with</p>
+            <p className="font-medium">{startsWith}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={onEditStart}>
+            Change what starts it
+          </Button>
+          <p className="text-sm text-muted">Connect the first step to Start.</p>
+        </>
+      )}
 
       {is("message", "question", "whatsapp_flow", "catalog", "collect_payment", "collect_payment_creem") && (
         <Field label={is("question") ? "Question" : isPayment ? "Message with the payment link" : "Message"} hint={VARIABLE_HINT}>
-          <Textarea value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} className="min-h-[110px]" maxLength={4096} />
+          <Textarea aria-label={is("question") ? "Question text" : "Message text"} value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} className="min-h-[110px]" maxLength={4096} />
         </Field>
       )}
 
@@ -332,24 +353,126 @@ export function Inspector({
                     <X />
                   </Button>
                 </div>
-                <Input list="bot-variables" className="h-9" aria-label="Variable" placeholder="Variable, e.g. department" value={c.variable ?? ""} onChange={(e) => setCondition(i, { variable: e.target.value })} />
+                <Select
+                  className="h-9"
+                  aria-label="Check"
+                  value={c.source === "tag" ? "tag" : "variable"}
+                  onChange={(e) => setCondition(i, e.target.value === "tag" ? { source: "tag", variable: "", operator: "has", value: "" } : { source: undefined, operator: "equals", value: "" })}
+                >
+                  <option value="variable">An answer or attribute</option>
+                  <option value="tag">A tag on the contact or chat</option>
+                </Select>
+                {c.source !== "tag" && (
+                  <Input list="bot-variables" className="h-9" aria-label="Variable" placeholder="Variable, e.g. department" value={c.variable ?? ""} onChange={(e) => setCondition(i, { variable: e.target.value })} />
+                )}
                 <div className="grid grid-cols-2 gap-1.5">
                   <Select className="h-9" aria-label="Operator" value={c.operator || "equals"} onChange={(e) => setCondition(i, { operator: e.target.value })}>
-                    {Object.entries(CONDITION_OPERATORS).map(([v, l]) => (
+                    {Object.entries(c.source === "tag" ? TAG_OPERATORS : CONDITION_OPERATORS).map(([v, l]) => (
                       <option key={v} value={v}>
                         {l}
                       </option>
                     ))}
                   </Select>
-                  <Input className="h-9" aria-label="Value" placeholder="Value" value={String(c.value ?? "")} onChange={(e) => setCondition(i, { value: e.target.value })} />
+                  <Input className="h-9" aria-label="Value" list={c.source === "tag" ? "bot-tags" : undefined} placeholder={c.source === "tag" ? "vip" : "Value"} value={String(c.value ?? "")} onChange={(e) => setCondition(i, { value: e.target.value })} />
                 </div>
               </div>
             ))}
             <Button variant="ghost" size="sm" onClick={() => set({ conditions: [...conditions, { variable: "", operator: "equals", value: "" }] })}>
               <Plus /> Add rule
             </Button>
+            <datalist id="bot-tags">
+              {(Array.isArray(tags.data) ? tags.data : []).map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
           </div>
         </Field>
+      )}
+
+      {kind === "wait_reply" && (
+        <>
+          <Field label="Wait at most" hint="Up to 24 hours. After that the chatbot follows “No reply in time”.">
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                type="number"
+                min={1}
+                aria-label="Waiting time"
+                value={Math.round(waitMinutes / waitUnit)}
+                onChange={(e) => set({ wait_minutes: Math.min(1440, Math.max(0, Math.round(Number(e.target.value) || 0) * waitUnit)) })}
+              />
+              <Select aria-label="Unit" value={waitUnit} onChange={(e) => set({ wait_minutes: Math.min(1440, Math.max(1, Math.round(waitMinutes / waitUnit)) * Number(e.target.value)) })}>
+                <option value={1}>minutes</option>
+                <option value={60}>hours</option>
+              </Select>
+            </div>
+          </Field>
+          <Field label="Save the reply as" hint="Optional variable name.">
+            <Input list="bot-variables" value={text(d.save_variable)} onChange={(e) => set({ save_variable: e.target.value.replace(/\s+/g, "_") })} placeholder="feedback" />
+          </Field>
+        </>
+      )}
+
+      {kind === "end_session" && (
+        <Field label="Closing message" hint={`Optional. ${VARIABLE_HINT}`}>
+          <Textarea aria-label="Closing message" value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} maxLength={4096} placeholder="Thank you, {{name}}. Have a good day!" />
+        </Field>
+      )}
+
+      {kind === "search_product" && (
+        <>
+          <Field label="Search for">
+            <Select aria-label="Search for" value={text(d.search_source) || "message"} onChange={(e) => set({ search_source: e.target.value })}>
+              <option value="message">The customer&apos;s last message</option>
+              <option value="variable">A saved answer</option>
+            </Select>
+          </Field>
+          {text(d.search_source) === "variable" && (
+            <Field label="Answer">
+              <Input list="bot-variables" value={text(d.search_variable)} onChange={(e) => set({ search_variable: e.target.value })} placeholder="product_name" />
+            </Field>
+          )}
+          <Field label="Show at most">
+            <Input aria-label="Show at most" type="number" min={1} max={10} value={Number(d.search_limit ?? 5)} onChange={(e) => set({ search_limit: Math.min(10, Math.max(1, Number(e.target.value) || 1)) })} />
+          </Field>
+          <Field label="Text above the products" hint={VARIABLE_HINT}>
+            <Textarea value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} className="min-h-[70px]" maxLength={1000} />
+          </Field>
+          <Field label="Save the found names as" hint="Optional variable name.">
+            <Input value={text(d.save_variable)} onChange={(e) => set({ save_variable: e.target.value.replace(/\s+/g, "_") })} placeholder="products_found" />
+          </Field>
+          <p className="text-xs text-muted">Searches the products on your Products page. They are sent as product cards when all of them are in your WhatsApp catalog, otherwise as a list.</p>
+        </>
+      )}
+
+      {kind === "create_deal" && (
+        <>
+          <Field label="Pipeline">
+            <Select aria-label="Pipeline" value={text(d.deal_pipeline_id)} onChange={(e) => set({ deal_pipeline_id: e.target.value, deal_stage_id: "" })}>
+              <option value="">Your default pipeline</option>
+              {(pipelines.data ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Stage">
+            <Select aria-label="Stage" value={text(d.deal_stage_id)} onChange={(e) => set({ deal_stage_id: e.target.value })}>
+              <option value="">The first stage</option>
+              {(pipelines.data?.find((p) => (text(d.deal_pipeline_id) ? p.id === d.deal_pipeline_id : p.is_default))?.stages ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Deal name" hint={VARIABLE_HINT}>
+            <Input aria-label="Deal name" maxLength={255} value={String(d.deal_title ?? "")} onChange={(e) => set({ deal_title: e.target.value })} placeholder="Wedding order, {{name}}" />
+          </Field>
+          <Field label="Value" hint="A number, or a saved answer such as {{budget}}.">
+            <Input aria-label="Value" maxLength={255} value={String(d.deal_value ?? "")} onChange={(e) => set({ deal_value: e.target.value })} placeholder="0" />
+          </Field>
+        </>
       )}
 
       {kind === "time_delay" && (
@@ -373,7 +496,20 @@ export function Inspector({
         </Field>
       )}
 
-      {kind === "template" && templateSelect("template_id", "Template")}
+      {kind === "template" && (
+        <>
+          {templateSelect("template_id", "Template")}
+          <PairsEditor<KV>
+            label="Template variables"
+            hint={<>For a template with placeholders: the number (1, 2, …) and what to fill in. {VARIABLE_HINT}</>}
+            value={objToKv(d.notify_template_variables)}
+            onChange={(v) => set({ notify_template_variables: kvToObj(v) })}
+            keys={["key", "value"]}
+            placeholders={["1", "{{name}}"]}
+            blank={{ key: "", value: "" }}
+          />
+        </>
+      )}
 
       {kind === "trigger_chatbot" && (
         <Field label="Chatbot to start" hint="This chatbot ends and the chosen one starts from its first step.">
@@ -702,7 +838,12 @@ export function Inspector({
         </>
       )}
 
-      {kind === "start-ai-agent" && <p className="text-sm text-muted">The chatbot ends here and the AI agent answers from your knowledge base, handing over to your team when unsure.</p>}
+      {kind === "start-ai-agent" && (
+        <>
+          <AiBotSelect value={text(d.ai_chatbot_id)} onChange={(id) => set({ ai_chatbot_id: id })} />
+          <p className="text-sm text-muted">The chatbot ends here and the AI agent answers from your knowledge base. It hands the chat to your team when the customer asks for a person.</p>
+        </>
+      )}
       {is("subscribe", "unsubscribe") && <p className="text-sm text-muted">{spec.description}. Nothing else to set up.</p>}
 
       {kind !== "start" && (

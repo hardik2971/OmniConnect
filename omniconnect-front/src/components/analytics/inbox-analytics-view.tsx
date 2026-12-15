@@ -116,7 +116,7 @@ export function InboxAnalyticsView() {
       {charts.error ? (
         <ErrorState error={charts.error} onRetry={() => charts.refetch()} />
       ) : (
-        <div className="mb-6 grid gap-6 xl:grid-cols-2">
+        <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
           <ChartCard
             title="Conversations by day"
             loading={charts.isLoading}
@@ -167,7 +167,7 @@ export function InboxAnalyticsView() {
       {messages.error ? (
         <ErrorState error={messages.error} onRetry={() => messages.refetch()} />
       ) : (
-        <div className="mb-8 grid gap-6 xl:grid-cols-2">
+        <div className="mb-8 grid grid-cols-1 gap-6 xl:grid-cols-2">
           <ChartCard
             title="Sent and received"
             loading={messages.isLoading}

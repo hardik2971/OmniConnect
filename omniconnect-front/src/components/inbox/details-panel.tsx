@@ -5,19 +5,26 @@ import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { RefreshCw, Sparkles, StickyNote, Trash2, UserRound } from "lucide-react"
 import { conversationNotesApi, conversationsApi, conversationTagsApi } from "@/api/inbox.api"
+import { contactsApi } from "@/api/contacts.api"
+import { dealsApi } from "@/api/crm.api"
 import { usersApi, teamsApi } from "@/api/settings.api"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Select, Textarea } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
+import { TintDot } from "@/components/crm/crm-shared"
 import { StatusBadge } from "@/components/ui/badge"
+import { AiBotSelect } from "@/components/ai/ai-bot-select"
 import { ChipInput } from "@/components/shared/chip-input"
 import { useMutate } from "@/hooks/use-mutate"
 import { AI_NOT_CONFIGURED, isAiUnavailable } from "@/hooks/use-ai-status"
 import { useAiEnabled } from "@/hooks/use-ai-enabled"
+import { CHANNELS, channelOf } from "@/lib/channels"
 import { errorMessage } from "@/lib/http"
 import { contactName, contactPhone } from "@/components/inbox/inbox-utils"
-import { formatDate, timeAgo } from "@/lib/utils"
+import { formatCurrency, formatDate, humanize, timeAgo } from "@/lib/utils"
+import { useAuthStore } from "@/store/auth-store"
 import type { Conversation } from "@/types/models"
 
 function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
@@ -32,8 +39,76 @@ function Section({ title, children, action }: { title: string; children: React.R
   )
 }
 
+/** This contact's open deals, with their stage and value. */
+function ContactDeals({ contactId }: { contactId: string }) {
+  const deals = useQuery({ queryKey: ["deals", "contact", contactId, "open"], queryFn: () => dealsApi.list({ contact_id: contactId, status: "open", per_page: 5 }) })
+  const currency = useAuthStore((s) => s.business?.crm_currency) ?? "INR"
+  if (!deals.data?.items.length) return null
+  return (
+    <Section title="Open deals">
+      <ul className="space-y-1.5">
+        {deals.data.items.map((d) => (
+          <li key={d.id} className="flex items-center gap-2 rounded-lg bg-surface-2/60 px-2.5 py-2 text-[13px]">
+            <TintDot color={d.stage_color} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{d.title}</span>
+              <span className="block truncate text-xs text-muted">{d.stage_name}</span>
+            </span>
+            <span className="tabular-nums">{formatCurrency(d.value, currency)}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+const STORE: Record<string, string> = { shopify: "Shopify", woocommerce: "WooCommerce" }
+
+/** This customer's latest orders from every store, and carts they left open. */
+function ContactOrders({ contactId }: { contactId: string }) {
+  const q = useQuery({ queryKey: ["contacts", contactId, "commerce"], queryFn: () => contactsApi.commerce(contactId) })
+  const { orders = [], carts = [] } = q.data ?? {}
+  if (!orders.length && !carts.length) return null
+  const cash = (total: string | null, currency: string | null) => formatCurrency(Number(total ?? 0), currency ?? "INR")
+  return (
+    <Section title="Orders">
+      <ul className="space-y-1.5">
+        {carts.map((c) => (
+          <li key={c.id} className="flex items-center gap-2 rounded-lg bg-warning-soft px-2.5 py-2 text-[13px]">
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium text-warning">Open cart</span>
+              <span className="block truncate text-xs text-muted">
+                {c.items} item{c.items === 1 ? "" : "s"}, {timeAgo(c.date)}
+                {c.recovery_url && (
+                  <>
+                    {", "}
+                    <a href={c.recovery_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                      open
+                    </a>
+                  </>
+                )}
+              </span>
+            </span>
+            <span className="tabular-nums">{cash(c.total, c.currency)}</span>
+          </li>
+        ))}
+        {orders.map((o) => (
+          <li key={o.id} className="flex items-center gap-2 rounded-lg bg-surface-2/60 px-2.5 py-2 text-[13px]">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{o.number}</span>
+              <span className="block truncate text-xs text-muted">{[humanize(o.status ?? ""), o.payment_status && humanize(o.payment_status), STORE[o.source], o.date && formatDate(o.date)].filter(Boolean).join(" · ")}</span>
+            </span>
+            <span className="tabular-nums">{cash(o.total, o.currency)}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
 export function DetailsPanel({ conversation }: { conversation: Conversation }) {
   const id = conversation.id
+  const channel = channelOf(conversation)
   const [note, setNote] = useState("")
   const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names })
   const teams = useQuery({ queryKey: ["teams", "names"], queryFn: teamsApi.names })
@@ -48,6 +123,10 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
   const assign = useMutate((b: { assignee_id: string | null; team_id?: string | null }) => conversationsApi.assign(id, b), {
     success: "Assignment updated",
     invalidate: inv,
+  })
+  const setAi = useMutate((b: { ai_agent_active: boolean; ai_chatbot_id?: string | null }) => conversationsApi.update(id, b), {
+    success: (c) => (c.ai_agent_active ? "The AI agent is answering" : "AI replies are off"),
+    invalidate: [...inv, ["conversation", id]],
   })
   const setTags = useMutate((tags: string[]) => conversationsApi.setTags(id, tags), { invalidate: inv })
   const addNote = useMutate((body: string) => conversationNotesApi.create({ conversation_id: id, body }), {
@@ -64,14 +143,14 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
         <Avatar name={contactName(conversation)} size={64} />
         <div>
           <p className="font-display text-lg font-semibold">{contactName(conversation)}</p>
-          <p className="text-sm text-muted">{contactPhone(conversation)}</p>
+          <p className="text-sm text-muted">{contactPhone(conversation) || conversation.contact?.email}</p>
         </div>
         <div className="flex gap-1.5">
           <StatusBadge status={conversation.status} />
           {conversation.contact?.source && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{conversation.contact.source}</span>}
         </div>
         {conversation.contact_id && (
-          <Link href={`/contacts?id=${conversation.contact_id}`} className="text-xs font-medium text-primary hover:underline">
+          <Link href={`/contacts/details?id=${conversation.contact_id}`} className="text-xs font-medium text-primary hover:underline">
             <UserRound className="mr-1 inline size-3" /> Open contact
           </Link>
         )}
@@ -107,6 +186,23 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
           </Select>
         </div>
       </Section>
+
+      {aiEnabled && (
+        <Section
+          title="AI replies"
+          action={<Switch label="AI replies" checked={!!conversation.ai_agent_active} disabled={setAi.isPending} onCheckedChange={(v) => setAi.mutate({ ai_agent_active: v })} />}
+        >
+          {conversation.ai_agent_active && (
+            <AiBotSelect className="mb-2 h-9" value={conversation.ai_chatbot_id} disabled={setAi.isPending} onChange={(botId) => setAi.mutate({ ai_agent_active: true, ai_chatbot_id: botId })} />
+          )}
+          <p className="text-[13px] text-muted">
+            {conversation.ai_agent_active ? "The AI agent answers this customer. It stops when someone on your team replies." : "Let the AI agent answer new messages in this chat."}
+          </p>
+        </Section>
+      )}
+
+      {conversation.contact_id && <ContactDeals contactId={conversation.contact_id} />}
+      {conversation.contact_id && <ContactOrders contactId={conversation.contact_id} />}
 
       <Section title="Tags">
         <ChipInput
@@ -182,8 +278,29 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
           <dd className="text-right">{formatDate(conversation.created_at)}</dd>
           <dt className="text-muted">Last customer message</dt>
           <dd className="text-right">{conversation.last_inbound_at ? timeAgo(conversation.last_inbound_at) : "—"}</dd>
-          <dt className="text-muted">Reply window</dt>
-          <dd className="text-right">{conversation.window_state === "open" || (!conversation.is_expired && conversation.window_state !== "expired") ? "Open" : "Closed"}</dd>
+          <dt className="text-muted">Channel</dt>
+          <dd className="text-right">{CHANNELS[channel].label}</dd>
+          {channel === "webchat" ? (
+            <>
+              <dt className="text-muted">Last on your site</dt>
+              <dd className="text-right">{conversation.web_visitor?.last_seen_at ? timeAgo(conversation.web_visitor.last_seen_at) : "—"}</dd>
+              {conversation.web_visitor?.page_url && (
+                <>
+                  <dt className="text-muted">Page</dt>
+                  <dd className="min-w-0 text-right">
+                    <a href={conversation.web_visitor.page_url} target="_blank" rel="noreferrer" className="block truncate text-primary hover:underline" title={conversation.web_visitor.page_url}>
+                      {conversation.web_visitor.page_url.replace(/^https?:\/\//, "")}
+                    </a>
+                  </dd>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <dt className="text-muted">Reply window</dt>
+              <dd className="text-right">{conversation.window_state === "open" || (!conversation.is_expired && conversation.window_state !== "expired") ? "Open" : "Closed"}</dd>
+            </>
+          )}
         </dl>
       </Section>
     </div>

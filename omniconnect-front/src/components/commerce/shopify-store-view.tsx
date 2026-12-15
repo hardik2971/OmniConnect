@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
+import { ShopifyProductsCard } from "@/components/commerce/shopify-products-card"
 import { CommerceNav } from "@/components/commerce/commerce-nav"
 import { AutomationTemplatesCard, TemplatesProvisionCard, type AutomationEvent } from "@/components/commerce/automation-cards"
 import { ShopifyConnectionCard, useShopifyStatus } from "@/components/commerce/shopify-shared"
@@ -145,7 +146,7 @@ export function ShopifyStoreView() {
       <CommerceNav />
       <ShopifyConnectionCard />
       {connected && (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <AutomationTemplatesCard
             title="Store messages"
             description="Each message goes out automatically when its store event happens."
@@ -162,6 +163,7 @@ export function ShopifyStoreView() {
           />
           <div className="space-y-6">
             <AddonCard />
+            <ShopifyProductsCard />
             <TemplatesProvisionCard
               title="Store templates"
               queryKey={["shopify", "templates"]}

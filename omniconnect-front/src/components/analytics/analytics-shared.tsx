@@ -29,6 +29,7 @@ export function AnalyticsNav() {
       items={[
         { label: "Inbox", href: "/analytics/inbox" },
         { label: "WhatsApp calls", href: "/analytics/whatsapp-calls" },
+        { label: "Cart recovery", href: "/analytics/cart-recovery" },
       ]}
     />
   )
@@ -84,7 +85,7 @@ const TONES = ["primary", "accent", "info", "warning"] as const
 export function KpiGrid<T extends object>({ data, loading, kpis }: { data?: T; loading?: boolean; kpis: Kpi[] }) {
   const values = (data ?? {}) as Record<string, unknown>
   return (
-    <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {kpis.map((k, i) => {
         const raw = values[k.key]
         const n = typeof raw === "number" ? raw : Number(raw ?? 0)

@@ -44,6 +44,11 @@ export function CampaignFunnel({ c, className }: { c: Campaign; className?: stri
     { label: "Clicked", value: c.website_clicks ?? 0, color: "bg-warning" },
     { label: "Failed", value: c.failed_count ?? 0, color: "bg-danger" },
   ]
+  return <FunnelBars stages={stages} total={total} className={className} />
+}
+
+/** Labelled bars, each relative to `total`. */
+export function FunnelBars({ stages, total, className }: { stages: { label: string; value: number; color: string }[]; total: number; className?: string }) {
   return (
     <div className={cn("space-y-3", className)}>
       {stages.map((s, i) => {

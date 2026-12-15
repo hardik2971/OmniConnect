@@ -29,7 +29,7 @@ export const usersApi = {
   removePicture: () => http.delete("/users/profile-picture"),
   /** The signed-in member's own profile (any role). */
   me: () => http.get<User & { country_code?: string | null }>("/users/me"),
-  updateMe: (body: { name?: string; phone?: string | null; country_code?: string | null }) =>
+  updateMe: (body: { name?: string; phone?: string | null; country_code?: string | null; language?: string }) =>
     http.patch<User & { country_code?: string | null }>("/users/me", body),
 }
 
@@ -38,6 +38,20 @@ export const teamsApi = {
   names: () => http.get<{ id: string; name: string }[]>("/teams/names"),
   addMembers: (teamId: string, userIds: string[]) => http.post(`/teams/${teamId}/members`, { user_ids: userIds }),
   removeMember: (teamId: string, userId: string) => http.delete(`/teams/${teamId}/members/${userId}`),
+}
+
+/** The workspace profile (`/settings/workspace`). */
+export interface WorkspaceProfile {
+  name: string
+  team_size: string | null
+  business_category: string | null
+  crm_currency: string
+  timezone: string
+}
+
+export const workspaceApi = {
+  get: () => http.get<WorkspaceProfile>("/settings/workspace"),
+  update: (body: Partial<WorkspaceProfile>) => http.patch<WorkspaceProfile>("/settings/workspace", body),
 }
 
 export const businessHoursApi = {

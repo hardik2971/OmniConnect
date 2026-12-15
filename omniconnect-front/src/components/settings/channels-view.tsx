@@ -1,0 +1,276 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import { useQuery } from "@tanstack/react-query"
+import { ExternalLink, MoreHorizontal, Pencil, Plus, Settings2, Unplug } from "lucide-react"
+import { channelsApi, accountsApi, type ChannelConnection, type ConnectChannelBody, type OutsideChannel } from "@/api/channels.api"
+import { Badge, StatusBadge } from "@/components/ui/badge"
+import { Button, buttonClass } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
+import { Dialog } from "@/components/ui/dialog"
+import { Field, Input, Select } from "@/components/ui/input"
+import { Menu } from "@/components/ui/menu"
+import { Skeleton } from "@/components/ui/skeleton"
+import { MetaAccountCard } from "@/components/connectors/meta-account"
+import { confirm } from "@/components/shared/confirm"
+import { PageHeader } from "@/components/shared/page-header"
+import { ErrorState } from "@/components/shared/states"
+import { useConnectedAccount } from "@/hooks/use-connected-account"
+import { useMutate } from "@/hooks/use-mutate"
+import { CHANNELS } from "@/lib/channels"
+import { T, useT } from "@/lib/i18n"
+import { timeAgo } from "@/lib/utils"
+
+const OUTSIDE: { type: OutsideChannel; description: string }[] = [
+  { type: "telegram", description: "Customers write to your Telegram bot." },
+  { type: "sms", description: "Text messages to and from your Twilio number." },
+  { type: "messenger", description: "Messages sent to your Facebook Page." },
+  { type: "instagram", description: "Direct messages to your Instagram business account." },
+]
+
+function Tile({ type }: { type: keyof typeof CHANNELS }) {
+  const Icon = CHANNELS[type].icon
+  return (
+    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary" aria-hidden>
+      <Icon className="size-5" />
+    </span>
+  )
+}
+
+function ConnectDialog({ type, onClose }: { type: OutsideChannel; onClose: () => void }) {
+  const t = useT()
+  const meta = type === "messenger" || type === "instagram"
+  const [v, setV] = useState<Record<string, string>>({})
+  const pages = useQuery({ queryKey: ["connected-accounts", "meta-pages"], queryFn: accountsApi.metaPages, enabled: meta })
+  const usable = (pages.data ?? []).filter((p) => type === "messenger" || p.instagram)
+  const connect = useMutate((body: ConnectChannelBody) => channelsApi.connect(body), {
+    success: "Channel connected. New messages arrive in the inbox.",
+    invalidate: [["channels"], ["inbox-summary"]],
+    onSuccess: onClose,
+  })
+  const field = (key: string, label: string, props: { hint?: string; placeholder?: string; secret?: boolean } = {}) => (
+    <Field label={label} htmlFor={`ch-${key}`} hint={props.hint} required>
+      <Input
+        id={`ch-${key}`}
+        type={props.secret ? "password" : "text"}
+        autoComplete={props.secret ? "new-password" : "off"}
+        spellCheck={false}
+        placeholder={props.placeholder}
+        value={v[key] ?? ""}
+        onChange={(e) => setV({ ...v, [key]: e.target.value })}
+      />
+    </Field>
+  )
+  const needed = { telegram: ["bot_token"], sms: ["account_sid", "auth_token", "phone_number"], messenger: ["page_id"], instagram: ["page_id"] }[type]
+  const ready = needed.every((k) => v[k]?.trim())
+  return (
+    <Dialog open onClose={onClose} title={t("Connect {channel}", { channel: CHANNELS[type].label })}>
+      <form
+        className="space-y-4"
+        autoComplete="off"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (ready) connect.mutate({ type, name: v.name?.trim() || undefined, ...Object.fromEntries(needed.map((k) => [k, v[k].trim()])) })
+        }}
+      >
+        {type === "telegram" && (
+          <>
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
+              <li>
+                <T>Open Telegram and write to @BotFather.</T>
+              </li>
+              <li>
+                <T>Send /newbot and choose a name. Or send /token for a bot you already have.</T>
+              </li>
+              <li>
+                <T>Paste the token it gives you here.</T>
+              </li>
+            </ol>
+            {field("bot_token", "Bot token", { placeholder: "123456789:AA…", secret: true })}
+          </>
+        )}
+        {type === "sms" && (
+          <>
+            <p className="text-sm text-muted">
+              <T>You need your own Twilio account with a number that can send SMS. Twilio bills you for every message. You find the account SID and the auth token on the first page of the Twilio console.</T>
+            </p>
+            {field("account_sid", "Account SID", { placeholder: "AC…" })}
+            {field("auth_token", "Auth token", { secret: true })}
+            {field("phone_number", "Phone number", { placeholder: "+14155550123", hint: "With the country code." })}
+          </>
+        )}
+        {meta &&
+          (pages.isLoading ? (
+            <Skeleton className="h-16" />
+          ) : pages.error ? (
+            <ErrorState error={pages.error} onRetry={() => pages.refetch()} className="py-4" />
+          ) : usable.length === 0 ? (
+            <p className="text-sm text-muted">
+              {type === "messenger" ? (
+                <T>None of your Facebook Pages was allowed. Sign in with Facebook again and tick the Page.</T>
+              ) : (
+                <T>None of the Pages you allowed has an Instagram business account linked to it. Link one in the settings of the Page, then sign in with Facebook again.</T>
+              )}
+            </p>
+          ) : (
+            <Field label={type === "messenger" ? "Facebook Page" : "Instagram account"} htmlFor="ch-page" required>
+              <Select id="ch-page" value={v.page_id ?? ""} onChange={(e) => setV({ ...v, page_id: e.target.value })}>
+                <option value="">Choose…</option>
+                {usable.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {type === "messenger" ? p.name : `@${p.instagram?.username ?? p.name}`}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ))}
+        <Field label="Name in this workspace" htmlFor="ch-name" hint="Optional. Helps when you connect more than one.">
+          <Input id="ch-name" maxLength={100} value={v.name ?? ""} onChange={(e) => setV({ ...v, name: e.target.value })} />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!ready} loading={connect.isPending}>
+            Connect
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+function ConnectionRow({ c }: { c: ChannelConnection }) {
+  const t = useT()
+  const [name, setName] = useState<string | null>(null)
+  const inv = { invalidate: [["channels"], ["inbox-summary"]] }
+  const rename = useMutate((n: string) => channelsApi.rename(c.id, n), { success: "Saved", ...inv, onSuccess: () => setName(null) })
+  const remove = useMutate(() => channelsApi.remove(c.id), { success: "Channel disconnected", ...inv })
+  const handle = c.details.username ? `@${c.details.username}` : (c.details.phone_number ?? c.details.page_name)
+  return (
+    <li className="flex items-center gap-3 py-3">
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="truncate font-medium">
+          {c.name}
+          {handle && handle !== c.name && <span className="ml-2 font-normal text-muted">{handle}</span>}
+        </p>
+        <p className={c.last_error ? "text-danger" : "text-muted"}>{c.last_error ? t(c.last_error) : c.last_inbound_at ? t("Last message {time}", { time: timeAgo(c.last_inbound_at) }) : t("No messages yet")}</p>
+      </div>
+      {c.details.link && (
+        <a href={c.details.link} target="_blank" rel="noreferrer" className={buttonClass("ghost", "icon-sm")} aria-label={t("Open {name}", { name: c.name })}>
+          <ExternalLink />
+        </a>
+      )}
+      <Menu
+        portal
+        trigger={(p) => (
+          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${c.name}`} loading={remove.isPending} {...p}>
+            <MoreHorizontal />
+          </Button>
+        )}
+        items={[
+          { label: "Rename", icon: <Pencil />, onSelect: () => setName(c.name) },
+          {
+            label: "Disconnect",
+            icon: <Unplug />,
+            danger: true,
+            onSelect: async () => {
+              if (await confirm({ title: t("Disconnect {name}?", { name: c.name }), description: "New messages stop arriving and you can't answer here. The chats stay in the inbox.", danger: true, confirmLabel: "Disconnect" })) remove.mutate(undefined)
+            },
+          },
+        ]}
+      />
+      <Dialog open={name !== null} onClose={() => setName(null)} title="Rename channel" size="sm">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name?.trim()) rename.mutate(name.trim())
+          }}
+        >
+          <Input aria-label="Name" value={name ?? ""} maxLength={100} onChange={(e) => setName(e.target.value)} data-autofocus />
+          <div className="flex justify-end">
+            <Button type="submit" loading={rename.isPending} disabled={!name?.trim()}>
+              Save
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </li>
+  )
+}
+
+export function ChannelsView() {
+  const t = useT()
+  const q = useQuery({ queryKey: ["channels"], queryFn: channelsApi.overview })
+  const meta = useConnectedAccount("meta").account
+  const [adding, setAdding] = useState<OutsideChannel | null>(null)
+  const d = q.data
+  return (
+    <>
+      <PageHeader title="Channels" description="Every place customers can write to you. All chats arrive in one inbox." />
+      {q.isLoading ? (
+        <div className="space-y-4">
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+        </div>
+      ) : q.error || !d ? (
+        <ErrorState error={q.error} onRetry={() => q.refetch()} />
+      ) : (
+        <div className="space-y-4">
+          {(["whatsapp", "webchat"] as const).map((type) => {
+            const on = type === "whatsapp" ? d.whatsapp.connected : d.website.active_widgets > 0
+            return (
+              <Card key={type} className="flex flex-wrap items-center gap-3 p-4">
+                <Tile type={type} />
+                <div className="min-w-0 flex-1 text-sm">
+                  <h2 className="font-semibold">{t(CHANNELS[type].label)}</h2>
+                  <p className="text-muted">
+                    {type === "whatsapp" ? (d.whatsapp.phone_number ? `+${d.whatsapp.phone_number.replace(/^\+/, "")}` : t("Your WhatsApp Business number.")) : t("A chat button on your website.")}
+                  </p>
+                </div>
+                <StatusBadge status={on ? "connected" : "disconnected"} />
+                <Link href={type === "whatsapp" ? "/settings/channel" : "/settings/website-chat"} className={buttonClass("outline", "sm")}>
+                  <Settings2 /> <T>Set up</T>
+                </Link>
+              </Card>
+            )
+          })}
+          <div className="pt-2">
+            <MetaAccountCard why="Needed once for Messenger, Instagram, ads and social posts." />
+          </div>
+          {OUTSIDE.map(({ type, description }) => {
+            const rows = d.connections.filter((c) => c.type === type)
+            const isMeta = type === "messenger" || type === "instagram"
+            return (
+              <Card key={type} className="p-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Tile type={type} />
+                  <div className="min-w-0 flex-1 text-sm">
+                    <h2 className="flex items-center gap-2 font-semibold">
+                      {CHANNELS[type].label}
+                      {rows.length > 0 && <Badge tone="success">{rows.length}</Badge>}
+                    </h2>
+                    <p className="text-muted">{t(isMeta && !meta?.connected ? "Sign in with Facebook above first." : description)}</p>
+                  </div>
+                  <Button variant="outline" size="sm" disabled={!d.available[type] || (isMeta && !meta?.connected)} onClick={() => setAdding(type)}>
+                    <Plus /> {rows.length ? "Connect another" : "Connect"}
+                  </Button>
+                </div>
+                {rows.length > 0 && (
+                  <ul className="mt-3 divide-y divide-border border-t border-border">
+                    {rows.map((c) => (
+                      <ConnectionRow key={c.id} c={c} />
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            )
+          })}
+        </div>
+      )}
+      {adding && <ConnectDialog type={adding} onClose={() => setAdding(null)} />}
+    </>
+  )
+}

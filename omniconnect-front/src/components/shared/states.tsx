@@ -4,6 +4,7 @@ import { motion } from "framer-motion"
 import { AlertTriangle, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/http"
+import { useT, useTn } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 /** Three chat bubbles that drift in — the OmniConnect empty-state mark. */
@@ -60,6 +61,8 @@ export function EmptyState({
   className?: string
   compact?: boolean
 }) {
+  const t = useT()
+  const tn = useTn()
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -79,8 +82,8 @@ export function EmptyState({
         !compact && <BubblesArt />
       )}
       <div>
-        <p className="font-display text-base font-semibold text-fg">{title}</p>
-        {description && <p className="mx-auto mt-1 max-w-sm text-sm text-muted">{description}</p>}
+        <p className="font-display text-base font-semibold text-fg">{t(title)}</p>
+        {description && <p className="mx-auto mt-1 max-w-sm text-sm text-muted">{tn(description)}</p>}
       </div>
       {action && <div className="mt-1">{action}</div>}
     </motion.div>
@@ -88,14 +91,15 @@ export function EmptyState({
 }
 
 export function ErrorState({ error, onRetry, className }: { error: unknown; onRetry?: () => void; className?: string }) {
+  const t = useT()
   return (
     <div className={cn("flex flex-col items-center justify-center gap-3 py-12 text-center", className)} role="alert">
       <div className="flex size-11 items-center justify-center rounded-2xl bg-danger-soft text-danger">
         <AlertTriangle className="size-5" />
       </div>
       <div>
-        <p className="font-medium text-fg">This didn&apos;t load</p>
-        <p className="mx-auto mt-1 max-w-sm text-sm text-muted">{errorMessage(error)}</p>
+        <p className="font-medium text-fg">{t("This didn't load")}</p>
+        <p className="mx-auto mt-1 max-w-sm text-sm text-muted">{t(errorMessage(error))}</p>
       </div>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>

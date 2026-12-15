@@ -1,9 +1,10 @@
 "use client"
 
-import { memo } from "react"
+import { memo, useContext } from "react"
 import { Handle, Position, type NodeProps } from "@xyflow/react"
 import { AlertTriangle } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { BuilderContext } from "@/components/bot-builder/builder-context"
 import { NODE_SPECS, missingConfig, outputsFor, summary, text } from "@/components/bot-builder/node-types"
 import type { FlowNode } from "@/components/bot-builder/graph"
 
@@ -18,7 +19,8 @@ const TONES = {
   neutral: "bg-surface-2 text-fg",
 }
 
-function BotNodeImpl({ type, data, selected }: NodeProps<FlowNode>) {
+function BotNodeImpl({ id, type, data, selected }: NodeProps<FlowNode>) {
+  const { visited, startsWith } = useContext(BuilderContext)
   const spec = NODE_SPECS[type]
   const Icon = spec.icon
   const outs = outputsFor(type, data)
@@ -30,6 +32,7 @@ function BotNodeImpl({ type, data, selected }: NodeProps<FlowNode>) {
       className={cn(
         "w-[240px] rounded-[14px] border bg-surface shadow-lift transition-[box-shadow,border-color]",
         selected ? "border-primary shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_25%,transparent)]" : missing ? "border-warning/60" : "border-border",
+        visited.has(id) && "border-accent shadow-[0_0_0_3px_color-mix(in_oklab,var(--accent)_30%,transparent)]",
       )}
     >
       {type !== "start" && <Handle type="target" position={Position.Left} className="!size-3 !border-2" />}
@@ -40,7 +43,7 @@ function BotNodeImpl({ type, data, selected }: NodeProps<FlowNode>) {
         <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{title}</span>
         {missing && <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={`Needs ${missing}`} />}
       </div>
-      <p className="line-clamp-3 whitespace-pre-line px-3 py-2 text-xs text-muted">{summary(type, data)}</p>
+      <p className="line-clamp-3 whitespace-pre-line px-3 py-2 text-xs text-muted">{type === "start" ? startsWith : summary(type, data)}</p>
       {branched ? (
         <ul className="space-y-1 px-3 pb-2.5">
           {outs.map((o) => (

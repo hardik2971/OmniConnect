@@ -75,7 +75,7 @@ function ConnectForm({ provider, label }: { provider: PaymentProvider; label: st
         connect.mutate(provider === "creem" ? { ...body, ...creem } : body)
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {CREDENTIALS[provider].map((c) => (
           <Field key={c.name} label={c.label} htmlFor={`cred-${provider}-${c.name}`} required>
             <Input
@@ -247,7 +247,7 @@ export function PaymentsOverviewView() {
       <CommerceNav />
       <PaymentsToolbar />
       <ConnectionCard provider={provider} />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Collected today" value={toMajor(minor(d?.collected_today_paise, d?.collected_today_cents))} format={money} loading={summary.isLoading} icon={<Wallet />} />
         <StatCard label="Collected, last 30 days" value={toMajor(minor(d?.collected_30d_paise, d?.collected_30d_cents))} format={money} loading={summary.isLoading} tone="accent" />
         <StatCard label="Payments, last 30 days" value={d?.payments_30d} loading={summary.isLoading} tone="info" />

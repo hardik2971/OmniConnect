@@ -1,15 +1,16 @@
 import {
-  BellOff, BellPlus, BellRing, Bot, CircleCheck, ClipboardList, Clock, CreditCard, FileSpreadsheet, FileText, GitBranch, Globe,
-  HelpCircle, IndianRupee, MessageSquareText, Package, PenLine, PlayCircle, ShoppingBag, Tags, UserRoundCheck, Users, Workflow,
-  type LucideIcon,
+  BellOff, BellPlus, BellRing, Bot, CircleCheck, CircleStop, ClipboardList, Clock, CreditCard, FileSpreadsheet, FileText, GitBranch, Globe,
+  HelpCircle, Hourglass, IndianRupee, Kanban, MessageSquareText, Package, PackageSearch, PenLine, PlayCircle, ShoppingBag, Tags, UserRoundCheck,
+  Users, Workflow, type LucideIcon,
 } from "lucide-react"
+import type { BotTrigger } from "@/types/models"
 
 /** The engine's node types (BotNode::TYPES) plus the builder-only Start node. */
 export type EngineNodeType =
   | "message" | "question" | "condition" | "whatsapp_flow" | "google_sheet" | "webhook" | "subscribe" | "unsubscribe"
   | "update_attribute" | "set_tags" | "assign_team" | "assign_user" | "trigger_chatbot" | "update_chat_status"
   | "template" | "time_delay" | "catalog" | "product" | "start-ai-agent" | "notify_number" | "collect_payment"
-  | "collect_payment_creem"
+  | "collect_payment_creem" | "wait_reply" | "end_session" | "search_product" | "create_deal"
 export type BotNodeKind = "start" | EngineNodeType
 
 /** The Start node is drawn by the builder only; whatever it points at is saved as is_start_node. */
@@ -55,8 +56,21 @@ export const NODE_SPECS: Record<BotNodeKind, NodeSpec> = {
   },
   collect_payment: { kind: "collect_payment", label: "Collect payment", description: "Razorpay link or UPI QR, waits for payment", icon: IndianRupee, group: "Ask", tone: "accent", defaults: payment },
   collect_payment_creem: { kind: "collect_payment_creem", label: "Collect payment (Creem)", description: "Creem checkout, waits for payment", icon: CreditCard, group: "Ask", tone: "accent", defaults: payment },
+  search_product: {
+    kind: "search_product", label: "Search products", description: "Find products by what the customer wrote", icon: PackageSearch, group: "Send", tone: "primary",
+    defaults: () => ({ search_source: "message", search_variable: "", search_limit: 5, content_text: "Here is what we have:", save_variable: "" }),
+  },
+  wait_reply: {
+    kind: "wait_reply", label: "Wait for a reply", description: "Continue when the customer writes, or after a while", icon: Hourglass, group: "Logic", tone: "warning",
+    defaults: () => ({ wait_minutes: 60, save_variable: "" }),
+  },
+  end_session: { kind: "end_session", label: "End chatbot", description: "Say goodbye and stop here", icon: CircleStop, group: "Logic", tone: "warning", defaults: () => ({ content_text: "" }) },
+  create_deal: {
+    kind: "create_deal", label: "Create deal", description: "Add the customer to a sales pipeline", icon: Kanban, group: "Act", tone: "info",
+    defaults: () => ({ deal_pipeline_id: "", deal_stage_id: "", deal_title: "{{name}}", deal_value: "" }),
+  },
   condition: {
-    kind: "condition", label: "Condition", description: "Branch on a saved answer or attribute", icon: GitBranch, group: "Logic", tone: "warning",
+    kind: "condition", label: "Condition", description: "Branch on an answer, attribute or tag", icon: GitBranch, group: "Logic", tone: "warning",
     defaults: () => ({ conditions: [{ variable: "", operator: "equals", value: "" }] }),
   },
   time_delay: { kind: "time_delay", label: "Delay", description: "Wait before continuing", icon: Clock, group: "Logic", tone: "warning", defaults: () => ({ delay_seconds: 60 }) },
@@ -106,15 +120,37 @@ export const CONDITION_OPERATORS: Record<string, string> = {
   less_than: "is less than",
 }
 
+export const TAG_OPERATORS: Record<string, string> = { has: "has the tag", has_not: "doesn't have the tag" }
+
+/** What starts a live chatbot. */
+export const TRIGGERS: Record<BotTrigger, { label: string; hint: string }> = {
+  keyword: { label: "A keyword", hint: "A customer message matching one of the keywords below starts it." },
+  first_message: { label: "The first message of a new customer", hint: "Starts once, when someone writes to you for the first time." },
+  any_message: { label: "Any message", hint: "Starts when nobody on your team handles the chat, at most once a day per customer." },
+  checkout_abandoned: { label: "An abandoned cart", hint: "Starts when a connected store reports a cart left behind. The first step must be a template; {{recovery_url}}, {{order_total}} and {{customer_name}} are filled in." },
+  manual: { label: "Only when started by hand", hint: "Runs from a rule, another chatbot or a teammate." },
+}
+
 type Data = Record<string, unknown>
 export const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [])
 export const rows = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as T[]) : [])
 export const text = (v: unknown) => (typeof v === "string" ? v.trim() : v === null || v === undefined ? "" : String(v))
 
 export interface Condition {
+  /** `tag` looks at the tags of the contact and the chat instead of a variable. */
+  source?: "variable" | "tag"
   variable: string
   operator: string
   value: string
+}
+
+const ruleReady = (c: Condition) => (c.source === "tag" ? text(c.value) !== "" : text(c.variable) !== "")
+
+function ruleLabel(c: Condition, i: number) {
+  if (!ruleReady(c)) return `Rule ${i + 1}`
+  const start = i === 0 ? "If" : "Else if"
+  if (c.source === "tag") return `${start} ${c.operator === "has_not" ? "not tagged" : "tagged"} “${c.value}”`
+  return `${start} ${c.variable} ${CONDITION_OPERATORS[c.operator] ?? c.operator} “${c.value ?? ""}”`
 }
 
 export function manualChoices(d: Data): string[] {
@@ -135,7 +171,14 @@ export function outputsFor(kind: BotNodeKind, d: Data): { id: string; label?: st
   switch (kind) {
     case "trigger_chatbot":
     case "start-ai-agent":
+    case "end_session":
       return []
+    case "wait_reply":
+      return [{ id: "replied", label: "Replied" }, { id: "timeout", label: "No reply in time" }]
+    case "search_product":
+      return [{ id: "found", label: "Products found" }, { id: "not_found", label: "Nothing found" }]
+    case "create_deal":
+      return [{ id: "created", label: "Deal created" }, { id: "error", label: "Couldn't create it" }]
     case "message": {
       const buttons = strings(d.buttons).filter((b) => b.trim())
       return buttons.length ? [...buttons.map((b, i) => ({ id: `opt_${i + 1}`, label: b })), ANY_OPTION] : [{ id: "next" }]
@@ -148,7 +191,7 @@ export function outputsFor(kind: BotNodeKind, d: Data): { id: string; label?: st
       return [
         ...rows<Condition>(d.conditions).map((c, i) => ({
           id: String(i),
-          label: c.variable ? `${i === 0 ? "If" : "Else if"} ${c.variable} ${CONDITION_OPERATORS[c.operator] ?? c.operator} “${c.value ?? ""}”` : `Rule ${i + 1}`,
+          label: ruleLabel(c, i),
         })),
         { id: "default", label: "Else" },
       ]
@@ -176,7 +219,11 @@ export function missingConfig(kind: BotNodeKind, d: Data): string | null {
       if (!has(d.content_text)) return "the question text"
       return text(d.input_type) === "choice" && ["", "manual"].includes(text(d.choice_source)) && !manualChoices(d).length ? "answer choices" : null
     case "condition":
-      return !rows<Condition>(d.conditions).some((c) => text(c.variable)) ? "at least one rule" : null
+      return !rows<Condition>(d.conditions).some(ruleReady) ? "at least one rule" : null
+    case "wait_reply":
+      return !(Number(d.wait_minutes) > 0) ? "a waiting time" : null
+    case "search_product":
+      return text(d.search_source) === "variable" && !has(d.search_variable) ? "the answer to search with" : null
     case "webhook":
       return !has(d.webhook_url) ? "a URL" : null
     case "google_sheet":
@@ -238,6 +285,14 @@ export function summary(kind: BotNodeKind, d: Data): string {
       return rows<Condition>(d.conditions).length ? "Routes on the rules below" : "Add a rule"
     case "time_delay":
       return `Wait ${formatDelay(Number(d.delay_seconds ?? 0))}`
+    case "wait_reply":
+      return `Wait up to ${formatDelay(Number(d.wait_minutes ?? 0) * 60)}`
+    case "end_session":
+      return text(d.content_text) || "Stops without a message"
+    case "search_product":
+      return text(d.search_source) === "variable" ? `Looks up ${text(d.search_variable) || "a saved answer"}` : "Looks up the customer's last message"
+    case "create_deal":
+      return `${text(d.deal_title) || "Deal with the customer"}${text(d.deal_value) ? `, worth ${text(d.deal_value)}` : ""}`
     case "set_tags":
       return strings(d.tags).length ? `Tag ${strings(d.tags).map((t) => `“${t}”`).join(", ")}` : "Choose tags"
     case "update_attribute":

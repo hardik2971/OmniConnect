@@ -1,6 +1,6 @@
 import {
-  Archive, Ban, Bell, BookMarked, CalendarClock, Clock, FileBarChart, Inbox, MessageSquareQuote, Shield,
-  Smartphone, Tags, User, Users, UsersRound, Waypoints, type LucideIcon,
+  Archive, Ban, Bell, BookMarked, Building2, CalendarClock, Clock, FileBarChart, Globe, Inbox, MessageSquareQuote, Shield,
+  RadioTower, Smartphone, Tags, User, Users, UsersRound, Waypoints, type LucideIcon,
 } from "lucide-react"
 import type { AppModule } from "@/lib/rbac"
 
@@ -16,11 +16,14 @@ export interface SettingsSection {
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { href: "/settings/profile", label: "Profile", description: "Your name, photo and password.", icon: User, module: null, group: "Your account" },
-  { href: "/settings/security", label: "Security", description: "Two-step verification for your sign-in.", icon: Shield, module: null, group: "Your account" },
+  { href: "/settings/security", label: "Security", description: "Two-step verification, and where you're signed in.", icon: Shield, module: null, group: "Your account" },
   { href: "/settings/notifications", label: "Notifications", description: "What you're alerted about, and where.", icon: Bell, module: null, group: "Your account" },
+  { href: "/settings/workspace", label: "Workspace", description: "Business name, timezone and deal currency.", icon: Building2, module: "settings", group: "Workspace" },
   { href: "/settings/team", label: "Members", description: "Invite people and choose their roles.", icon: Users, module: "user_management", group: "Workspace" },
   { href: "/settings/teams", label: "Teams", description: "Group members to route conversations.", icon: UsersRound, module: "user_management", group: "Workspace" },
+  { href: "/settings/channels", label: "Channels", description: "Telegram, SMS, Messenger, Instagram and the rest.", icon: RadioTower, module: "settings", group: "Workspace" },
   { href: "/settings/channel", label: "WhatsApp channel", description: "Connect your number and edit the business profile.", icon: Smartphone, module: "settings", group: "Workspace" },
+  { href: "/settings/website-chat", label: "Website chat", description: "Add a chat button to your website.", icon: Globe, module: "settings", group: "Workspace" },
   { href: "/settings/business-hours", label: "Business hours", description: "When you're open, and the away message.", icon: Clock, module: "settings", group: "Workspace" },
   { href: "/settings/inbox", label: "Inbox & chatbot", description: "Assignment, auto-replies and bot behaviour.", icon: Inbox, module: "settings", group: "Inbox" },
   { href: "/settings/canned-responses", label: "Canned responses", description: "Saved replies agents insert with a shortcut.", icon: MessageSquareQuote, module: "settings", group: "Inbox" },

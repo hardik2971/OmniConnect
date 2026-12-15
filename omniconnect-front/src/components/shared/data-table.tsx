@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState, ErrorState } from "@/components/shared/states"
+import { useT, useTn } from "@/lib/i18n"
 import { cn, formatNumber } from "@/lib/utils"
 import type { Pagination } from "@/types/api"
 
@@ -47,6 +48,8 @@ export interface DataTableProps<T> {
   onSortChange?: (s: { sort?: string; order?: "asc" | "desc" }) => void
   className?: string
   fetching?: boolean
+  /** Shows the rows as a grid of these cards instead of a table. */
+  renderCard?: (row: T) => React.ReactNode
 }
 
 export function DataTable<T>({
@@ -72,7 +75,10 @@ export function DataTable<T>({
   onSortChange,
   className,
   fetching,
+  renderCard,
 }: DataTableProps<T>) {
+  const t = useT()
+  const tn = useTn()
   const allIds = rows.map(rowKey)
   const allSelected = allIds.length > 0 && allIds.every((id) => selected.includes(id))
   const showToolbar = onSearch || toolbar
@@ -82,7 +88,7 @@ export function DataTable<T>({
   return (
     <div className={cn("overflow-hidden rounded-[var(--radius-lg)] border border-border bg-surface shadow-soft", className)}>
       {showToolbar && (
-        <div className="flex flex-col gap-3 border-b border-border p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-border p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           {onSearch ? (
             <div className="w-full sm:max-w-xs">
               <Input
@@ -100,7 +106,7 @@ export function DataTable<T>({
           <div className="flex flex-wrap items-center gap-2">
             {selectable && selected.length > 0 && (
               <div className="flex items-center gap-2 rounded-lg bg-primary-soft px-2.5 py-1 text-[13px] text-primary-strong">
-                {selected.length} selected {bulkActions}
+                {t("{count} selected", { count: selected.length })} {bulkActions}
               </div>
             )}
             {toolbar}
@@ -112,6 +118,23 @@ export function DataTable<T>({
         <ErrorState error={error} onRetry={onRetry} />
       ) : (
         <div className={cn("scrollbar-thin relative overflow-x-auto transition-opacity", fetching && !loading && "opacity-70")}>
+          {renderCard ? (
+            (loading || rows.length > 0) && (
+              <ul className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 sm:gap-4 sm:p-4 xl:grid-cols-4 2xl:grid-cols-5">
+                {loading
+                  ? Array.from({ length: 8 }).map((_, i) => (
+                      <li key={i}>
+                        <Skeleton className="aspect-[3/4] w-full rounded-xl" />
+                      </li>
+                    ))
+                  : rows.map((row) => (
+                      <li key={rowKey(row)} className="min-w-0">
+                        {renderCard(row)}
+                      </li>
+                    ))}
+              </ul>
+            )
+          ) : (
           <table className={cn("w-full text-sm", fitsPhone ? "max-md:table-fixed md:min-w-[640px]" : "min-w-[640px]")}>
             <thead>
               <tr className="border-b border-border bg-surface-2/50 text-left">
@@ -137,11 +160,11 @@ export function DataTable<T>({
                           className="relative inline-flex items-center gap-1 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] hover:text-fg"
                           onClick={() => onSortChange({ sort: c.key, order: active && sort?.order === "asc" ? "desc" : "asc" })}
                         >
-                          {c.header}
+                          {tn(c.header)}
                           {active && (sort?.order === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
                         </button>
                       ) : (
-                        c.header
+                        tn(c.header)
                       )}
                     </th>
                   )
@@ -202,10 +225,11 @@ export function DataTable<T>({
                   })}
             </tbody>
           </table>
+          )}
           {!loading && rows.length === 0 && (
             <EmptyState
               title={empty?.title ?? (search ? "No matches" : "Nothing here yet")}
-              description={search ? `Nothing matches “${search}”. Try a different search.` : empty?.description}
+              description={search ? t("Nothing matches “{search}”. Try a different search.", { search }) : empty?.description}
               action={search ? undefined : empty?.action}
               icon={empty?.icon}
             />
@@ -216,7 +240,7 @@ export function DataTable<T>({
       {pagination && pagination.total_pages > 1 && !error && (
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2.5 text-[13px] text-muted">
           <span className="tabular-nums">
-            Page {pagination.page} of {pagination.total_pages} ({formatNumber(pagination.total)} total)
+            {t("Page {page} of {pages} ({total} total)", { page: pagination.page, pages: pagination.total_pages, total: formatNumber(pagination.total) })}
           </span>
           <div className="flex gap-1">
             <Button

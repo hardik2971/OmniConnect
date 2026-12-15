@@ -52,7 +52,15 @@ export interface ApiLimits {
   has_custom_override: boolean
 }
 
-export type TokenStatusFilter = "active" | "expired" | "revoked" | "all"
+export interface ApiLogStats {
+  days: number
+  total: number
+  success_rate: number | null
+  average_ms: number | null
+  by_class: Record<"2xx" | "3xx" | "4xx" | "5xx", number>
+}
+
+export type TokenStatusFilter = "active" | "paused" | "expired" | "revoked" | "all"
 export type TokenCounts = Record<TokenStatusFilter, number>
 
 export interface CreateTokenBody {
@@ -78,7 +86,8 @@ export const connectorApiApi = {
   usage: () => http.get<ApiUsage>("/connectors/api/usage"),
   limits: () => http.get<ApiLimits>("/connectors/api/limits"),
   createToken: (body: CreateTokenBody) => http.post<ApiToken>("/connectors/api/tokens", body),
-  updateTokenIps: (id: string, allowed_ips: string[]) => http.patch<ApiToken>(`/connectors/api/tokens/${id}`, { allowed_ips }),
+  logStats: (params?: { days?: number; token_id?: string }) => http.get<ApiLogStats>("/connectors/api/logs/stats", params),
+  updateToken: (id: string, body: { allowed_ips?: string[]; is_active?: boolean }) => http.patch<ApiToken>(`/connectors/api/tokens/${id}`, body),
   revokeToken: (id: string) => http.delete(`/connectors/api/tokens/${id}`),
 }
 
@@ -92,6 +101,7 @@ export interface WebhookLog {
   retries_count: number
   request_payload?: unknown
   response_body?: string | null
+  response_time_ms?: number | null
   last_attempt_at?: string | null
   created_by_user?: { id: string; name: string; email?: string } | null
   created_at: string
@@ -109,6 +119,8 @@ export const connectorWebhooksApi = {
   events: () => http.get<{ value: string; label: string }[]>("/connectors/webhooks/events"),
   numbers: () => http.get<{ id: string; display_name: string; phone_number: string }[]>("/connectors/webhooks/numbers"),
   logs: (params?: ListParams & { webhook_id?: string; event_type?: string }) => http.list<WebhookLog>("/connectors/webhooks/logs", params),
+  /** Sends a failed delivery again. */
+  retry: (logId: string) => http.post<WebhookLog>(`/connectors/webhooks/logs/${logId}/retry`),
   list: (params?: ListParams) => http.list<WebhookEndpoint>("/connectors/webhooks", params),
   create: (body: WebhookBody) => http.post<WebhookEndpoint>("/connectors/webhooks", body),
   update: (id: string, body: Partial<WebhookBody> & { regenerate_secret?: boolean }) => http.patch<WebhookEndpoint>(`/connectors/webhooks/${id}`, body),

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { AnimatePresence, motion } from "framer-motion"
+import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 export interface MenuItem {
@@ -45,6 +46,7 @@ export function Menu({
   children?: ReactNode
   portal?: boolean
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<CSSProperties | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -53,8 +55,8 @@ export function Menu({
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
-      const t = e.target as Node
-      if (!root.current?.contains(t) && !panel.current?.contains(t)) setOpen(false)
+      const target = e.target as Node
+      if (!root.current?.contains(target) && !panel.current?.contains(target)) setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false)
@@ -122,7 +124,7 @@ export function Menu({
                 )}
               >
                 {item.icon}
-                {item.label}
+                {t(item.label)}
               </button>
             ))}
         </motion.div>

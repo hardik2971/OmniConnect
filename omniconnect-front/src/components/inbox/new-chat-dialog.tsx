@@ -58,7 +58,7 @@ export function NewChatDialog({ open, onClose, onStarted }: { open: boolean; onC
   const who = (t: Target): Omit<StartConversationBody, "template"> =>
     t.kind === "contact" ? { contact_id: t.contact.id } : { contact_no: t.contact_no, country_code: t.country_code, name: t.name }
 
-  const start = async (t: Target, template?: { tpl: MessageTemplate; vars: Record<string, string> }) => {
+  const start = async (t: Target, template?: { tpl: MessageTemplate; vars: Record<string, unknown> }) => {
     setBusy(true)
     try {
       const conv = await conversationsApi.start({

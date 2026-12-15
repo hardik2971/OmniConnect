@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { motion } from "framer-motion"
-import { Bot, Copy, FileUp, LayoutTemplate, MoreHorizontal, Plus, Sparkles, Trash2, Workflow } from "lucide-react"
+import { Bot, ChevronLeft, ChevronRight, Copy, FileUp, History, LayoutTemplate, MoreHorizontal, Plus, Search, Sparkles, Trash2, Workflow } from "lucide-react"
 import { toast } from "sonner"
 import { aiApi, botApi, chatbotTemplatesApi, type BotFlowFields, type BotGraphEdge, type BotGraphNode, type ChatbotTemplate } from "@/api/automations.api"
 import { Button } from "@/components/ui/button"
@@ -19,31 +19,23 @@ import { PageHeader } from "@/components/shared/page-header"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
 import { AutomationsNav } from "@/components/automations/automations-nav"
+import { BotRunsDialog } from "@/components/automations/bot-runs-dialog"
 import { flowProblems, generatedGraph, templateGraph, toCanvas } from "@/components/bot-builder/graph"
-import { isNodeKind } from "@/components/bot-builder/node-types"
+import { importDraft } from "@/components/bot-builder/import-draft"
+import { TRIGGERS, isNodeKind } from "@/components/bot-builder/node-types"
 import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { ApiError, errorMessage } from "@/lib/http"
 import { cn, formatNumber, timeAgo } from "@/lib/utils"
-import type { BotFlow } from "@/types/models"
+import type { BotFlow, BotTrigger } from "@/types/models"
 
 type Graph = { nodes: BotGraphNode[]; edges: BotGraphEdge[] }
 
+const byKeyword = (f: BotFlow) => (f.trigger_type ?? "keyword") === "keyword"
+
 const AI_NOT_CONFIGURED = "AI isn't configured on this workspace yet, so flows can't be generated. Start from a template or a blank canvas instead."
 
-/** Import a graph as a new draft; a taken name gets a numbered variant instead of failing. */
-async function importDraft(fields: BotFlowFields, graph: Graph): Promise<BotFlow> {
-  const base = fields.name.trim().slice(0, 240)
-  for (let n = 1; n <= 20; n++) {
-    try {
-      return await botApi.import({ ...fields, name: n === 1 ? base : `${base} (${n})`, is_active: false, ...graph })
-    } catch (e) {
-      if (!(e instanceof ApiError && e.status === 409)) throw e
-    }
-  }
-  throw new Error("A chatbot with this name already exists. Choose another name.")
-}
 
 /** An exported chatbot JSON (this builder's export, the API import shape, or a template's flow). */
 function parseExport(json: unknown, fallbackName: string): { fields: BotFlowFields; graph: Graph } {
@@ -71,6 +63,7 @@ function parseExport(json: unknown, fallbackName: string): { fields: BotFlowFiel
       description: typeof o.description === "string" ? o.description : null,
       trigger_keywords: Array.isArray(o.trigger_keywords) ? (o.trigger_keywords as unknown[]).filter((k): k is string => typeof k === "string") : null,
       trigger_match: o.trigger_match === "contains" ? "contains" : "exact",
+      ...(typeof o.trigger_type === "string" && o.trigger_type in TRIGGERS ? { trigger_type: o.trigger_type as BotTrigger } : {}),
     },
     graph: { nodes, edges },
   }
@@ -78,7 +71,11 @@ function parseExport(json: unknown, fallbackName: string): { fields: BotFlowFiel
 
 export function ChatbotsView() {
   const router = useRouter()
-  const list = useList<BotFlow>(["bot-flows"], (p) => botApi.list(p), { perPage: 24 })
+  const [live, setLiveFilter] = useState("")
+  const list = useList<BotFlow>(["bot-flows"], (p) => botApi.list(p), { perPage: 24, filters: { is_active: live || undefined } })
+  const [runsOf, setRunsOf] = useState<BotFlow | null>(null)
+  const filtered = !!list.search || !!live
+  const pages = list.pagination?.total_pages ?? 1
   const [creating, setCreating] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [name, setName] = useState("")
@@ -125,7 +122,7 @@ export function ChatbotsView() {
   const setLive = (f: BotFlow) => {
     if (!f.is_active) {
       const canvas = toCanvas(f)
-      const problems = flowProblems(canvas.nodes, canvas.edges)
+      const problems = flowProblems(canvas.nodes, canvas.edges, f.trigger_type)
       if (problems.length) {
         toast.error(`“${f.name}” can't go live yet. ${problems.slice(0, 3).join(" ")}${problems.length > 3 ? ` (+${problems.length - 3} more)` : ""} Open the builder to fix it.`)
         return
@@ -205,14 +202,29 @@ export function ChatbotsView() {
         <AutomationsNav />
       </PageHeader>
 
+      {(filtered || list.items.length > 0) && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          <div className="min-w-48 flex-1 sm:max-w-xs">
+            <Input icon={<Search />} value={list.search} onChange={(e) => list.setSearch(e.target.value)} placeholder="Search chatbots" aria-label="Search chatbots" className="h-9" />
+          </div>
+          <Select aria-label="Status" value={live} onChange={(e) => setLiveFilter(e.target.value)} className="h-9 w-32">
+            <option value="">Any status</option>
+            <option value="true">Live</option>
+            <option value="false">Draft</option>
+          </Select>
+        </div>
+      )}
+
       {list.isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-44 rounded-[var(--radius-lg)]" />
           ))}
         </div>
       ) : list.error ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
+      ) : list.items.length === 0 && filtered ? (
+        <EmptyState icon={<Bot />} title="No chatbots match" description="Try another word or status." />
       ) : list.items.length === 0 ? (
         <EmptyState
           icon={<Bot />}
@@ -225,7 +237,7 @@ export function ChatbotsView() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {list.items.map((f, i) => (
             <motion.article
               key={f.id}
@@ -255,6 +267,7 @@ export function ChatbotsView() {
                       </Button>
                     )}
                     items={[
+                      { label: "Run history", icon: <History />, onSelect: () => setRunsOf(f) },
                       { label: "Duplicate", icon: <Copy />, onSelect: () => duplicate.mutate(f.id) },
                       {
                         label: "Delete",
@@ -274,20 +287,37 @@ export function ChatbotsView() {
                 <Badge tone={f.is_active ? "success" : "neutral"} dot>
                   {f.is_active ? "Live" : "Draft"}
                 </Badge>
-                {(f.trigger_keywords ?? []).slice(0, 3).map((k) => (
+                {f.has_draft && <Badge tone="warning">Unpublished changes</Badge>}
+                {f.trigger_type && f.trigger_type !== "keyword" && <Badge tone="accent">{TRIGGERS[f.trigger_type].label}</Badge>}
+                {(byKeyword(f) ? (f.trigger_keywords ?? []) : []).slice(0, 3).map((k) => (
                   <Badge key={k} tone="accent">
                     {k}
                   </Badge>
                 ))}
-                {(f.trigger_keywords?.length ?? 0) > 3 && <Badge tone="neutral">+{(f.trigger_keywords?.length ?? 0) - 3}</Badge>}
+                {byKeyword(f) && (f.trigger_keywords?.length ?? 0) > 3 && <Badge tone="neutral">+{(f.trigger_keywords?.length ?? 0) - 3}</Badge>}
                 <span className="ml-auto text-xs text-muted tabular-nums" title={`${formatNumber(f.steps_finished ?? 0)} went past the first step`}>
                   {formatNumber(f.triggered ?? 0)} started · {formatNumber(f.finished ?? 0)} finished
+                  {f.triggered ? ` (${Math.round(((f.finished ?? 0) / f.triggered) * 100)}%)` : ""}
                 </span>
               </div>
             </motion.article>
           ))}
         </div>
       )}
+
+      {pages > 1 && (
+        <div className="mt-5 flex items-center justify-center gap-3 text-[13px] text-muted">
+          <Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={list.page <= 1} onClick={() => list.setPage(list.page - 1)}>
+            <ChevronLeft />
+          </Button>
+          Page {list.page} of {pages}
+          <Button variant="outline" size="icon-sm" aria-label="Next page" disabled={list.page >= pages} onClick={() => list.setPage(list.page + 1)}>
+            <ChevronRight />
+          </Button>
+        </div>
+      )}
+
+      {runsOf && <BotRunsDialog flow={runsOf} onClose={() => setRunsOf(null)} />}
 
       <Dialog
         open={creating}
@@ -325,7 +355,7 @@ export function ChatbotsView() {
             {templates.isLoading ? (
               <Skeleton className="h-24" />
             ) : (
-              <div className="grid max-h-72 gap-2 overflow-y-auto sm:grid-cols-2">
+              <div className="grid grid-cols-1 max-h-72 gap-2 overflow-y-auto sm:grid-cols-2">
                 {[{ id: "", name: "Blank canvas", description: "Build the flow step by step.", category: null } as Pick<ChatbotTemplate, "id" | "name" | "description" | "category">, ...(templates.data ?? [])].map((t) => (
                   <button
                     key={t.id || "blank"}

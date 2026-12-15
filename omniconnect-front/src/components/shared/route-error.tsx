@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { AlertTriangle, Home, RefreshCw } from "lucide-react"
 import { Button, buttonClass } from "@/components/ui/button"
+import { T } from "@/lib/i18n"
 
 export interface RouteErrorProps {
   error: unknown
@@ -54,7 +55,7 @@ export function RouteError({ error, reset, retry, homeHref = "/dashboard" }: Rou
           <RefreshCw /> Try again
         </Button>
         <Link href={homeHref} className={buttonClass("outline", "sm")}>
-          <Home className="size-4" /> Go to dashboard
+          <Home className="size-4" /> <T>Go to dashboard</T>
         </Link>
       </div>
     </div>

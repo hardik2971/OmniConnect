@@ -9,6 +9,7 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react"
 import { buttonClass } from "@/components/ui/button"
 import { shopifyApi } from "@/api/commerce.api"
 import { ApiError, errorMessage } from "@/lib/http"
+import { T } from "@/lib/i18n"
 
 type State = { kind: "claiming" } | { kind: "ok"; shop: string } | { kind: "failed"; message: string }
 
@@ -74,15 +75,15 @@ export function ShopifyFinishView() {
           {state.kind === "ok" ? (
             <>
               <Link href="/commerce/shopify" className={buttonClass("primary")}>
-                Set up store automations
+                <T>Set up store automations</T>
               </Link>
               <Link href="/commerce/shopify-orders" className={buttonClass("outline")}>
-                View orders
+                <T>View orders</T>
               </Link>
             </>
           ) : (
             <Link href="/commerce/shopify" className={buttonClass("outline")}>
-              Back to Shopify
+              <T>Back to Shopify</T>
             </Link>
           )}
         </div>

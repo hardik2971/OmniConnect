@@ -14,6 +14,7 @@ import { StatCard } from "@/components/shared/stat-card"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { CommerceNav } from "@/components/commerce/commerce-nav"
 import { checkoutApi, type Storefront } from "@/api/commerce.api"
+import { T } from "@/lib/i18n"
 
 function LinkRow({ label, hint, url }: { label: string; hint: string; url: string }) {
   return (
@@ -110,13 +111,13 @@ export function StorefrontView() {
               icon={<MessageCircle />}
               title="Connect a WhatsApp number first"
               description="Your storefront links and QR code point to your WhatsApp business number."
-              action={<Link href="/settings/channel" className={buttonClass("primary", "sm")}>Connect WhatsApp</Link>}
+              action={<Link href="/settings/channel" className={buttonClass("primary", "sm")}><T>Connect WhatsApp</T></Link>}
             />
           </CardBody>
         </Card>
       ) : (
         <div className="grid gap-6">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <StatCard label="Products" value={s.products_count} icon={<Package />} />
             <StatCard label="Active products" value={s.active_products_count} icon={<ShoppingBag />} tone="accent" />
             <Card>
@@ -136,7 +137,7 @@ export function StorefrontView() {
                 <p className="flex-1 text-sm text-muted">
                   Connect your Meta catalog and sync your products so customers can browse them inside WhatsApp. Until then, the chat link below still lets them order by message.
                 </p>
-                <Link href="/commerce/catalog" className={buttonClass("outline", "sm")}>Set up catalog</Link>
+                <Link href="/commerce/catalog" className={buttonClass("outline", "sm")}><T>Set up catalog</T></Link>
               </CardBody>
             </Card>
           )}
@@ -144,7 +145,7 @@ export function StorefrontView() {
             <Card>
               <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <p className="flex-1 text-sm text-muted">Your catalog has no active products yet. Add products and sync them to WhatsApp.</p>
-                <Link href="/commerce/catalog" className={buttonClass("outline", "sm")}>Add products</Link>
+                <Link href="/commerce/catalog" className={buttonClass("outline", "sm")}><T>Add products</T></Link>
               </CardBody>
             </Card>
           )}

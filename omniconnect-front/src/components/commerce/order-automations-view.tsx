@@ -23,7 +23,7 @@ export function OrderAutomationsView() {
     <>
       <PageHeader title="Order automations" description="Keep customers updated from cart to doorstep without typing a message." />
       <CommerceNav />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <AutomationTemplatesCard
           description="Each message goes out automatically when its step happens. Use the built-in template or pick one of your own."
           events={ORDER_EVENTS}

@@ -11,6 +11,7 @@ export function ConnectorsNav() {
         { label: "API logs", href: "/connectors/api/logs" },
         { label: "Webhooks", href: "/connectors/webhooks" },
         { label: "Webhook logs", href: "/connectors/webhooks/logs" },
+        { label: "API reference", href: "/connectors/reference" },
         { label: "Integrations", href: "/connectors/integrations" },
       ]}
     />
