@@ -481,7 +481,8 @@ class ShopifyService
                 $json = $this->graphql($shop, $token, self::WEBHOOK_CREATE_MUTATION, [
                     'topic' => $topic, 'sub' => ['callbackUrl' => $callbackUrl, 'format' => 'JSON'],
                 ]);
-                $errors = collect($json['data']['webhookSubscriptionCreate']['userErrors'] ?? [])
+                // A refused topic (e.g. no access to protected customer data) answers 200 with top-level errors.
+                $errors = collect($json['errors'] ?? [])->merge($json['data']['webhookSubscriptionCreate']['userErrors'] ?? [])
                     ->reject(fn ($e) => preg_match('/already/i', $e['message'] ?? ''));
                 if ($errors->isNotEmpty()) {
                     Log::warning("[Shopify] webhook {$topic} not registered", $errors->all());

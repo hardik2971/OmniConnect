@@ -252,4 +252,25 @@ class AiChatbotsTest extends GrowthTestCase
         $this->createTenant(['contact_manager']);
         $this->getJson('/api/v1/ai/chatbots', $this->authHeaders())->assertForbidden();
     }
+
+    public function test_pdf_files_are_read(): void
+    {
+        $this->createTenant();
+        $kb = $this->postJson('/api/v1/knowledge-bases', ['name' => 'Shop'], $this->authHeaders())->assertCreated()->json('data.id');
+        $pdf = file_get_contents(base_path('tests/Fixtures/price-list.pdf'));
+
+        $id = $this->upload($kb, 'Price list.PDF', $pdf)['id'];
+        $text = $this->getJson("/api/v1/knowledge-bases/sources/{$id}/chunks", $this->authHeaders())->json('data.0.content');
+        $this->assertStringContainsString('Standard delivery costs €5 and takes 3 days.', $text);
+        $this->assertStringContainsString('डिलीवरी में 3 दिन लगते हैं।', $text);
+
+        $scan = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]>>endobj\n";
+        $at = strlen($scan);
+        $scan .= "xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n{$at}\n%%EOF";
+        foreach (['broken.pdf' => ['not a pdf', 'could not be read'], 'cut.pdf' => [substr($pdf, 0, 9000), 'could not be read'], 'scan.pdf' => [$scan, 'has no text']] as $name => [$bytes, $error]) {
+            $source = $this->post("/api/v1/knowledge-bases/{$kb}/sources", ['type' => 'file', 'file' => UploadedFile::fake()->createWithContent($name, $bytes)], $this->authHeaders())
+                ->assertCreated()->assertJsonPath('data.status', 'failed')->json('data');
+            $this->assertStringContainsString($error, $source['error'], $name);
+        }
+    }
 }

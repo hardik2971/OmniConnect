@@ -140,7 +140,8 @@ return [
         'subject' => env('VAPID_SUBJECT', 'mailto:support@omniconnect.app'),
     ],
     'landing' => ['push_admin_secret' => env('LANDING_PUSH_ADMIN_SECRET')],
-    'support' => ['email' => env('SUPPORT_EMAIL'), 'desk_secret' => env('SUPPORT_DESK_SECRET'), 'url' => env('SUPPORT_URL'), 'whatsapp' => env('SUPPORT_WHATSAPP')],
+    'support' => ['email' => env('SUPPORT_EMAIL'), 'desk_secret' => env('SUPPORT_DESK_SECRET'), 'url' => env('SUPPORT_URL'), 'whatsapp' => env('SUPPORT_WHATSAPP'),
+        'agents' => array_values(array_filter(array_map(fn ($e) => strtolower(trim($e)), explode(',', (string) env('SUPPORT_AGENTS')))))],
 
     // Android push (FCM HTTP v1). `credentials` = service-account JSON file path or raw JSON; the
     // individual fields override it. Delivery is skipped (debug log) when unconfigured.

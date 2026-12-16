@@ -1,6 +1,6 @@
 import {
   BarChart3, Bell, BookOpen, Bot, Cable, CalendarDays, CreditCard, HelpCircle, LayoutDashboard, Megaphone,
-  Kanban, MessagesSquare, Phone, Settings, ShoppingBag, Users, UsersRound, Workflow,
+  Headset, Kanban, MessagesSquare, Phone, Settings, ShoppingBag, Users, UsersRound, Workflow,
   type LucideIcon,
 } from "lucide-react"
 import type { AppModule } from "@/lib/rbac"
@@ -20,6 +20,8 @@ export interface NavItem {
   anyOf?: AppModule[]
   children?: NavChild[]
   badge?: "inbox" | "notifications"
+  /** Shown only to the OmniConnect team members who answer support tickets. */
+  supportOnly?: boolean
 }
 
 export interface NavGroup {
@@ -171,6 +173,7 @@ export const NAV: NavGroup[] = [
           { label: "Charges", href: "/billing/charges" },
         ],
       },
+      { label: "Support desk", href: "/support-desk", icon: Headset, supportOnly: true },
       { label: "Settings", href: "/settings", icon: Settings },
       {
         label: "Help",

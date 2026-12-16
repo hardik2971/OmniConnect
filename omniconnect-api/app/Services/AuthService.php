@@ -127,7 +127,7 @@ class AuthService
         $membership = $businessId ? $user->membership($businessId) : null;
 
         return [
-            'user' => $user->only(['id', 'name', 'email', 'country_code', 'phone_number', 'avatar_url', 'language', 'is_email_verified', 'last_login_at']),
+            'user' => $user->only(['id', 'name', 'email', 'country_code', 'phone_number', 'avatar_url', 'language', 'is_email_verified', 'last_login_at']) + ['is_support_agent' => $user->isSupportAgent()],
             'business' => $membership?->business,
             'roles' => $membership?->roles ?? [],
             'features' => self::features(),

@@ -136,6 +136,51 @@ class WorkspaceToolsTest extends GrowthTestCase
         $this->postJson($reply, ['body' => 'x'], ['x-support-desk-secret' => ''])->assertNotFound();
     }
 
+    public function test_support_desk_answers_every_workspace(): void
+    {
+        Mail::fake();
+        Storage::fake('local');
+        config(['services.support.email' => null, 'services.support.agents' => ['agent@example.com']]);
+        $make = fn (string $subject) => $this->post('/api/v1/support-tickets', ['subject' => $subject, 'body' => 'Please help',
+            'attachment' => UploadedFile::fake()->image('shot.png')], $this->as($this->token))->assertCreated()->json('data');
+        $this->createTenant(['owner'], ['name' => 'Alpha Shop']);
+        $alphaToken = $this->token;
+        $alphaEmail = $this->user->email;
+        $first = $make('Sync failed');
+        $this->createTenant(['owner'], ['name' => 'Beta Shop']);
+        $make('Cannot pay');
+        // With no SUPPORT_EMAIL the agents get the mail, with a link to the ticket.
+        Mail::assertSent(InvitationMail::class, fn ($m) => $m->hasTo('agent@example.com') && str_ends_with((string) $m->actionUrl, '/support-desk/details?id='.$first['id']));
+
+        // Neither a workspace owner nor an agent whose address is not verified gets in.
+        $desk = '/api/v1/support-desk/tickets';
+        $this->app['auth']->forgetGuards();
+        $this->getJson($desk)->assertUnauthorized();
+        $this->getJson($desk, $this->as($this->token))->assertForbidden();
+        $this->getJson("{$desk}/{$first['id']}", $this->as($this->token))->assertForbidden();
+        $this->postJson("{$desk}/{$first['id']}/messages", ['body' => 'x'], $this->as($this->token))->assertForbidden();
+        $this->createTenant();
+        $this->user->forceFill(['email' => 'agent@example.com', 'name' => 'Asha', 'is_email_verified' => false])->save();
+        $agent = $this->token;
+        $this->getJson($desk, $this->as($agent))->assertForbidden();
+        $this->getJson('/api/v1/auth/me', $this->as($agent))->assertJsonPath('data.user.is_support_agent', false);
+
+        $this->user->forceFill(['is_email_verified' => true])->save();
+        $this->getJson('/api/v1/auth/me', $this->as($agent))->assertJsonPath('data.user.is_support_agent', true);
+        $this->getJson($desk, $this->as($agent))->assertOk()->assertJsonPath('pagination.total', 2)->assertJsonPath('counts.open', 2);
+        $this->getJson($desk.'?search=alpha', $this->as($agent))->assertJsonPath('pagination.total', 1)
+            ->assertJsonPath('data.0.workspace.name', 'Alpha Shop')->assertJsonPath('data.0.requester_email', $alphaEmail);
+        $seen = $this->getJson("{$desk}/{$first['id']}", $this->as($agent))->assertOk()->assertJsonCount(1, 'data.messages')->json('data');
+        $this->get("{$desk}/{$first['id']}/messages/{$seen['messages'][0]['id']}/attachment", $this->as($agent))->assertOk()->assertDownload('shot.png');
+
+        $this->postJson("{$desk}/{$first['id']}/messages", ['body' => 'Try again now', 'resolve' => true], $this->as($agent))->assertCreated()
+            ->assertJsonPath('data.status', 'resolved')->assertJsonPath('data.messages.1.author_name', 'Asha')->assertJsonPath('data.messages.1.author_type', 'agent');
+        $this->getJson("/api/v1/support-tickets/{$first['id']}", $this->as($alphaToken))->assertJsonPath('data.messages.1.body', 'Try again now')
+            ->assertJsonMissingPath('data.workspace');
+        // The agent's own workspace still shows only its own tickets.
+        $this->getJson('/api/v1/support-tickets', $this->as($agent))->assertJsonPath('pagination.total', 0);
+    }
+
     public function test_device_sessions(): void
     {
         $this->createTenant();

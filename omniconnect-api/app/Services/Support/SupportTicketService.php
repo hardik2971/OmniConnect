@@ -8,16 +8,21 @@ use App\Models\SupportTicket;
 use App\Models\SupportTicketMessage;
 use App\Models\User;
 use App\Services\Notifications\NotificationService;
+use App\Support\ApiResponse;
 use App\Support\Tenant;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Tickets a workspace opens with the OmniConnect team. Each customer message is emailed to
- * SUPPORT_EMAIL; the team answers through POST /support-desk/tickets/{id}/reply (shared secret).
+ * SUPPORT_EMAIL (or to every SUPPORT_AGENTS address); the team answers on the platform's /support-desk page, or another
+ * help desk does through POST /support-desk/tickets/{id}/reply (shared secret).
  */
 class SupportTicketService
 {
@@ -111,12 +116,13 @@ class SupportTicketService
     private function emailSupport(SupportTicket $ticket, User $user, string $body, string $heading): void
     {
         $business = Business::find($ticket->business_id);
-        $this->mail(config('services.support.email'), new InvitationMail("[Ticket #{$ticket->number}] {$ticket->subject}", $heading,
-            "Workspace: {$business?->name} ({$business?->business_code})\nFrom: {$user->name} <{$user->email}>\nCategory: {$ticket->category}\nPriority: {$ticket->priority}\nTicket id: {$ticket->id}\n\n{$body}"));
+        $this->mail(config('services.support.email') ?: config('services.support.agents'), new InvitationMail("[Ticket #{$ticket->number}] {$ticket->subject}", $heading,
+            "Workspace: {$business?->name} ({$business?->business_code})\nFrom: {$user->name} <{$user->email}>\nCategory: {$ticket->category}\nPriority: {$ticket->priority}\nTicket id: {$ticket->id}\n\n{$body}",
+            rtrim((string) config('services.frontend_url'), '/').'/support-desk/details?id='.$ticket->id, 'Answer the ticket'));
     }
 
     /** Mail problems never lose the ticket: it is already saved. */
-    private function mail(?string $to, InvitationMail $mail): void
+    private function mail(string|array|null $to, InvitationMail $mail): void
     {
         if (! $to) {
             return;
@@ -126,6 +132,25 @@ class SupportTicketService
         } catch (\Throwable $e) {
             Log::error('Support ticket mail failed', ['error' => $e->getMessage()]);
         }
+    }
+
+    public function download(SupportTicketMessage $message): StreamedResponse|JsonResponse
+    {
+        $disk = Storage::disk(self::DISK);
+        if (! $disk->exists($message->attachment_path)) {
+            return ApiResponse::error('The file is no longer available.', 404);
+        }
+
+        return $disk->download($message->attachment_path, $message->attachment_name, ['X-Content-Type-Options' => 'nosniff']);
+    }
+
+    /** The same ticket with who sent it, for the OmniConnect team. */
+    public function formatForDesk(SupportTicket $t, bool $withMessages = false): array
+    {
+        return $this->format($t, $withMessages) + [
+            'requester_email' => $t->user?->email,
+            'workspace' => ['name' => $t->business?->name, 'code' => $t->business?->business_code],
+        ];
     }
 
     public function format(SupportTicket $t, bool $withMessages = false): array

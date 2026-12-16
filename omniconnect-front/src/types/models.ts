@@ -25,6 +25,8 @@ export interface User {
   profile_picture?: string | null
   /** Interface language: en, hi or es. */
   language?: string | null
+  /** One of the OmniConnect team members who answer the support tickets of every workspace. */
+  is_support_agent?: boolean
   roles?: Role[]
   status?: string
   two_factor_enabled?: boolean

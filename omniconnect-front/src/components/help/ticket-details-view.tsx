@@ -21,6 +21,42 @@ import { errorMessage } from "@/lib/http"
 import { cn, downloadBlob, formatDate } from "@/lib/utils"
 import type { TicketMessage } from "@/types/crm"
 
+/** The messages of a ticket, oldest first, for the customer and for the support team. */
+export function TicketThread({ messages, getFile }: { messages?: TicketMessage[]; getFile: (messageId: string) => Promise<Blob> }) {
+  const download = async (m: TicketMessage) => {
+    try {
+      downloadBlob(await getFile(m.id), m.attachment!.name)
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
+  return (
+    <ul className="space-y-3">
+      {messages?.map((m) => {
+        const support = m.author_type === "agent"
+        return (
+          <li key={m.id}>
+            <Card className={cn("p-4", support && "border-primary/30 bg-primary-soft/40")}>
+              <div className="mb-2 flex items-center gap-2.5">
+                <Avatar name={m.author_name} size={28} />
+                <span className="text-sm font-medium">{m.author_name ?? "Former member"}</span>
+                {support && <Badge tone="primary">Support</Badge>}
+                <span className="ml-auto text-xs text-muted">{formatDate(m.created_at, true)}</span>
+              </div>
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{m.body}</p>
+              {m.attachment && (
+                <Button variant="outline" size="sm" className="mt-3 max-w-full" onClick={() => download(m)}>
+                  <Download /> <span className="truncate">{m.attachment.name}</span>
+                </Button>
+              )}
+            </Card>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 export function TicketDetailsView() {
   const id = useSearchParams().get("id")
   const key = ["support-tickets", "one", id]
@@ -41,14 +77,6 @@ export function TicketDetailsView() {
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   const t = q.data
   if (!t) return <Skeleton className="h-96 rounded-[var(--radius-lg)]" />
-
-  const download = async (m: TicketMessage) => {
-    try {
-      downloadBlob(await supportTicketsApi.attachment(t.id, m.id), m.attachment!.name)
-    } catch (e) {
-      toast.error(errorMessage(e))
-    }
-  }
 
   return (
     <>
@@ -77,29 +105,7 @@ export function TicketDetailsView() {
         }
       />
       <div className="mx-auto max-w-3xl space-y-4">
-        <ul className="space-y-3">
-          {t.messages?.map((m) => {
-            const support = m.author_type === "agent"
-            return (
-              <li key={m.id}>
-                <Card className={cn("p-4", support && "border-primary/30 bg-primary-soft/40")}>
-                  <div className="mb-2 flex items-center gap-2.5">
-                    <Avatar name={m.author_name} size={28} />
-                    <span className="text-sm font-medium">{m.author_name ?? "Former member"}</span>
-                    {support && <Badge tone="primary">Support</Badge>}
-                    <span className="ml-auto text-xs text-muted">{formatDate(m.created_at, true)}</span>
-                  </div>
-                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{m.body}</p>
-                  {m.attachment && (
-                    <Button variant="outline" size="sm" className="mt-3 max-w-full" onClick={() => download(m)}>
-                      <Download /> <span className="truncate">{m.attachment.name}</span>
-                    </Button>
-                  )}
-                </Card>
-              </li>
-            )
-          })}
-        </ul>
+        <TicketThread messages={t.messages} getFile={(messageId) => supportTicketsApi.attachment(t.id, messageId)} />
         {t.status === "closed" ? (
           <p className="rounded-xl bg-surface-2 px-4 py-3 text-center text-sm text-muted">This ticket is closed.</p>
         ) : (

@@ -22,10 +22,12 @@ function isActive(pathname: string, href: string) {
 
 export function useVisibleNav() {
   const roles = useAuthStore((s) => s.roles)
+  const supportAgent = useAuthStore((s) => !!s.user?.is_support_agent)
   return NAV.map((g) => ({
     ...g,
     items: g.items
       .filter((i) => {
+        if (i.supportOnly && !supportAgent) return false
         if (i.anyOf) return i.anyOf.some((m) => canAccess(roles, m))
         return !i.module || canAccess(roles, i.module)
       })

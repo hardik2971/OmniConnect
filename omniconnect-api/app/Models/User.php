@@ -47,6 +47,12 @@ class User extends Authenticatable
         return $this->belongsToMany(Team::class)->using(TeamUser::class)->withPivot('id')->withTimestamps();
     }
 
+    /** One of the OmniConnect team members who answer tickets of every workspace. The address must be verified. */
+    public function isSupportAgent(): bool
+    {
+        return $this->is_active !== false && $this->is_email_verified && in_array(strtolower((string) $this->email), config('services.support.agents', []), true);
+    }
+
     public function membership(?string $businessId = null): ?BusinessUser
     {
         $businessId ??= Tenant::id();

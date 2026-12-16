@@ -165,7 +165,7 @@ export function TicketsView() {
     queryFn: () => supportTicketsApi.list({ status: status || undefined, page, search: debounced || undefined }),
     placeholderData: keepPreviousData,
   })
-  const counts = q.data?.counts as Record<string, number> | undefined
+  const counts = q.data?.counts
   const add = (
     <Button onClick={() => setCreating(true)}>
       <Plus /> New ticket

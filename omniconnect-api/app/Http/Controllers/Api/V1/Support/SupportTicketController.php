@@ -11,7 +11,6 @@ use App\Support\ApiResponse;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -81,16 +80,11 @@ class SupportTicketController extends Controller
     public function attachment(Request $request, string $id, string $messageId): StreamedResponse|JsonResponse
     {
         $ticket = $this->visible($request)->findOrFail($id);
-        $message = SupportTicketMessage::where('support_ticket_id', $ticket->id)->whereNotNull('attachment_path')->findOrFail($messageId);
-        $disk = Storage::disk(SupportTicketService::DISK);
-        if (! $disk->exists($message->attachment_path)) {
-            return ApiResponse::error('The file is no longer available.', 404);
-        }
 
-        return $disk->download($message->attachment_path, $message->attachment_name, ['X-Content-Type-Options' => 'nosniff']);
+        return $this->tickets->download(SupportTicketMessage::where('support_ticket_id', $ticket->id)->whereNotNull('attachment_path')->findOrFail($messageId));
     }
 
-    /** The OmniConnect team answers here with the x-support-desk-secret header; a workspace role can't. */
+    /** For an outside help desk: answers with the x-support-desk-secret header; a workspace role can't. */
     public function answer(Request $request, string $id): JsonResponse
     {
         $secret = (string) config('services.support.desk_secret');

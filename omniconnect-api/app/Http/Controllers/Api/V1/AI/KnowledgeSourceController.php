@@ -54,10 +54,8 @@ class KnowledgeSourceController extends Controller
             $file = $request->file('file');
             $location = mb_substr($file->getClientOriginalName(), 0, 255);
             $extension = strtolower($file->getClientOriginalExtension());
-            if (! in_array($extension, TextExtractor::extensions(), true)) {
-                throw ValidationException::withMessages(['file' => $extension === 'pdf'
-                    ? 'PDF files can\'t be read on this server yet. Save the file as Word or text and upload that.'
-                    : 'Choose a file of one of these types: '.implode(', ', TextExtractor::extensions()).'.']);
+            if (! in_array($extension, TextExtractor::EXTENSIONS, true)) {
+                throw ValidationException::withMessages(['file' => 'Choose a file of one of these types: '.implode(', ', TextExtractor::EXTENSIONS).'.']);
             }
             $path = $file->store('knowledge/'.Tenant::idOrFail(), KnowledgeSource::DISK);
             if (! $path) {

@@ -193,3 +193,9 @@ export interface SupportTicket {
   created_at: string
   messages?: TicketMessage[]
 }
+
+/** A ticket as the OmniConnect team sees it. */
+export interface DeskTicket extends SupportTicket {
+  requester_email: string | null
+  workspace: { name: string | null; code: string | null }
+}

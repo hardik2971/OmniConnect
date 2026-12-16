@@ -2,22 +2,16 @@
 
 namespace App\Services\Knowledge;
 
+use Smalot\PdfParser\Config;
 use Smalot\PdfParser\Parser;
 
 /** Turns an uploaded file or a web page into plain text. Throws \InvalidArgumentException with a message for the user. */
 class TextExtractor
 {
-    /** PDF needs the smalot/pdfparser package; until it is installed, PDF uploads are refused with a clear message. */
-    public static function canReadPdf(): bool
-    {
-        return class_exists(Parser::class);
-    }
+    public const EXTENSIONS = ['txt', 'md', 'csv', 'json', 'docx', 'pdf'];
 
-    /** @return list<string> */
-    public static function extensions(): array
-    {
-        return array_merge(['txt', 'md', 'csv', 'json', 'docx'], self::canReadPdf() ? ['pdf'] : []);
-    }
+    /** A small PDF can unpack to gigabytes; above this it is refused instead of stopping the worker. */
+    private const PDF_MAX_UNPACKED_BYTES = 50_000_000;
 
     public function file(string $bytes, string $extension): string
     {
@@ -139,11 +133,11 @@ class TextExtractor
 
     private function pdf(string $bytes): string
     {
-        if (! self::canReadPdf()) {
-            throw new \InvalidArgumentException('PDF files can\'t be read on this server yet. Save the file as Word or text and upload that.');
-        }
+        $config = new Config;
+        $config->setRetainImageContent(false);
+        $config->setDecodeMemoryLimit(self::PDF_MAX_UNPACKED_BYTES);
         try {
-            $text = (new Parser)->parseContent($bytes)->getText();
+            $text = (new Parser([], $config))->parseContent($bytes)->getText();
         } catch (\Throwable) {
             throw new \InvalidArgumentException('This PDF could not be read. It may be damaged or protected with a password.');
         }

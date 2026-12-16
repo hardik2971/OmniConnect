@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureBusiness;
 use App\Http\Middleware\EnsureRole;
+use App\Http\Middleware\EnsureSupportAgent;
 use App\Http\Middleware\ResolveBusiness;
 use App\Http\Middleware\ThrottlePerRoute;
 use App\Http\Middleware\WidgetCors;
@@ -31,6 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'business' => ResolveBusiness::class,
             'business.required' => EnsureBusiness::class,
             'role' => EnsureRole::class,
+            'support.agent' => EnsureSupportAgent::class,
             'throttle' => ThrottlePerRoute::class,
         ]);
         // There is no "login" route here: API callers get a 401 (rendered below), anyone else goes to the app's sign-in page.
