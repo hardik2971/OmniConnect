@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Connectors\Crm\CrmSyncService;
+use App\Services\Connectors\HubspotSyncService;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,7 +26,10 @@ class Contact extends TenantModel
 
     protected static function booted(): void
     {
-        static::saved(fn (self $c) => CrmSyncService::contactSaved($c));
+        static::saved(function (self $c) {
+            CrmSyncService::contactSaved($c);
+            HubspotSyncService::contactSaved($c);
+        });
     }
 
     /** International number with a plus, or null for a website visitor. */

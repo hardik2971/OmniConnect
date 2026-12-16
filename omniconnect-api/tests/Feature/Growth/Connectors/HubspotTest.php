@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Growth\Connectors;
 
+use App\Jobs\Connectors\SyncHubspotContact;
 use App\Models\Contact;
 use App\Models\HubspotConnection;
 use App\Models\HubspotContactLink;
+use App\Services\Connectors\HubspotSyncService;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Growth\GrowthTestCase;
 
@@ -68,6 +71,42 @@ class HubspotTest extends GrowthTestCase
         $this->assertSame('Ravi K', $contact->name);
         $this->assertSame('HubSpot', $contact->source);
         $this->assertSame('77', HubspotContactLink::withoutGlobalScopes()->value('hubspot_contact_id'));
+    }
+
+    public function test_contact_edited_in_the_app_is_updated_in_hubspot_once(): void
+    {
+        $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
+        $this->connect();
+        $contact = $this->makeContact('919800000009');
+        $this->inTenant(fn () => HubspotContactLink::create(['contact_id' => $contact->id, 'hubspot_contact_id' => '55']));
+        Http::fake(['api.hubapi.com/*' => Http::response(['id' => '55', 'properties' => []])]);
+
+        $this->patchJson('/api/v1/contacts/'.$contact->id, ['name' => 'Asha Patel'], $this->authHeaders())->assertOk();
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/contacts/55')
+            && $r['properties']['firstname'] === 'Asha' && $r['properties']['lastname'] === 'Patel');
+
+        // a change HubSpot does not hold is not sent
+        $this->inTenant(fn () => $contact->fresh()->update(['notes' => 'VIP']));
+        Http::assertSentCount(1);
+    }
+
+    public function test_change_coming_from_hubspot_is_not_sent_back(): void
+    {
+        $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
+        $this->connect();
+        $contact = $this->makeContact('919811122233');
+        $this->inTenant(fn () => HubspotContactLink::create(['contact_id' => $contact->id, 'hubspot_contact_id' => '77']));
+        Http::fake(['api.hubapi.com/*' => Http::response([
+            'id' => '77', 'properties' => ['firstname' => 'Ravi', 'lastname' => 'New', 'phone' => '+91 98111 22233'],
+        ])]);
+        Bus::fake([SyncHubspotContact::class]);
+
+        $this->inTenant(fn () => app(HubspotSyncService::class)->pullContact('77'));
+
+        $this->assertSame('Ravi New', $contact->fresh()->name);
+        Bus::assertNotDispatched(SyncHubspotContact::class);
     }
 
     public function test_workflow_action_sends_template(): void

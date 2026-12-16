@@ -6,7 +6,6 @@ use App\Jobs\Connectors\SyncHubspotContact;
 use App\Models\Contact;
 use App\Models\HubspotContactLink;
 use App\Services\Connectors\DomainEvents;
-use App\Services\Connectors\HubspotService;
 use App\Services\Connectors\PhoneNumber;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -174,10 +173,6 @@ class PublicContactController extends PublicApiController
             $patch['attributes'] = self::normaliseAttributes($data['attributes']);
         }
         $contact->update($patch);
-
-        if (app(HubspotService::class)->isConnected($contact->business_id)) {
-            SyncHubspotContact::dispatch($contact->business_id, $contact->id);
-        }
 
         return ApiResponse::success(self::sanitize($contact->fresh()), 'Contact updated successfully.');
     }

@@ -57,7 +57,9 @@ class ConnectedAccountsTest extends GrowthTestCase
                 ['Id' => '003B', 'Name' => 'No Code', 'Phone' => '98765 00000', 'Email' => null],
             ]]),
             str_ends_with($url, '/query/next-1') => Http::response(['records' => [['Id' => '003C', 'Name' => 'K. Person', 'Phone' => '+91 98765 43210', 'Email' => 'known@example.com']]]),
-            str_ends_with($url, '/parameterizedSearch') => Http::response(['searchRecords' => []]),
+            // Salesforce takes field names only, never objects.
+            str_ends_with($url, '/parameterizedSearch') => $r['sobjects'][0]['fields'] === ['Id'] ? Http::response(['searchRecords' => []])
+                : Http::response([['message' => "No such column '{' on entity 'Contact'", 'errorCode' => 'INVALID_FIELD']], 400),
             $r->method() === 'POST' => Http::response(['id' => '003NEW', 'success' => true], 201),
             default => Http::response(null, 204),
         };

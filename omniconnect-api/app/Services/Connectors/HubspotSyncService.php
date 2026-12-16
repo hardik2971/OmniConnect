@@ -2,7 +2,9 @@
 
 namespace App\Services\Connectors;
 
+use App\Jobs\Connectors\SyncHubspotContact;
 use App\Models\Contact;
+use App\Models\HubspotConnection;
 use App\Models\HubspotContactLink;
 use App\Support\Tenant;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -17,7 +19,20 @@ class HubspotSyncService
 {
     public const CONTACT_SOURCE = 'HubSpot';
 
+    /** Contacts changed by an import must not be sent straight back. */
+    private static bool $importing = false;
+
     public function __construct(private HubspotContactService $hubspot, private HubspotService $oauth) {}
+
+    /** Called for every saved contact (see Contact::booted). New contacts are sent by the SyncContactToHubspot listener. */
+    public static function contactSaved(Contact $c): void
+    {
+        if (self::$importing || ! $c->wasChanged(['name', 'country_code', 'phone', 'wa_id'])
+            || ! HubspotConnection::withoutGlobalScope('business')->where('business_id', $c->business_id)->exists()) {
+            return;
+        }
+        SyncHubspotContact::dispatch($c->business_id, $c->id)->afterCommit();
+    }
 
     private static function tally(): array
     {
@@ -62,9 +77,14 @@ class HubspotSyncService
             if ($contact) {
                 $waId = $local['country_code'].$local['phone'];
                 $clash = Contact::query()->where('wa_id', $waId)->whereKeyNot($contact->id)->exists();
-                $contact->update(['name' => $local['name']] + ($clash ? [] : [
-                    'country_code' => $local['country_code'], 'phone' => $local['phone'], 'wa_id' => $waId,
-                ]));
+                self::$importing = true;
+                try {
+                    $contact->update(['name' => $local['name']] + ($clash ? [] : [
+                        'country_code' => $local['country_code'], 'phone' => $local['phone'], 'wa_id' => $waId,
+                    ]));
+                } finally {
+                    self::$importing = false;
+                }
             }
 
             return 'updated';

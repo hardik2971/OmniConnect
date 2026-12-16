@@ -24,7 +24,7 @@ class SalesforceClient extends CrmClient
     {
         foreach (array_filter(['PHONE' => $phone, 'EMAIL' => $email]) as $in => $value) {
             $data = $this->ok($this->call($a, 'POST', self::API.'/parameterizedSearch', ['json' => [
-                'q' => $value, 'in' => $in, 'sobjects' => [['name' => 'Contact', 'fields' => [['name' => 'Id']], 'limit' => 1]],
+                'q' => $value, 'in' => $in, 'sobjects' => [['name' => 'Contact', 'fields' => ['Id'], 'limit' => 1]],
             ]]));
             if ($id = $data['searchRecords'][0]['Id'] ?? null) {
                 return $id;
