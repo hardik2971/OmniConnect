@@ -45,6 +45,7 @@ class VoiceBotController extends CrudController
             'ai_chatbot_id' => ['nullable', 'uuid', Rule::exists('ai_chatbots', 'id')->where('business_id', Tenant::idOrFail())],
             'transfer_number' => ['nullable', 'string', 'regex:/^\+[0-9 ()\-]{8,24}$/'],
             'max_minutes' => ['integer', 'between:1,15'],
+            'temperature' => ['numeric', 'between:0,1'],
             'is_active' => ['boolean'],
         ];
     }
@@ -76,7 +77,7 @@ class VoiceBotController extends CrudController
         return ['id' => $b->id, 'name' => $b->name, 'voice' => $b->voice, 'voice_name' => Voices::ALL[$b->voice][0] ?? $b->voice, 'language' => $b->language,
             'language_name' => Voices::languageName($b->language), 'greeting' => $b->greeting, 'instructions' => $b->instructions,
             'ai_chatbot_id' => $b->ai_chatbot_id, 'ai_chatbot_name' => $b->aiChatbot?->name, 'transfer_number' => $b->transfer_number, 'max_minutes' => $b->max_minutes,
-            'is_active' => $b->is_active, 'numbers' => $b->lines->where('status', 'connected')->pluck('number')->values()->all(), 'calls_count' => (int) ($b->calls_count ?? 0),
+            'temperature' => (float) $b->temperature, 'is_active' => $b->is_active, 'numbers' => $b->lines->where('status', 'connected')->pluck('number')->values()->all(), 'calls_count' => (int) ($b->calls_count ?? 0),
             'created_at' => $b->created_at?->toIso8601String()];
     }
 

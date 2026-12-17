@@ -2,7 +2,7 @@ import { http } from "@/lib/http"
 import { crud } from "@/api/crud"
 import type { ListParams } from "@/types/api"
 import type {
-  Appointment, AppointmentStatus, BookingBody, BookingPage, Deal, DealBody, DealStatus, Pipeline, PipelineBoard, PipelineStage,
+  Appointment, AppointmentStatus, BookingBody, BookingPage, CalendarCheck, Deal, DealBody, DealStatus, Pipeline, PipelineBoard, PipelineStage,
   PipelineStats, SchedulingLink, StaffMember,
 } from "@/types/crm"
 
@@ -37,7 +37,11 @@ export const dealsApi = {
   setStatus: (id: string, status: DealStatus) => http.patch<Deal>(`/deals/${id}/status`, { status }),
 }
 
-export const staffApi = crud<StaffMember>("/staff")
+export const staffApi = {
+  ...crud<StaffMember>("/staff"),
+  /** Can the workspace's Google account see and change this calendar? Without calendar_id, the saved one is checked. */
+  verifyCalendar: (id: string, calendarId?: string) => http.post<CalendarCheck>(`/staff/${id}/google-calendar/verify`, { calendar_id: calendarId || null }),
+}
 
 export type SchedulingLinkBody = Partial<Omit<SchedulingLink, "staff">> & { staff_ids?: string[] }
 export const schedulingLinksApi = crud<SchedulingLink, SchedulingLinkBody, SchedulingLinkBody>("/scheduling-links")

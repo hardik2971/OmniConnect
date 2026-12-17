@@ -6,9 +6,11 @@ use App\Enums\Role;
 use App\Mail\InvitationMail;
 use App\Models\Business;
 use App\Models\BusinessUser;
+use App\Models\Conversation;
 use App\Models\Team;
 use App\Models\TeamUser;
 use App\Models\User;
+use App\Services\Inbox\ChannelAccess;
 use App\Services\Inbox\ConversationService;
 use App\Services\Subscriptions\EntitlementService;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +41,7 @@ class MemberService
             'avatar_url' => $u?->avatar_url,
             'profile_picture' => $u?->avatar_url,
             'roles' => $m->roles ?? [],
+            'channel_access' => $m->channel_access, // null = every channel
             'status' => $status,
             'is_owner' => $business && $business->owner_user_id === $u?->id,
             'two_factor_enabled' => (bool) $business?->two_factor_enabled,
@@ -86,6 +89,7 @@ class MemberService
             $membership->fill([
                 'roles' => $roles,
                 'is_active' => true,
+                'channel_access' => app(ChannelAccess::class)->clean($data['channel_access'] ?? null),
                 'invited_by' => $inviter->id,
                 'invitation_token' => $direct ? null : Str::random(48),
                 'invitation_expires_at' => $direct ? null : now()->addDays(self::INVITATION_DAYS),
@@ -131,6 +135,30 @@ class MemberService
         if (! array_intersect($roles, array_merge(Role::superRoles(), ['operator']))) {
             // Lost inbox access: their chats go back to the bot.
             app(ConversationService::class)->reassignUserConversationsToBot($m->user_id, $actor);
+        }
+
+        return $m;
+    }
+
+    /**
+     * Limits a member to some channels (null or [] = every channel). Chats they hold on channels they lose go back to
+     * the bot, like when a member loses inbox access.
+     */
+    public function updateChannelAccess(Business $business, BusinessUser $m, ?array $keys, User $actor): BusinessUser
+    {
+        $access = app(ChannelAccess::class);
+        $keys = $access->clean($keys);
+        if ($keys !== null && $business->owner_user_id === $m->user_id) {
+            throw ValidationException::withMessages(['channel_access' => 'The owner always has every channel.']);
+        }
+        $m->update(['channel_access' => $keys]);
+        $access->forget();
+        $user = $m->user;
+        if ($keys !== null && $user) {
+            $conversations = app(ConversationService::class);
+            Conversation::where('assignee_id', $m->user_id)->get()
+                ->reject(fn (Conversation $c) => $access->canAccess($user, $c))
+                ->each(fn (Conversation $c) => $conversations->assign($c, null, null, true, $actor));
         }
 
         return $m;

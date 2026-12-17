@@ -126,7 +126,11 @@ class SubscriptionController extends Controller
     {
         $perPage = min(max((int) $request->query('per_page', $request->query('perPage', 20)), 1), 100);
 
-        $page = $this->subscriptions->payments(Tenant::idOrFail(), $perPage);
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', Rule::in(['paid', 'failed', 'refunded'])],
+        ]);
+        $page = $this->subscriptions->payments(Tenant::idOrFail(), $perPage, $filters);
         $subs = Subscription::system()->withTrashed()
             ->whereIn('id', collect($page->items())->pluck('subscription_id')->filter()->unique()->values())
             ->get(['id', 'plan_name', 'billing_cycle', 'provider'])->keyBy('id');
@@ -286,6 +290,22 @@ class SubscriptionController extends Controller
         }
 
         return $response;
+    }
+
+    /** POST /subscriptions/payments/{paymentId}/invoice/email — sends the invoice again. */
+    public function emailInvoice(string $paymentId, InvoiceService $invoices): JsonResponse
+    {
+        $payment = $this->subscriptions->findPayment(Tenant::idOrFail(), $paymentId);
+        if (! $payment) {
+            return ApiResponse::error('Invoice not found for this payment.', 404);
+        }
+        try {
+            $to = $invoices->email($payment);
+        } catch (BillingException $e) {
+            return ApiResponse::error($e->getMessage(), $e->status);
+        }
+
+        return ApiResponse::success(['sent_to' => $to], 'Invoice sent to '.$to.'.');
     }
 
     public function verifyPayment(Request $request): JsonResponse

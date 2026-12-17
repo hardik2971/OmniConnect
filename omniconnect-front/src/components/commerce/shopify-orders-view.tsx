@@ -3,9 +3,9 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
-import { Banknote, ExternalLink, ShoppingCart, Undo2, Wallet } from "lucide-react"
+import { Banknote, ExternalLink, Eye, ShoppingCart, Undo2, Wallet } from "lucide-react"
 import { Badge, StatusBadge } from "@/components/ui/badge"
-import { buttonClass } from "@/components/ui/button"
+import { Button, buttonClass } from "@/components/ui/button"
 import { Select } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DataTable } from "@/components/shared/data-table"
@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { StatCard } from "@/components/shared/stat-card"
 import { CommerceNav } from "@/components/commerce/commerce-nav"
 import { ShopifyConnectionCard, useShopifyStatus } from "@/components/commerce/shopify-shared"
+import { ShopifyOrderSheet, ShopifyOrdersSyncCard } from "@/components/commerce/shopify-orders"
 import { shopifyApi, type ShopifyOrder } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
 import { formatCurrency, formatDate, humanize, timeAgo } from "@/lib/utils"
@@ -27,6 +28,7 @@ export function ShopifyOrdersView() {
   const [cod, setCod] = useState("")
   const [payment, setPayment] = useState("")
   const [fulfillment, setFulfillment] = useState("")
+  const [open, setOpen] = useState<string | null>(null)
   const stats = useQuery({ queryKey: ["shopify", "stats"], queryFn: () => shopifyApi.stats(), enabled: connected })
   const list = useList<ShopifyOrder>(["shopify", "orders"], (p) => shopifyApi.orders(p), { enabled: connected, filters: { cod_status: cod || undefined, financial_status: payment || undefined, fulfillment_status: fulfillment || undefined } })
   const s = stats.data
@@ -56,6 +58,8 @@ export function ShopifyOrdersView() {
             />
             <StatCard label="Carts recovered" value={s?.carts.recovered} hint={s ? `of ${s.carts.total} abandoned` : undefined} loading={stats.isLoading} icon={<Undo2 />} tone="info" />
           </div>
+          <ShopifyOrdersSyncCard />
+          <ShopifyOrderSheet id={open} onClose={() => setOpen(null)} />
           <DataTable<ShopifyOrder>
             rows={list.items}
             rowKey={(o) => o.id}
@@ -84,7 +88,7 @@ export function ShopifyOrdersView() {
                 </Select>
               </>
             }
-            empty={{ title: "No Shopify orders yet", description: "New store orders sync here automatically." }}
+            empty={{ title: "No Shopify orders yet", description: "New store orders come in by themselves. Use Sync orders to copy recent ones." }}
             columns={[
               {
                 key: "order",
@@ -134,17 +138,23 @@ export function ShopifyOrdersView() {
                   </span>
                 ),
               },
-              { key: "date", header: "Placed", hideOnMobile: true, cell: (o) => <span className="text-muted">{formatDate(o.created_at, true)}</span> },
+              { key: "date", header: "Placed", hideOnMobile: true, cell: (o) => <span className="text-muted">{formatDate(o.placed_at ?? o.created_at, true)}</span> },
               {
                 key: "link",
                 header: <span className="sr-only">Order page</span>,
                 className: "text-right",
-                cell: (o) =>
-                  o.order_status_url ? (
-                    <a href={o.order_status_url} target="_blank" rel="noreferrer" className={buttonClass("ghost", "sm")} aria-label="Open order status page">
-                      <ExternalLink />
-                    </a>
-                  ) : null,
+                cell: (o) => (
+                  <div className="flex justify-end gap-1">
+                    <Button variant="ghost" size="sm" aria-label={`View order ${o.order_number ?? ""}`} onClick={() => setOpen(o.id)}>
+                      <Eye />
+                    </Button>
+                    {o.order_status_url && (
+                      <a href={o.order_status_url} target="_blank" rel="noreferrer" className={buttonClass("ghost", "sm")} aria-label="Open order status page">
+                        <ExternalLink />
+                      </a>
+                    )}
+                  </div>
+                ),
               },
             ]}
           />

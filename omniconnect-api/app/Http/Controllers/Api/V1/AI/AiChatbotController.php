@@ -29,7 +29,10 @@ class AiChatbotController extends CrudController
 
     protected function query(Request $request): Builder
     {
-        return parent::query($request)->withCount(['logs as replies_count' => fn ($q) => $q->where('status', 'replied')])->withMax('logs', 'created_at');
+        // Where each agent is in use: chatbots with an "AI agent" step and phone agents answering from its knowledge.
+        return parent::query($request)->withCount(['logs as replies_count' => fn ($q) => $q->where('status', 'replied')])->withMax('logs', 'created_at')
+            ->withCount(['voiceBots as voice_bots_count'])
+            ->selectSub(BotNode::withoutGlobalScopes()->selectRaw('COUNT(DISTINCT flow_id)')->whereColumn('bot_nodes.ai_chatbot_id', 'ai_chatbots.id'), 'flows_count');
     }
 
     protected function storeRules(Request $request): array
@@ -58,6 +61,18 @@ class AiChatbotController extends CrudController
         }
     }
 
+    /** @var array<string, int>|null rules that hand chats to each agent, loaded once per request */
+    private ?array $ruleCounts = null;
+
+    /** Rules keep the agent id inside action_config JSON, so they are counted in PHP (one query for the whole page). */
+    private function ruleCount(string $botId): int
+    {
+        $this->ruleCounts ??= AutomationRule::query()->where('action_type', AutomationRule::ACTION_START_AI_AGENT)->pluck('action_config')
+            ->map(fn ($c) => ((array) $c)['ai_chatbot_id'] ?? null)->filter()->countBy()->all();
+
+        return $this->ruleCounts[$botId] ?? 0;
+    }
+
     protected function transform(Model $record): array
     {
         return [
@@ -65,6 +80,7 @@ class AiChatbotController extends CrudController
             'temperature' => (float) $record->temperature, 'knowledge_base_id' => $record->knowledge_base_id, 'knowledge_base_name' => $record->knowledgeBase?->name,
             'store_data_enabled' => $record->store_data_enabled, 'is_active' => $record->is_active, 'is_default' => $record->is_default,
             'replies_count' => (int) ($record->replies_count ?? 0), 'last_used_at' => $record->logs_max_created_at ?? null,
+            'used_in' => ['rules' => $this->ruleCount($record->id), 'flows' => (int) ($record->flows_count ?? 0), 'voice_bots' => (int) ($record->voice_bots_count ?? 0)],
             'created_at' => $record->created_at?->toIso8601String(), 'updated_at' => $record->updated_at?->toIso8601String(),
         ];
     }

@@ -19,6 +19,7 @@ export function CampaignsNav() {
       ? [
           { label: "Template library", href: "/campaigns/templates" },
           { label: "Your templates", href: "/campaigns/templates/your" },
+          { label: "Email templates", href: "/campaigns/templates/email" },
         ]
       : []),
   ]

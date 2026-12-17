@@ -6,7 +6,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
-/** HubSpot CRM Contacts client + the OmniConnect ↔ HubSpot field mapping (name + phone). */
+/** HubSpot CRM Contacts client + the built-in OmniConnect ↔ HubSpot field matching (name + phone); see CrmFieldMapping for custom ones. */
 class HubspotContactService
 {
     public const SYNCED_PROPERTIES = ['firstname', 'lastname', 'phone'];
@@ -28,9 +28,9 @@ class HubspotContactService
     }
 
     /** One page (100) of contacts + the next cursor. */
-    public function list(string $businessId, ?string $after = null): array
+    public function list(string $businessId, ?string $after = null, array $properties = self::SYNCED_PROPERTIES): array
     {
-        $query = ['limit' => 100, 'properties' => implode(',', self::SYNCED_PROPERTIES)];
+        $query = ['limit' => 100, 'properties' => implode(',', $properties)];
         if ($after) {
             $query['after'] = $after;
         }
@@ -39,20 +39,21 @@ class HubspotContactService
         return ['results' => $data['results'] ?? [], 'after' => $data['paging']['next']['after'] ?? null];
     }
 
-    public function searchByPhone(string $businessId, string $e164): ?array
+    /** $property: the HubSpot property our number goes to (see CrmFieldMapping::phoneTarget). */
+    public function searchByPhone(string $businessId, string $e164, string $property = 'phone', array $properties = self::SYNCED_PROPERTIES): ?array
     {
         $data = $this->json($this->http($businessId)->post(HubspotService::CONTACTS_URL.'/search', [
-            'filterGroups' => [['filters' => [['propertyName' => 'phone', 'operator' => 'EQ', 'value' => $e164]]]],
-            'properties' => self::SYNCED_PROPERTIES,
+            'filterGroups' => [['filters' => [['propertyName' => $property, 'operator' => 'EQ', 'value' => $e164]]]],
+            'properties' => $properties,
             'limit' => 1,
         ]), 'search contacts');
 
         return $data['results'][0] ?? null;
     }
 
-    public function get(string $businessId, string $hubspotId): ?array
+    public function get(string $businessId, string $hubspotId, array $properties = self::SYNCED_PROPERTIES): ?array
     {
-        $res = $this->http($businessId)->get(HubspotService::CONTACTS_URL.'/'.$hubspotId, ['properties' => implode(',', self::SYNCED_PROPERTIES)]);
+        $res = $this->http($businessId)->get(HubspotService::CONTACTS_URL.'/'.$hubspotId, ['properties' => implode(',', $properties)]);
         if ($res->status() === 404) {
             return null;
         }

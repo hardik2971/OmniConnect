@@ -35,10 +35,11 @@ class BotController extends Controller
         $request->validate([
             'page' => 'nullable|integer|min:1', 'per_page' => 'nullable|integer|min:1', 'perPage' => 'nullable|integer|min:1',
             'search' => 'nullable|string|max:255', 'is_active' => 'sometimes|in:true,false,0,1',
+            'trigger_type' => ['nullable', Rule::in(BotFlow::TRIGGERS)],
         ]);
         $perPage = min(max((int) ($request->query('per_page') ?? $request->query('perPage') ?? 20), 1), 100);
 
-        return ApiResponse::paginated($this->bots->paginate($request->only(['search', 'sort', 'order', 'is_active']), $perPage), 'Bot flows retrieved successfully');
+        return ApiResponse::paginated($this->bots->paginate($request->only(['search', 'sort', 'order', 'is_active', 'trigger_type']), $perPage), 'Bot flows retrieved successfully');
     }
 
     public function show(string $flowId): JsonResponse
@@ -247,7 +248,7 @@ class BotController extends Controller
         if (! $flow) {
             return ApiResponse::error('Bot flow not found', 404);
         }
-        $conversation = Conversation::find($data['conversation_id']);
+        $conversation = Conversation::accessibleBy($request->user())->find($data['conversation_id']);
         if (! $conversation) {
             return ApiResponse::error('Conversation not found', 404);
         }

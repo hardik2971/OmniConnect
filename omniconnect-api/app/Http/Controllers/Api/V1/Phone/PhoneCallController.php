@@ -6,14 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Models\PhoneCall;
 use App\Models\PhoneLine;
 use App\Models\VoiceBot;
+use App\Services\Analytics\AnalyticsSupport;
 use App\Services\Inbox\ConversationService;
 use App\Services\Phone\PhoneAgent;
+use App\Services\Phone\PhoneCallControlService;
 use App\Services\Phone\PhoneLineService;
 use App\Support\ApiResponse;
 use App\Support\Phone;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** /phone/calls — ordinary phone calls held by voice bots. */
 class PhoneCallController extends Controller
@@ -21,6 +26,33 @@ class PhoneCallController extends Controller
     private const WITH = ['contact:id,name', 'bot:id,name', 'campaign:id,name', 'line:id,name,number'];
 
     public function index(Request $request): JsonResponse
+    {
+        [$q, $f] = $this->filtered($request);
+        $mask = app(ConversationService::class)->shouldMaskPhones($request->user());
+
+        return ApiResponse::paginated($q->paginate((int) ($f['per_page'] ?? 20)), 'OK', fn ($c) => $this->format($c, $mask));
+    }
+
+    /** The list as a CSV file, with the same filters; at most 10,000 calls. */
+    public function export(Request $request): Response
+    {
+        [$q] = $this->filtered($request);
+        $mask = app(ConversationService::class)->shouldMaskPhones($request->user());
+        $rows = $q->limit(10000)->get()->map(fn (PhoneCall $c) => ($row = $this->format($c, $mask)) + [
+            'contact_name' => $row['contact']['name'] ?? null, 'voice_bot_name' => $row['voice_bot']['name'] ?? null, 'campaign_name' => $row['campaign']['name'] ?? null,
+            'line_number' => $row['line']['number'] ?? null, 'is_test' => $row['is_test'] ? 'yes' : 'no',
+        ]);
+        $headers = array_map(fn ($k, $v) => ['key' => $k, 'label' => $v],
+            ['contact_name', 'number', 'direction', 'status', 'voice_bot_name', 'campaign_name', 'line_number', 'duration_seconds', 'created_at', 'answered_at', 'ended_at', 'end_reason', 'error', 'is_test'],
+            ['Contact', 'Phone', 'Direction', 'Status', 'Voice bot', 'Voice campaign', 'Your number', 'Duration (seconds)', 'Started', 'Answered', 'Ended', 'End reason', 'Error', 'Test call']);
+
+        return response(AnalyticsSupport::toCsv($headers, $rows), 200, [
+            'Content-Type' => 'text/csv; charset=utf-8', 'Content-Disposition' => 'attachment; filename="phone-calls.csv"',
+        ]);
+    }
+
+    /** @return array{0: Builder, 1: array} */
+    private function filtered(Request $request): array
     {
         $f = $request->validate(['direction' => 'nullable|in:inbound,outbound', 'status' => ['nullable', Rule::in(PhoneCall::STATUSES)], 'voice_bot_id' => 'nullable|uuid',
             'voice_campaign_id' => 'nullable|uuid', 'search' => 'nullable|string|max:100', 'per_page' => 'nullable|integer|between:1,100']);
@@ -34,9 +66,8 @@ class PhoneCallController extends Controller
             $q->where(fn ($w) => $w->whereHas('contact', fn ($c) => $c->where('name', 'like', $term))
                 ->when($digits !== '', fn ($w) => $w->orWhere('from_number', 'like', "%$digits%")->orWhere('to_number', 'like', "%$digits%")));
         }
-        $mask = app(ConversationService::class)->shouldMaskPhones($request->user());
 
-        return ApiResponse::paginated($q->latest()->orderByDesc('id')->paginate((int) ($f['per_page'] ?? 20)), 'OK', fn ($c) => $this->format($c, $mask));
+        return [$q->latest()->orderByDesc('id'), $f];
     }
 
     public function show(Request $request, string $id): JsonResponse
@@ -45,6 +76,44 @@ class PhoneCallController extends Controller
 
         return ApiResponse::success($this->format($c, app(ConversationService::class)->shouldMaskPhones($request->user()))
             + ['transcript' => $c->turns->map(fn ($t) => ['speaker' => $t->speaker, 'text' => $t->text, 'at' => $t->created_at?->toIso8601String()])->all()]);
+    }
+
+    /** Calls going on right now in the whole workspace, oldest first. */
+    public function live(Request $request): JsonResponse
+    {
+        $mask = app(ConversationService::class)->shouldMaskPhones($request->user());
+        $calls = PhoneCall::with(self::WITH)->whereIn('status', PhoneCall::OPEN)
+            ->where('created_at', '>=', now()->subHours(PhoneCallControlService::LIVE_HOURS))->orderBy('created_at')->limit(200)->get();
+
+        return ApiResponse::success($calls->map(fn ($c) => $this->format($c, $mask))->all());
+    }
+
+    /** Call minutes this month, in all and per number. */
+    public function usage(PhoneCallControlService $control): JsonResponse
+    {
+        return ApiResponse::success($control->usage());
+    }
+
+    /** Hangs up a call that is going on. */
+    public function end(Request $request, string $id, PhoneCallControlService $control): JsonResponse
+    {
+        $call = PhoneCall::findOrFail($id);
+        $control->end($call);
+
+        return ApiResponse::success($this->format($call->fresh(self::WITH), app(ConversationService::class)->shouldMaskPhones($request->user())), 'Ending the call');
+    }
+
+    /** Plays (or with ?download=1 downloads) the recording, passed on from Twilio. */
+    public function recording(Request $request, string $id, PhoneCallControlService $control): StreamedResponse
+    {
+        return $control->recording(PhoneCall::findOrFail($id), $request->boolean('download'));
+    }
+
+    public function deleteRecording(string $id, PhoneCallControlService $control): JsonResponse
+    {
+        $control->deleteRecording(PhoneCall::findOrFail($id));
+
+        return ApiResponse::success(null, 'Recording deleted');
     }
 
     /** Lets a bot call one number, to try it out. */
@@ -72,6 +141,7 @@ class PhoneCallController extends Controller
             'number' => $mask ? Phone::mask($number) : $number, 'line' => $c->line ? ['id' => $c->line->id, 'name' => $c->line->name, 'number' => $c->line->number] : null,
             'contact' => $c->contact ? ['id' => $c->contact->id, 'name' => $c->contact->name] : null, 'voice_bot' => $c->bot ? ['id' => $c->bot->id, 'name' => $c->bot->name] : null,
             'campaign' => $c->campaign ? ['id' => $c->campaign->id, 'name' => $c->campaign->name] : null, 'is_test' => (bool) $c->user_id,
+            'recording' => $c->recording_status ? ['status' => $c->recording_status, 'seconds' => $c->recording_seconds] : null,
             'duration_seconds' => $c->duration_seconds, 'answered_at' => $c->answered_at?->toIso8601String(), 'ended_at' => $c->ended_at?->toIso8601String(), 'created_at' => $c->created_at?->toIso8601String()];
     }
 }

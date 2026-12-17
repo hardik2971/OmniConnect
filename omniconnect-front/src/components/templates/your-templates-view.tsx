@@ -3,12 +3,12 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Eye, MoreHorizontal, Pencil, Plus, RefreshCw, Send, Trash2 } from "lucide-react"
+import { Eye, MoreHorizontal, Pencil, Plus, RefreshCw, Send, SendHorizontal, Trash2 } from "lucide-react"
 import { messageTemplatesApi } from "@/api/templates.api"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Badge, StatusBadge } from "@/components/ui/badge"
 import { Dialog } from "@/components/ui/dialog"
-import { Select } from "@/components/ui/input"
+import { Field, Input, Select } from "@/components/ui/input"
 import { Menu } from "@/components/ui/menu"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
@@ -22,11 +22,59 @@ import { T } from "@/lib/i18n"
 import { timeAgo } from "@/lib/utils"
 import type { MessageTemplate } from "@/types/models"
 
+/** Placeholder names in a text ({{1}}, {{first_name}}), first use order. */
+function placeholders(text?: string): string[] {
+  return [...new Set([...(text ?? "").matchAll(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g)].map((m) => m[1]))]
+}
+
+/** Sends an approved template to one number. Empty values use the template's sample values. */
+function TestSendDialog({ template, onClose }: { template: MessageTemplate; onClose: () => void }) {
+  const body = template.components.find((c) => c.type === "BODY")
+  const names = placeholders(body?.text)
+  const samples = ((body?.example as { body_text?: string[][] } | undefined)?.body_text?.[0] ?? []) as string[]
+  const [phone, setPhone] = useState("")
+  const [values, setValues] = useState<string[]>(names.map(() => ""))
+  const send = useMutate(() => messageTemplatesApi.testSend(template.id, { phone: phone.trim(), variables: values.some((v) => v.trim()) ? { body: values.map((v, i) => v.trim() || samples[i] || "") } : undefined }), {
+    success: (r) => `Test message sent to ${r.to}`,
+    onSuccess: onClose,
+  })
+  return (
+    <Dialog open onClose={onClose} title="Test send" description={template.name}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (phone.trim()) send.mutate(undefined)
+        }}
+      >
+        <Field label="Phone number" htmlFor="ts-phone" hint="With the country code. The number must be on WhatsApp." required>
+          <Input id="ts-phone" type="tel" placeholder="+91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} data-autofocus />
+        </Field>
+        {names.map((n, i) => (
+          <Field key={n} label={`{{${n}}}`} htmlFor={`ts-v-${i}`}>
+            <Input id={`ts-v-${i}`} placeholder={samples[i] ?? ""} value={values[i]} onChange={(e) => setValues(values.map((v, j) => (j === i ? e.target.value : v)))} />
+          </Field>
+        ))}
+        {names.length > 0 && <p className="text-xs text-muted">Empty fields use the sample values from the template.</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={send.isPending} disabled={!phone.trim()}>
+            <Send /> Send test
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
 export function YourTemplatesView() {
   const router = useRouter()
   const [status, setStatus] = useState("")
   const [category, setCategory] = useState("")
   const [preview, setPreview] = useState<MessageTemplate | null>(null)
+  const [testing, setTesting] = useState<MessageTemplate | null>(null)
   const list = useList<MessageTemplate>(["templates"], (p) => messageTemplatesApi.list(p), {
     filters: { status: status || undefined, category: category || undefined },
   })
@@ -140,6 +188,7 @@ export function YourTemplatesView() {
                   items={[
                     { label: "Preview", icon: <Eye />, onSelect: () => setPreview(r) },
                     { label: "Edit", icon: <Pencil />, onSelect: () => router.push(`/campaigns/templates/new?id=${r.id}`) },
+                    { label: "Test send", icon: <SendHorizontal />, hidden: r.status !== "APPROVED" || connected !== true, onSelect: () => setTesting(r) },
                     {
                       label: "Submit for review",
                       icon: <Send />,
@@ -169,6 +218,7 @@ export function YourTemplatesView() {
           },
         ]}
       />
+      {testing && <TestSendDialog template={testing} onClose={() => setTesting(null)} />}
       <Dialog open={!!preview} onClose={() => setPreview(null)} title={preview?.name} size="sm">
         {preview && (
           <div className="space-y-3">

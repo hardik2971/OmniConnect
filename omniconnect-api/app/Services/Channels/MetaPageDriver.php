@@ -5,6 +5,7 @@ namespace App\Services\Channels;
 use App\Exceptions\WhatsAppException;
 use App\Models\ChannelConnection;
 use App\Models\Conversation;
+use App\Services\Social\Comments\CommentGraph;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use App\Support\SafeUrlFetcher;
 
@@ -15,9 +16,16 @@ abstract class MetaPageDriver extends ChannelDriver
 
     public function __construct(protected WhatsAppCloudService $graph, private SafeUrlFetcher $files) {}
 
+    /** Also asks for comments (Comment to DM) when the Page's permissions allow it; messages alone otherwise. */
     public function activate(ChannelConnection $c): void
     {
-        $this->graph($c->secret('access_token'), 'POST', $c->secret('page_id').'/subscribed_apps', ['subscribed_fields' => self::FIELDS]);
+        app(CommentGraph::class)->subscribe($c, explode(',', self::FIELDS));
+    }
+
+    /** @return list<string> the fields the Page always needs, for linking it again */
+    public static function messageFields(): array
+    {
+        return explode(',', self::FIELDS);
     }
 
     /** The Page stays linked while the other channel of the same Page is still in use. */

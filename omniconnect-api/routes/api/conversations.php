@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:operator'])->group(function () {
     Route::prefix('conversations')->group(function () {
         Route::get('summary', [ConversationController::class, 'summary']);
+        Route::get('channels', [ConversationController::class, 'channels']);
+        Route::get('channel-contacts', [ConversationController::class, 'channelContacts']);
         Route::get('/', [ConversationController::class, 'index']);
         Route::post('/', [ConversationController::class, 'store']);
 

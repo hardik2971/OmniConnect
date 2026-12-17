@@ -1,21 +1,28 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { PhoneIncoming, PhoneOutgoing } from "lucide-react"
+import { Download, Mic, PhoneIncoming, PhoneOutgoing, Play, Trash2 } from "lucide-react"
+import { toast } from "sonner"
 import { phoneCallsApi, type PhoneCall } from "@/api/phone.api"
 import { CallsNav } from "@/components/calling/calls-nav"
 import { Transcript } from "@/components/calling/transcript"
 import { DataTable } from "@/components/shared/data-table"
+import { ExportButton } from "@/components/shared/export-button"
 import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
+import { confirm } from "@/components/shared/confirm"
 import { Badge, StatusBadge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Select } from "@/components/ui/input"
 import { SkeletonRows } from "@/components/ui/skeleton"
 import { useList } from "@/hooks/use-list"
+import { useMutate } from "@/hooks/use-mutate"
+import { errorMessage } from "@/lib/http"
 import { T, useT } from "@/lib/i18n"
-import { cn, formatDate, formatDuration, formatTime, humanize } from "@/lib/utils"
+import { cn, downloadBlob, formatDate, formatDuration, formatTime, humanize } from "@/lib/utils"
+import { useAuthStore } from "@/store/auth-store"
 
 const STATUSES = ["in_progress", "completed", "voicemail", "no_answer", "busy", "failed"]
 export const isLiveCall = (c: PhoneCall) => c.status === "calling" || c.status === "in_progress"
@@ -28,8 +35,84 @@ const ENDINGS: Record<string, string> = {
   transfer_missed: "Nobody was free to take over",
   opted_out: "Asked not to be called again",
   trouble: "The bot couldn't answer",
+  ended_here: "Ended from the live calls page",
 }
 
+const RECORDING_STATES: Record<string, string> = {
+  recording: "Recording. You can play it once the call has ended.",
+  absent: "Nothing was recorded: nobody spoke.",
+  failed: "Twilio couldn't record this call.",
+  deleted: "The recording was deleted.",
+}
+
+/** Plays the call's recording. The sound comes through our API; Twilio's address is never shown. */
+function CallRecording({ call }: { call: PhoneCall }) {
+  const t = useT()
+  const roles = useAuthStore((s) => s.roles)
+  const isAdmin = roles.includes("owner") || roles.includes("administrator")
+  const [audio, setAudio] = useState<{ blob: Blob; url: string } | null>(null)
+  const [loading, setLoading] = useState(false)
+  useEffect(() => () => { if (audio) URL.revokeObjectURL(audio.url) }, [audio])
+  const remove = useMutate(() => phoneCallsApi.deleteRecording(call.id), { success: "Recording deleted", invalidate: [["phone", "call", call.id], ["phone", "calls"]], onSuccess: () => setAudio(null) })
+  const rec = call.recording
+  if (!rec) return null
+
+  const load = async (): Promise<Blob | null> => {
+    if (audio) return audio.blob
+    setLoading(true)
+    try {
+      const blob = await phoneCallsApi.recording(call.id)
+      setAudio({ blob, url: URL.createObjectURL(blob) })
+      return blob
+    } catch (e) {
+      toast.error(errorMessage(e, t("The recording could not be loaded.")))
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }
+  const file = `call-${call.created_at.slice(0, 10)}.mp3`
+
+  return (
+    <section>
+      <h3 className="mb-2 flex items-center gap-1.5 font-sans text-sm font-semibold">
+        <Mic className="size-4 text-muted" aria-hidden />
+        <T>Recording</T>
+        {rec.status === "completed" && rec.seconds ? <span className="font-normal tabular-nums text-muted">{formatDuration(rec.seconds)}</span> : null}
+      </h3>
+      {rec.status !== "completed" ? (
+        <p className="text-sm text-muted">{t(RECORDING_STATES[rec.status] ?? humanize(rec.status))}</p>
+      ) : (
+        <div className="space-y-2.5">
+          {audio ? (
+            <audio controls autoPlay src={audio.url} className="w-full" aria-label={t("Recording")} />
+          ) : (
+            <Button variant="outline" size="sm" loading={loading} onClick={() => void load()}>
+              {!loading && <Play />} Play recording
+            </Button>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" size="sm" disabled={loading} onClick={async () => { const b = await load(); if (b) downloadBlob(b, file) }}>
+              <Download /> Download
+            </Button>
+            {isAdmin && (
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={remove.isPending}
+                onClick={async () => {
+                  if (await confirm({ title: t("Delete this recording?"), description: "It is deleted here and in your Twilio account. This can't be undone.", danger: true, confirmLabel: "Delete" })) remove.mutate()
+                }}
+              >
+                {!remove.isPending && <Trash2 />} Delete recording
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
 export function PhoneCallDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT()
   const q = useQuery({ queryKey: ["phone", "call", id], queryFn: () => phoneCallsApi.get(id), refetchInterval: (s) => (s.state.data && isLiveCall(s.state.data) ? 3000 : false) })
@@ -65,6 +148,7 @@ export function PhoneCallDialog({ id, onClose }: { id: string; onClose: () => vo
             ))}
           </dl>
           {c.error && <p className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{t(c.error)}</p>}
+          <CallRecording call={c} />
           {(c.answered_at || !!c.transcript?.length) && (
             <section>
               <h3 className="mb-2 font-sans text-sm font-semibold">
@@ -120,6 +204,10 @@ export function PhoneCallsTable({ campaignId }: { campaignId?: string }) {
                 </option>
               ))}
             </Select>
+            <ExportButton
+              filename="phone-calls"
+              fetcher={() => phoneCallsApi.export({ direction: direction || undefined, status: status || undefined, voice_campaign_id: campaignId, search: list.search || undefined })}
+            />
           </>
         }
         empty={{ title: "No phone calls yet", description: "Calls your voice bots take or make are listed here, with what was said." }}

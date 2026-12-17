@@ -8,6 +8,7 @@ use App\Services\Channels\ChannelConnectionService;
 use App\Services\Channels\Channels;
 use App\Services\Connectors\ConnectorException;
 use App\Services\Connectors\MetaPagesService;
+use App\Services\Email\EmailAccount;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ class ChannelController extends Controller
             'auth_token' => 'required_if:type,sms|nullable|string|max:128',
             'phone_number' => 'required_if:type,sms|nullable|string|max:32',
             'page_id' => 'required_if:type,messenger,instagram|nullable|string|max:64',
-        ]);
+        ] + EmailAccount::rules(true));
         if (! $this->channels->isAvailable($data['type'])) {
             return ApiResponse::error('Facebook is not set up on the server yet.', 501);
         }
@@ -51,9 +52,16 @@ class ChannelController extends Controller
     public function update(Request $request, string $id): JsonResponse
     {
         $c = ChannelConnection::where('status', ChannelConnection::CONNECTED)->findOrFail($id);
-        $c->update($request->validate(['name' => 'required|string|max:100']));
+        $data = $request->validate([
+            'name' => 'sometimes|required|string|max:100',
+            'is_enabled' => 'sometimes|boolean',
+            'bot_token' => 'nullable|string|max:200',
+            'account_sid' => 'nullable|string|max:64',
+            'auth_token' => 'nullable|string|max:128',
+        ] + EmailAccount::rules(false));
+        $data = EmailAccount::stringPorts($data); // only text fields replace saved keys
 
-        return ApiResponse::success($this->channels->format($c), 'Saved');
+        return ApiResponse::success($this->channels->format($this->channels->update($c, $data)), 'Saved');
     }
 
     public function destroy(string $id): JsonResponse

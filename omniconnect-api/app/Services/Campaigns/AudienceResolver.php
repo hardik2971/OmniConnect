@@ -75,6 +75,37 @@ class AudienceResolver
         return $ids;
     }
 
+    /**
+     * Ids of the audience's contacts who allow campaigns and aren't blocked, whatever channel reaches them (a Telegram
+     * contact may have no number). Two contacts with the same number count once. Used by campaigns on several channels.
+     */
+    public function consentedContactIds(array $spec): array
+    {
+        $query = $this->baseQuery($spec);
+        if (! $query) {
+            return [];
+        }
+        $ids = [];
+        $seenNumbers = [];
+        $query->where('contacts.allow_campaign', true)->where('contacts.is_blocked', false)
+            ->orderBy('contacts.created_at')->orderBy('contacts.id')
+            ->select(['contacts.id', 'contacts.wa_id'])
+            ->chunk(1000, function ($rows) use (&$ids, &$seenNumbers) {
+                foreach ($rows as $row) {
+                    $number = self::normalizeNumber($row->wa_id);
+                    if ($number !== null) {
+                        if (isset($seenNumbers[$number])) {
+                            continue;
+                        }
+                        $seenNumbers[$number] = true;
+                    }
+                    $ids[] = $row->id;
+                }
+            });
+
+        return $ids;
+    }
+
     /** Audience-wide counts for the wizard. */
     public function counts(array $spec): array
     {

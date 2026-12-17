@@ -75,7 +75,37 @@ class PhoneCallService
             $this->write($call, 'bot', $text);
         }
 
-        return $this->listen($line, $call, $text);
+        return $this->listen($line, $call, $text, $this->record($line, $call));
+    }
+
+    /** Starts recording the whole call in the background when the number records calls. */
+    private function record(PhoneLine $line, PhoneCall $call): string
+    {
+        // Twilio can ask twice about the same call: only the first answer starts a recording.
+        if (! $line->record_calls || ! PhoneCall::whereKey($call->id)->whereNull('recording_status')->update(['recording_status' => 'recording'])) {
+            return '';
+        }
+
+        return '<Start><Recording channels="dual" recordingStatusCallbackMethod="POST" recordingStatusCallbackEvent="completed absent" recordingStatusCallback="'
+            .self::e(PhoneLineService::url($line, "calls/{$call->id}/recording")).'"/></Start>';
+    }
+
+    /** Twilio's report about the recording of a call. */
+    public function recorded(PhoneCall $call, array $p): void
+    {
+        if ($call->recording_status === 'deleted') {
+            return;
+        }
+        $patch = match ((string) ($p['RecordingStatus'] ?? '')) {
+            'completed' => ['recording_status' => 'completed', 'recording_sid' => mb_substr((string) ($p['RecordingSid'] ?? ''), 0, 64) ?: null,
+                'recording_seconds' => min(max((int) ($p['RecordingDuration'] ?? 0), 0), 86400)],
+            'absent' => ['recording_status' => 'absent', 'recording_sid' => null],
+            'failed' => ['recording_status' => 'failed', 'recording_sid' => null],
+            default => null,
+        };
+        if ($patch) {
+            $call->update($patch);
+        }
     }
 
     /** The person said something, pressed a key or stayed silent. */
@@ -220,11 +250,11 @@ class PhoneCallService
         $call->turns()->create(['position' => (int) $call->turns()->reorder()->max('position') + 1, 'speaker' => $speaker, 'text' => $text, 'is_ai' => $isAi]);
     }
 
-    private function listen(PhoneLine $line, PhoneCall $call, string $text): string
+    private function listen(PhoneLine $line, PhoneCall $call, string $text, string $before = ''): string
     {
         $bot = $call->bot;
 
-        return self::xml('<Gather input="dtmf speech" numDigits="1" timeout="6" speechTimeout="auto" actionOnEmptyResult="true" language="'.self::e($bot->language)
+        return self::xml($before.'<Gather input="dtmf speech" numDigits="1" timeout="6" speechTimeout="auto" actionOnEmptyResult="true" language="'.self::e($bot->language)
             .'" method="POST" action="'.self::e(PhoneLineService::url($line, "calls/{$call->id}/turn")).'">'.self::say($bot, $text).'</Gather>');
     }
 

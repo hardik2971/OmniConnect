@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CommentEvent;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -11,11 +12,15 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('inbox:expire-windows')->everyMinute()->withoutOverlapping()->runInBackground();
 Schedule::command('inbox:auto-resolve')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('ai:prune-logs')->dailyAt('03:30')->withoutOverlapping();
+// Email channel: read new mail of each connected mailbox (queued, one job per mailbox)
+Schedule::command('email:poll')->everyTwoMinutes()->withoutOverlapping();
+Schedule::command('model:prune', ['--model' => [CommentEvent::class]])->dailyAt('03:40')->withoutOverlapping(); // Comment to DM activity, 90 days
 
 // ── Growth, commerce & reporting ──────────────────────────────────
 // Campaigns, drips & sequences
 Schedule::command('campaigns:dispatch-scheduled')->everyMinute()->withoutOverlapping();
 Schedule::command('campaigns:retry-failed')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('campaigns:continue-fallbacks')->everyMinute()->withoutOverlapping();
 Schedule::command('campaigns:reap-stuck')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('drips:reconcile')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('social:publish-scheduled')->everyMinute()->withoutOverlapping();

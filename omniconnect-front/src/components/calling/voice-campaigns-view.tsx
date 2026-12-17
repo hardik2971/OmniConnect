@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Plus } from "lucide-react"
+import { Copy, Plus } from "lucide-react"
 import { voiceCampaignsApi, type VoiceCampaign } from "@/api/phone.api"
 import { CallsNav } from "@/components/calling/calls-nav"
 import { DataTable } from "@/components/shared/data-table"
@@ -76,6 +76,22 @@ export function VoiceCampaignsView() {
           { key: "progress", header: "Called", hideOnMobile: true, cell: (c) => <span className="tabular-nums">{c.started_at ? t("{done} of {all}", { done: formatNumber(doneCount(c)), all: formatNumber(c.people_count) }) : "—"}</span> },
           { key: "answered", header: "Answered", hideOnMobile: true, cell: (c) => <span className="tabular-nums">{formatNumber(c.results.answered)}</span> },
           { key: "when", header: "Starts", hideOnMobile: true, cell: (c) => <span className="text-muted">{formatDate(c.started_at ?? c.scheduled_at ?? c.created_at, true)}</span> },
+          {
+            key: "actions",
+            header: <span className="sr-only">{t("Actions")}</span>,
+            className: "text-right",
+            cell: (c) => (
+              <Link
+                href={`/calling/voice-campaigns/new?from=${c.id}`}
+                onClick={(e) => e.stopPropagation()}
+                className={buttonClass("ghost", "icon-sm")}
+                aria-label={t("Duplicate {name}", { name: c.name })}
+                title={t("Duplicate")}
+              >
+                <Copy />
+              </Link>
+            ),
+          },
         ]}
       />
     </>

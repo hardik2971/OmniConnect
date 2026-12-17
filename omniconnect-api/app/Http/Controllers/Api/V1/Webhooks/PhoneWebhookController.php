@@ -39,8 +39,8 @@ class PhoneWebhookController extends Controller
     {
         return $this->run($request, $line, "calls/$call/$step", function ($l, $p) use ($call, $step) {
             $c = PhoneCall::with(['bot.aiChatbot', 'campaign', 'contact'])->where('phone_line_id', $l->id)->findOrFail($call);
-            if ($step === 'status') {
-                $this->calls->finished($c, $p);
+            if ($step === 'status' || $step === 'recording') {
+                $step === 'status' ? $this->calls->finished($c, $p) : $this->calls->recorded($c, $p);
 
                 return PhoneCallService::xml('');
             }

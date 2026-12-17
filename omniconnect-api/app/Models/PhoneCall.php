@@ -14,7 +14,13 @@ class PhoneCall extends TenantModel
 
     protected function casts(): array
     {
-        return ['answered_at' => 'datetime', 'ended_at' => 'datetime', 'duration_seconds' => 'integer', 'silences' => 'integer'];
+        return ['answered_at' => 'datetime', 'ended_at' => 'datetime', 'duration_seconds' => 'integer', 'silences' => 'integer', 'recording_seconds' => 'integer'];
+    }
+
+    /** A recording that can be played: Twilio finished it and nobody deleted it. */
+    public function hasRecording(): bool
+    {
+        return $this->recording_status === 'completed' && (string) $this->recording_sid !== '';
     }
 
     public function line(): BelongsTo

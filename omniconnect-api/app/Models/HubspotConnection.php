@@ -12,6 +12,7 @@ class HubspotConnection extends TenantModel
             'access_token_encrypted' => 'encrypted',
             'refresh_token_encrypted' => 'encrypted',
             'expiry_date' => 'datetime',
+            'field_map' => 'array',
         ];
     }
 }

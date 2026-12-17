@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\Inbox\ChannelAccess;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -28,10 +30,13 @@ class Conversation extends TenantModel
 
     public const INSTAGRAM = 'instagram';
 
+    public const EMAIL = 'email';
+
     /** Every channel and the name people know it by. */
     public const CHANNELS = [
         self::WHATSAPP => 'WhatsApp', self::WEBCHAT => 'Website', self::TELEGRAM => 'Telegram',
         self::SMS => 'SMS', self::MESSENGER => 'Messenger', self::INSTAGRAM => 'Instagram',
+        self::EMAIL => 'Email',
     ];
 
     /** Channels that only allow answers for 24 hours after the customer's last message. */
@@ -63,6 +68,12 @@ class Conversation extends TenantModel
     public function setHistoryFromAttribute(mixed $value): void
     {
         $this->attributes['history_from'] = $value === null ? null : Carbon::parse($value)->format('Y-m-d H:i:s.u');
+    }
+
+    /** Only the chats on channels the teammate may work on (see ChannelAccess). */
+    public function scopeAccessibleBy(Builder $query, ?User $user): Builder
+    {
+        return $user ? app(ChannelAccess::class)->apply($query, $user) : $query;
     }
 
     public function isWebchat(): bool

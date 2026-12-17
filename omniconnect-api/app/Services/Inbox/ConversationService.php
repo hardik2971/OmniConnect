@@ -67,6 +67,27 @@ class ConversationService
         });
     }
 
+    /** The contact's chat on another channel (SMS, Telegram, Messenger, Instagram), created when missing, for agent-started chats. */
+    public function findOrCreateOnChannel(Contact $contact, string $channel): Conversation
+    {
+        if ($channel === Conversation::WHATSAPP) {
+            return $this->findOrCreateForContact($contact);
+        }
+
+        return Tenant::run($contact->business_id, function () use ($contact, $channel) {
+            $conversation = Conversation::withTrashed()->firstOrCreate(
+                ['contact_id' => $contact->id, 'channel' => $channel],
+                ['business_id' => $contact->business_id, 'status' => 'open', 'is_bot_active' => false, 'is_expired' => true],
+            );
+            $this->undelete($conversation);
+            if ($conversation->wasRecentlyCreated) {
+                $this->broadcast($conversation);
+            }
+
+            return $conversation;
+        });
+    }
+
     private function undelete(Conversation $c, bool $forBot = false): Conversation
     {
         if ($c->trashed()) {
@@ -156,7 +177,7 @@ class ConversationService
 
     public function list(array $q, User $user): LengthAwarePaginator
     {
-        $query = Conversation::query()
+        $query = Conversation::query()->accessibleBy($user)
             ->with(['contact', 'assignee:id,name', 'tags:tags.id,tags.name', 'teams:teams.id,teams.name'])
             ->whereNotNull('conversations.last_message_at')
             ->select('conversations.*')
@@ -247,7 +268,7 @@ class ConversationService
 
     public function summary(User $user): array
     {
-        $base = fn () => Conversation::query()->whereIn('status', self::LISTED_STATUSES)->whereNotNull('last_message_at')
+        $base = fn () => Conversation::query()->accessibleBy($user)->whereIn('status', self::LISTED_STATUSES)->whereNotNull('last_message_at')
             ->whereHas('contact', fn ($c) => $c->where('is_blocked', false));
 
         $all = $base()->count();
@@ -267,7 +288,7 @@ class ConversationService
             'open' => $base()->where('status', 'open')->count(),
             'pending' => $base()->where('status', 'pending')->count(),
             'solved' => $base()->where('status', 'solved')->count(),
-            'blocked' => Conversation::whereNotNull('last_message_at')->whereHas('contact', fn ($c) => $c->where('is_blocked', true))->count(),
+            'blocked' => Conversation::accessibleBy($user)->whereNotNull('last_message_at')->whereHas('contact', fn ($c) => $c->where('is_blocked', true))->count(),
             'channels' => [
                 'all' => ['total' => $all, 'unread' => $unread],
             ] + collect(Conversation::CHANNELS)->map(fn ($label, $name) => $channel($name))->all(),
@@ -392,6 +413,9 @@ class ConversationService
                 ->where('is_active', true)->whereNotNull('accepted_at')->exists();
             if (! $member) {
                 throw ValidationException::withMessages(['assignee_id' => 'The selected agent is not an active member of this business.']);
+            }
+            if (! app(ChannelAccess::class)->filterUsers($c, [$assigneeId])) {
+                throw ValidationException::withMessages(['assignee_id' => 'This teammate can\'t open '.(Conversation::CHANNELS[$c->channel ?? Conversation::WHATSAPP] ?? 'these').' chats. Give them this channel in Settings, Members first.']);
             }
         }
 
@@ -668,7 +692,7 @@ class ConversationService
         }
         if ($c->team_id && $c->team_id !== $previousTeam) {
             $members = Team::find($c->team_id)?->users()->pluck('users.id')->all() ?? [];
-            $members = array_values(array_diff($members, array_filter([$actor?->id, ...$told])));
+            $members = app(ChannelAccess::class)->filterUsers($c, array_values(array_diff($members, array_filter([$actor?->id, ...$told]))));
             if ($members) {
                 $this->notifications->notify($c->business_id, $members, 'conversation', 'Chat assigned to your team',
                     'A conversation was assigned to your team.', $data + ['event' => 'assigned_team']);

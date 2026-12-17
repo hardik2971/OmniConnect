@@ -5,16 +5,17 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
 import Link from "next/link"
-import { Check, ChevronLeft, ChevronRight, Clock, FileCheck2, Filter, PenLine, Rocket, Search, ShieldCheck, Shuffle, Sparkles, Tags, Users, UsersRound, Zap } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, Clock, FileCheck2, Filter, ImagePlus, PenLine, Rocket, Search, ShieldCheck, Shuffle, Sparkles, Tags, Users, UsersRound, X, Zap } from "lucide-react"
 import { toast } from "sonner"
-import { campaignsApi, type AudienceSpec, type CampaignBody } from "@/api/campaigns.api"
+import { campaignsApi, type CampaignBody, type ReachSpec } from "@/api/campaigns.api"
+import { uploadsApi } from "@/api/inbox.api"
 import { segmentsApi, tagsApi, attributeKeysApi } from "@/api/contacts.api"
 import { messageTemplatesApi } from "@/api/templates.api"
 import { dripsApi, aiApi, type AiComplianceResult } from "@/api/automations.api"
 import { AI_NOT_CONFIGURED, isAiUnavailable, useAiStatus } from "@/hooks/use-ai-status"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card, CardBody } from "@/components/ui/card"
-import { Field, Input, Select } from "@/components/ui/input"
+import { Field, Input, Select, Textarea } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { SkeletonRows } from "@/components/ui/skeleton"
@@ -25,6 +26,7 @@ import { WhatsAppPreview } from "@/components/templates/whatsapp-preview"
 import { TemplateValueFields, emptyValues, toTemplateVariables, valuesReady, type TemplateValues } from "@/components/templates/template-values"
 import { AudienceFields } from "@/components/campaigns/audience-fields"
 import { MessageComposer, exampleText } from "@/components/campaigns/message-composer"
+import { ChannelPicker, FallbackList, channelMeta, reasonLabel } from "@/components/campaigns/campaign-channels"
 import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { useDebounce } from "@/hooks/use-debounce"
 import { contactTextProblem, wordings } from "@/lib/contact-text"
@@ -32,7 +34,7 @@ import { errorMessage } from "@/lib/http"
 import { browserTimezone } from "@/lib/timezones"
 import { T } from "@/lib/i18n"
 import { cn, formatNumber } from "@/lib/utils"
-import type { MessageTemplate } from "@/types/models"
+import type { CampaignChannelOption, MessageTemplate } from "@/types/models"
 
 const STEPS = [
   { key: "basics", label: "Basics" },
@@ -60,6 +62,15 @@ interface Draft {
   schedule_type: "now" | "later"
   scheduled_at: string
   auto_retry_enabled: boolean
+  /** "whatsapp" or a channel connection id: the channel tried first. */
+  channel: string
+  /** Channels tried next, in order. */
+  fallbacks: string[]
+  /** WhatsApp first: also move on when not delivered within this many minutes. */
+  fallback_after_minutes: number | null
+  /** WhatsApp template first: the text the other channels send (empty: the template's text). */
+  other_text: string
+  media: { id: string; url: string; name: string } | null
 }
 
 const initial: Draft = {
@@ -77,6 +88,11 @@ const initial: Draft = {
   schedule_type: "now",
   scheduled_at: "",
   auto_retry_enabled: true,
+  channel: "whatsapp",
+  fallbacks: [],
+  fallback_after_minutes: null,
+  other_text: "",
+  media: null,
 }
 
 /**
@@ -90,14 +106,24 @@ function draftFromQuery(q: URLSearchParams): Draft {
   return { ...initial, campaign_type: drip ? "drip" : "single_send", drip_id: drip ? dripId : "", segment_id: segmentId }
 }
 
-const isWritten = (d: Draft) => d.campaign_type === "single_send" && d.reach_method === "session_message"
+const onWhatsApp = (d: Draft) => d.campaign_type === "drip" || d.channel === "whatsapp"
+const fallbacksOf = (d: Draft) => (d.campaign_type === "drip" ? [] : d.fallbacks.filter((k) => k !== d.channel))
+/** A message written for this campaign: chosen on WhatsApp, and the only kind the other channels take. */
+const isWritten = (d: Draft) => d.campaign_type === "single_send" && (!onWhatsApp(d) || d.reach_method === "session_message")
+/** A WhatsApp template goes first and some other channel may follow: it needs text of its own. */
+const needsOtherText = (d: Draft) => onWhatsApp(d) && !isWritten(d) && fallbacksOf(d).some((k) => k !== "whatsapp")
 
-function audienceOf(d: Draft): AudienceSpec {
+function audienceOf(d: Draft): ReachSpec {
+  const fallbacks = fallbacksOf(d)
   return {
     audience_type: d.audience_type,
     segment_id: d.audience_type === "segment" ? d.segment_id || null : null,
     tag_ids: d.audience_type === "tags" ? d.tag_ids : undefined,
     contact_ids: d.audience_type === "contact_list" ? d.contact_ids : undefined,
+    // Only a campaign on more than WhatsApp asks for counts per channel.
+    ...(!onWhatsApp(d) || fallbacks.length
+      ? { channel_connection_id: onWhatsApp(d) ? null : d.channel, fallback_channels: fallbacks, reach_method: d.reach_method, message_template_id: isWritten(d) ? null : (d.template?.id ?? null) }
+      : {}),
   }
 }
 
@@ -105,18 +131,23 @@ function toBody(d: Draft): CampaignBody {
   const drip = d.campaign_type === "drip"
   const written = isWritten(d)
   const template = drip || written ? null : d.template
+  const fallbacks = fallbacksOf(d)
   return {
     name: d.name.trim(),
-    channel: "whatsapp",
+    channel: onWhatsApp(d) ? "whatsapp" : undefined,
+    channel_connection_id: onWhatsApp(d) ? null : d.channel,
+    fallback_channels: fallbacks,
+    fallback_after_minutes: onWhatsApp(d) && fallbacks.length ? d.fallback_after_minutes : null,
+    media_upload_id: written ? (d.media?.id ?? null) : null,
     campaign_type: d.campaign_type,
     drip_id: drip ? d.drip_id || null : null,
     ...audienceOf(d),
     // Drips send their own step templates.
-    reach_method: drip ? undefined : d.reach_method,
+    reach_method: drip ? undefined : written ? "session_message" : d.reach_method,
     message_template_id: template?.id ?? null,
     template_language: template?.language,
     template_variables: template ? toTemplateVariables(template.components, d.values) : undefined,
-    message_body: written ? d.message_body.trim() : undefined,
+    message_body: written ? d.message_body.trim() : needsOtherText(d) && d.other_text.trim() ? d.other_text.trim() : undefined,
     schedule_type: d.schedule_type,
     scheduled_at: d.schedule_type === "later" && d.scheduled_at ? new Date(d.scheduled_at).toISOString() : null,
     timezone: browserTimezone(),
@@ -161,7 +192,7 @@ function audienceReady(d: Draft) {
 function AudienceCount({ draft }: { draft: Draft }) {
   const body = useDebounce(JSON.stringify(audienceOf(draft)), 400)
   const ready = audienceReady(draft)
-  const q = useQuery({ queryKey: ["audience-count", body], queryFn: () => campaignsApi.audienceCounts(JSON.parse(body) as AudienceSpec), enabled: ready })
+  const q = useQuery({ queryKey: ["audience-count", body], queryFn: () => campaignsApi.audienceCounts(JSON.parse(body) as ReachSpec), enabled: ready })
   const c = q.data
   const written = isWritten(draft)
   const optedOut = c ? Math.max(0, c.audience_total - c.eligible_count - c.blocked_count - c.invalid_number_count) : 0
@@ -169,12 +200,31 @@ function AudienceCount({ draft }: { draft: Draft }) {
     <div className="lagoon-pattern rounded-xl p-5 text-white">
       <p className="text-sm text-lagoon-fg/80">Will receive this campaign</p>
       <p className="mt-1 font-display text-4xl font-semibold tabular-nums">
-        {!ready ? "—" : q.isLoading ? "…" : <AnimatedCounter key={`${written}${c?.eligible_count}`} value={(written ? c?.window_open_count : c?.eligible_count) ?? 0} />}
+        {!ready ? "—" : q.isLoading ? "…" : (
+          <AnimatedCounter key={`${written}${c?.eligible_count}${c?.reachable_count}`} value={(c?.channels ? c.reachable_count : written ? c?.window_open_count : c?.eligible_count) ?? 0} />
+        )}
       </p>
       {ready && c && (
         <div className="mt-3 space-y-1 text-[13px] text-lagoon-fg/80">
           <p>{formatNumber(c.audience_total)} in this audience</p>
-          {written && (
+          {c.channels && (
+            <ul className="space-y-1 rounded-md bg-white/10 px-2 py-1.5 text-white">
+              {c.channels.map((ch, i) => (
+                <li key={ch.key} className="flex justify-between gap-2">
+                  <span className="truncate">
+                    {i + 1}. {ch.name ?? "Removed channel"} <span className="text-lagoon-fg/70">({channelMeta(ch.channel).label})</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums">
+                    {ch.reason ? reasonLabel(ch.reason) : i === 0 ? formatNumber(ch.reachable_count) : `+${formatNumber(ch.new_count)}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {c.channels && (c.consented_count ?? 0) > (c.reachable_count ?? 0) && (
+            <p>{formatNumber((c.consented_count ?? 0) - (c.reachable_count ?? 0))} can&apos;t be reached on these channels right now and will be skipped</p>
+          )}
+          {written && !c.channels && (
             <p className="rounded-md bg-white/10 px-2 py-1 text-white">
               {formatNumber(c.window_open_count)} of {formatNumber(c.eligible_count)} wrote in the last 24 hours and can get this message now. The others are skipped.
             </p>
@@ -204,6 +254,10 @@ export function CampaignWizard() {
   const segments = useQuery({ queryKey: ["segments", "all"], queryFn: () => segmentsApi.list({ per_page: 100 }) })
   const tags = useQuery({ queryKey: ["tags", "options"], queryFn: tagsApi.options })
   const connected = useWhatsAppConnected()
+  const channelOptions = useQuery({ queryKey: ["campaigns", "channels"], queryFn: campaignsApi.channels })
+  const options: CampaignChannelOption[] = channelOptions.data ?? []
+  const primary = options.find((o) => o.key === d.channel)
+  const [uploading, setUploading] = useState(false)
   const drips = useQuery({ queryKey: ["drips", "names"], queryFn: dripsApi.names, enabled: d.campaign_type === "drip" })
   const templates = useQuery({ queryKey: ["templates", "approved"], queryFn: () => messageTemplatesApi.list({ status: "APPROVED", per_page: 100 }) })
   const attrs = useQuery({ queryKey: ["attribute-keys", "names"], queryFn: attributeKeysApi.names })
@@ -219,9 +273,12 @@ export function CampaignWizard() {
   }, [d.template])
 
   const valid = [
-    d.name.trim().length > 1 && (d.campaign_type === "single_send" || !!d.drip_id),
+    d.name.trim().length > 1 && (d.campaign_type === "single_send" ? onWhatsApp(d) || !!primary : !!d.drip_id),
     audienceReady(d),
-    d.campaign_type === "drip" || (written ? !!d.message_body.trim() && !contactTextProblem(d.message_body) : !!d.template && valuesReady(d.template.components, d.values)),
+    d.campaign_type === "drip" ||
+      (written
+        ? (!!d.message_body.trim() || !!d.media) && !contactTextProblem(d.message_body)
+        : !!d.template && valuesReady(d.template.components, d.values) && !contactTextProblem(d.other_text)),
     d.schedule_type === "now" || !!d.scheduled_at,
     true,
   ]
@@ -272,6 +329,19 @@ export function CampaignWizard() {
       toast.error(isAiUnavailable(e) ? AI_NOT_CONFIGURED : errorMessage(e))
     } finally {
       setChecking(false)
+    }
+  }
+
+  const attach = async (file?: File) => {
+    if (!file) return
+    setUploading(true)
+    try {
+      const up = await uploadsApi.upload(file, "campaigns")
+      if (up.id) set({ media: { id: up.id, url: up.url, name: up.file_name ?? file.name } })
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setUploading(false)
     }
   }
 
@@ -356,6 +426,34 @@ export function CampaignWizard() {
                         </Select>
                       </Field>
                     )}
+                    {d.campaign_type === "single_send" && options.length > 1 && (
+                      <>
+                        <div>
+                          <h3 className="font-medium">Send on</h3>
+                          <p className="text-[13px] text-muted">The channel tried first. Other channels send the message you write, without templates.</p>
+                        </div>
+                        <ChannelPicker options={options} value={d.channel} written={isWritten(d)} onChange={(channel) => set({ channel, fallbacks: d.fallbacks.filter((k) => k !== channel) })} />
+                        <div>
+                          <h3 className="font-medium">If someone can&apos;t be reached</h3>
+                          <p className="text-[13px] text-muted">
+                            Try these channels next, in order: when the person isn&apos;t on the channel, their 24 hours are over, or the channel refuses the message. Each
+                            person gets the message once.
+                          </p>
+                        </div>
+                        <FallbackList options={options} primary={d.channel} value={d.fallbacks} onChange={(fallbacks) => set({ fallbacks })} />
+                        {onWhatsApp(d) && fallbacksOf(d).length > 0 && (
+                          <Field label="Move on from WhatsApp" hint="WhatsApp reports when a message arrives. The other channels never wait.">
+                            <Select value={d.fallback_after_minutes ?? ""} onChange={(e) => set({ fallback_after_minutes: e.target.value ? Number(e.target.value) : null })}>
+                              <option value="">Only when WhatsApp can&apos;t deliver it</option>
+                              <option value="15">Also when not delivered within 15 minutes</option>
+                              <option value="60">Also when not delivered within 1 hour</option>
+                              <option value="240">Also when not delivered within 4 hours</option>
+                              <option value="1440">Also when not delivered within 24 hours</option>
+                            </Select>
+                          </Field>
+                        )}
+                      </>
+                    )}
                   </>
                 )}
 
@@ -379,11 +477,37 @@ export function CampaignWizard() {
                       <p className="text-sm text-muted">A drip sends the templates set on each of its steps, so there is nothing to pick here. Continue to schedule it.</p>
                     ) : (
                     <>
+                    {!onWhatsApp(d) && (
+                      <p className="text-sm text-muted">
+                        {primary?.name ?? "This channel"} has no templates: write the message. {primary?.window === "always" ? "It reaches people who wrote in the last 24 hours." : ""}
+                      </p>
+                    )}
+                    {onWhatsApp(d) && (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <OptionCard active={!written} onClick={() => set({ reach_method: "template" })} icon={<FileCheck2 />} title="Approved template" body="Reaches everyone in the audience, at any time." />
                       <OptionCard active={written} onClick={() => set({ reach_method: "session_message" })} icon={<PenLine />} title="Write a message" body="Only reaches people who wrote to you in the last 24 hours." />
                     </div>
+                    )}
                     {written && <MessageComposer value={d.message_body} onChange={(message_body) => set({ message_body })} fields={varChoices} />}
+                    {written && (
+                      <div className="flex flex-wrap items-center gap-3">
+                        {d.media ? (
+                          <span className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
+                            <ImagePlus className="size-4 text-muted" />
+                            <span className="max-w-[220px] truncate">{d.media.name}</span>
+                            <Button variant="ghost" size="icon-sm" aria-label="Remove attachment" onClick={() => set({ media: null })}>
+                              <X />
+                            </Button>
+                          </span>
+                        ) : (
+                          <label className={cn(buttonClass("outline", "sm"), "cursor-pointer", uploading && "pointer-events-none opacity-50")}>
+                            <ImagePlus /> {uploading ? "Uploading…" : "Attach a picture or file"}
+                            <input type="file" className="sr-only" accept="image/*,video/*,application/pdf" onChange={(e) => attach(e.target.files?.[0])} />
+                          </label>
+                        )}
+                        <span className="text-[13px] text-muted">Optional. Sent with the text where the channel allows it.</span>
+                      </div>
+                    )}
                     {!written && (
                     <>
                     {connected === false && <ConnectWhatsAppNotice>Campaigns need a connected number and an approved template.</ConnectWhatsAppNotice>}
@@ -432,6 +556,11 @@ export function CampaignWizard() {
                       ))}
                     </div>
                     {d.template && <TemplateValueFields components={d.template.components} value={d.values} onChange={(values) => set({ values })} fields={varChoices} />}
+                    {d.template && needsOtherText(d) && (
+                      <Field label="Text for the other channels" hint="Leave empty to send the template's text. Contact fields and {Hi|Hello} wordings work here too." error={contactTextProblem(d.other_text) ?? undefined}>
+                        <Textarea value={d.other_text} maxLength={4096} className="min-h-[110px]" onChange={(e) => set({ other_text: e.target.value })} />
+                      </Field>
+                    )}
                     {d.template && ai.configured && (
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center gap-3">
@@ -512,6 +641,10 @@ export function CampaignWizard() {
                           : written
                             ? ["Message", `Written for this campaign${wordings(d.message_body) > 1 ? `, ${formatNumber(wordings(d.message_body))} versions` : ""}`]
                             : ["Template", `${d.template?.name} (${d.template?.language})`],
+                        [
+                          "Channels",
+                          [d.campaign_type === "drip" ? "WhatsApp" : (primary?.name ?? "WhatsApp"), ...fallbacksOf(d).map((k) => options.find((o) => o.key === k)?.name ?? "Removed channel")].join(", then "),
+                        ],
                         ["Sends", d.schedule_type === "now" ? "Immediately" : new Date(d.scheduled_at).toLocaleString()],
                         ["Auto retry", d.auto_retry_enabled ? "On" : "Off"],
                       ].map(([k, v]) => (

@@ -14,6 +14,7 @@ import { confirm } from "@/components/shared/confirm"
 import type { FieldDef } from "@/components/shared/resource-form"
 import { usersApi } from "@/api/settings.api"
 import { useMutate } from "@/hooks/use-mutate"
+import { CHANNELS } from "@/lib/channels"
 import { ASSIGNABLE_ROLES, ROLE_LABELS } from "@/lib/rbac"
 import { timeAgo } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
@@ -21,7 +22,7 @@ import type { User } from "@/types/models"
 
 const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))
 
-const inviteFields: FieldDef[] = [
+const baseFields: FieldDef[] = [
   { name: "name", label: "Full name", required: true },
   { name: "email", label: "Email", type: "email", required: true, hint: "Where the invitation goes. It can't be changed later." },
   { name: "phone", label: "Phone", type: "tel" },
@@ -81,6 +82,20 @@ export function TeamView() {
   const roles = useAuthStore((s) => s.roles)
   const isOwner = roles.includes("owner")
   const [transfer, setTransfer] = useState(false)
+  const channelOptions = useQuery({ queryKey: ["users", "channel-options"], queryFn: usersApi.channelOptions, enabled: roles.includes("owner") || roles.includes("administrator") })
+  const channelNames = new Map((channelOptions.data ?? []).map((o) => [o.key, o.name]))
+  const inviteFields: FieldDef[] = [
+    ...baseFields,
+    {
+      name: "channel_access",
+      label: "Channels",
+      type: "multiselect",
+      full: true,
+      options: (channelOptions.data ?? []).map((o) => ({ value: o.key, label: o.connection_id ? `${CHANNELS[o.channel]?.label ?? o.channel}: ${o.name}` : o.name })),
+      hint: "Chats this member can open and answer. Leave empty for every channel.",
+      showWhen: (v) => !(Array.isArray(v.roles) && v.roles.includes("administrator")),
+    },
+  ]
   const reset = useMutate((id: string) => usersApi.resetPassword(id), { success: "Password reset email sent" })
   const logout = useMutate((id: string) => usersApi.logoutSessions(id), { success: "Signed out of all devices" })
   const resend = useMutate((id: string) => usersApi.resendInvitation(id), { success: "Invitation sent again", invalidate: [["users"]] })
@@ -109,12 +124,13 @@ export function TeamView() {
         createLabel="Invite member"
         fields={inviteFields}
         formSize="lg"
-        toForm={(u) => ({ name: u.name, email: u.email, phone: u.phone ?? "", roles: u.roles ?? [] })}
+        toForm={(u) => ({ name: u.name, email: u.email, phone: u.phone ?? "", roles: u.roles ?? [], channel_access: u.channel_access ?? [] })}
         toBody={(v) => ({
           name: typeof v.name === "string" ? v.name.trim() : v.name,
           email: v.email,
           phone: typeof v.phone === "string" && v.phone.trim() ? v.phone.trim() : null,
           roles: Array.isArray(v.roles) ? v.roles : [],
+          channel_access: Array.isArray(v.channel_access) && v.channel_access.length ? v.channel_access : null,
         })}
         columns={[
           {
@@ -152,6 +168,17 @@ export function TeamView() {
             header: "Teams",
             hideOnMobile: true,
             cell: (u) => <span className="text-muted">{(Array.isArray(u.teams) ? u.teams : []).map((t) => t.name).join(", ") || "—"}</span>,
+          },
+          {
+            key: "channel_access",
+            header: "Channels",
+            hideOnMobile: true,
+            cell: (u) =>
+              u.channel_access?.length && !u.is_owner && !u.roles?.includes("administrator") ? (
+                <span className="text-muted">{u.channel_access.map((k) => channelNames.get(k) ?? "Removed channel").join(", ")}</span>
+              ) : (
+                <span className="text-muted">All channels</span>
+              ),
           },
           { key: "last_login_at", header: "Last active", hideOnMobile: true, cell: (u) => <span className="text-muted">{u.last_login_at ? timeAgo(u.last_login_at) : "Never"}</span> },
         ]}

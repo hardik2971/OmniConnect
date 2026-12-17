@@ -19,6 +19,10 @@ Route::prefix('connectors/shopify')->group(function () {
 Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('connectors/shopify')->group(function () {
     Route::get('status', [ShopifyController::class, 'status']);
     Route::get('orders', [ShopifyController::class, 'orders']);
+    Route::get('orders/sync', [ShopifyController::class, 'ordersSyncStatus']);
+    Route::get('orders/{id}', [ShopifyController::class, 'showOrder'])->whereUuid('id');
+    Route::post('orders/{id}/fulfil', [ShopifyController::class, 'fulfilOrder'])->whereUuid('id')
+        ->middleware(['role:automation_manager', 'throttle:30,1']);
     Route::get('abandoned-checkouts', [ShopifyController::class, 'abandonedCheckouts']);
     Route::get('stats', [ShopifyController::class, 'stats']);
     Route::get('products', [ShopifyController::class, 'products']);
@@ -34,6 +38,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('co
         Route::post('claim', [ShopifyController::class, 'claim']);
         Route::post('disconnect', [ShopifyController::class, 'disconnect']);
         Route::post('products/sync', [ShopifyController::class, 'syncProducts'])->middleware('throttle:10,1');
+        Route::post('orders/sync', [ShopifyController::class, 'syncOrders'])->middleware('throttle:10,1');
         Route::put('settings', [ShopifyController::class, 'updateSettings']);
         Route::post('templates/provision', [ShopifyController::class, 'provisionTemplates']);
         Route::put('automation-templates', [ShopifyController::class, 'updateAutomationTemplates']);

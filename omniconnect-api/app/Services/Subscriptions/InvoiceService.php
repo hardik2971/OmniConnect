@@ -2,11 +2,16 @@
 
 namespace App\Services\Subscriptions;
 
+use App\Mail\InvoiceMail;
 use App\Models\BillingDetail;
 use App\Models\Business;
 use App\Models\Subscription;
 use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPlan;
+use App\Models\User;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Our own (non-Razorpay) invoice for a subscription payment: supplier, customer, line item and an
@@ -105,7 +110,8 @@ class InvoiceService
             'customer' => [
                 'name' => $billing?->company_name ?? $business?->name ?? 'Customer',
                 'contact_name' => $business?->name,
-                'email' => $business?->email,
+                'email' => $billing?->billing_email ?: $business?->email,
+                'phone' => $billing?->billing_phone,
                 'address_lines' => array_values(array_filter([$billing?->address_line1, $billing?->address_line2, $billing?->address_line3])),
                 'city' => $billing?->city ?? '',
                 'state' => $billing?->state ?? '',
@@ -141,6 +147,51 @@ class InvoiceService
             ],
             'plan' => ['name' => $planName, 'billing_cycle' => $cycle],
         ];
+    }
+
+    /** Sends to: the billing email when set, else the account owner, else the business email. */
+    public function recipient(string $businessId): ?string
+    {
+        $billing = BillingDetail::withoutGlobalScope('business')->where('business_id', $businessId)->value('billing_email');
+        if ($billing) {
+            return $billing;
+        }
+        $business = Business::query()->find($businessId);
+        $owner = $business?->owner_user_id ? User::query()->find($business->owner_user_id) : null;
+
+        return $owner?->email ?: ($business?->email ?: null);
+    }
+
+    /**
+     * Emails the invoice of a paid payment. At most 3 sends per invoice an hour.
+     *
+     * @return string the address it was sent to
+     *
+     * @throws BillingException
+     */
+    public function email(SubscriptionPayment $payment): string
+    {
+        if ($payment->status !== 'paid') {
+            throw new BillingException('Only paid payments have an invoice to send.', 422);
+        }
+        $to = $this->recipient($payment->business_id);
+        if (! $to) {
+            throw new BillingException('Add a billing email in Billing details first.', 422);
+        }
+        $key = 'invoice-email:'.$payment->id;
+        if (RateLimiter::tooManyAttempts($key, 3)) {
+            throw new BillingException('This invoice was just sent. Try again in '.ceil(RateLimiter::availableIn($key) / 60).' minutes.', 429);
+        }
+        $data = $this->data($payment);
+        try {
+            Mail::to($to)->send(new InvoiceMail($data['invoice_number'], $this->html($data)));
+        } catch (\Throwable $e) {
+            Log::warning('Invoice email failed', ['payment_id' => $payment->id, 'error' => $e->getMessage()]);
+            throw new BillingException('The invoice email could not be sent. Try again in a moment.', 502);
+        }
+        RateLimiter::hit($key, 3600);
+
+        return $to;
     }
 
     /** A printable, self-contained HTML invoice (browser "Save as PDF"). */

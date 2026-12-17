@@ -25,7 +25,7 @@ class InboundMessageService
     ) {}
 
     /** @param  array  $attrs  Message attributes (type, text, media_id, payload, wamid, …) */
-    public function store(Business $business, Contact $contact, Conversation $conversation, bool $isNew, array $attrs, Carbon $at): Message
+    public function store(Business $business, Contact $contact, Conversation $conversation, bool $isNew, array $attrs, Carbon $at, bool $automate = true): Message
     {
         $message = new Message($attrs + ['conversation_id' => $conversation->id, 'direction' => 'inbound', 'sender_type' => 'contact', 'status' => 'received']);
         $message->business_id = $business->id;
@@ -54,12 +54,14 @@ class InboundMessageService
 
         $this->notifyTeam($business, $conversation->fresh(), $contact, $message, $isNew);
 
-        InboundMessageReceived::dispatch($message);
+        InboundMessageReceived::dispatch($message, $automate);
 
-        try {
-            app(BusinessHoursService::class)->maybeSendAwayMessage($conversation->fresh(), $message);
-        } catch (\Throwable $e) {
-            Log::warning('Away message failed', ['error' => $e->getMessage()]);
+        if ($automate) { // a switched-off channel sends nothing, the away message included
+            try {
+                app(BusinessHoursService::class)->maybeSendAwayMessage($conversation->fresh(), $message);
+            } catch (\Throwable $e) {
+                Log::warning('Away message failed', ['error' => $e->getMessage()]);
+            }
         }
 
         return $message;
@@ -85,6 +87,7 @@ class InboundMessageService
                 $recipients = BusinessUser::where('business_id', $business->id)->where('is_active', true)->whereNotNull('accepted_at')->pluck('user_id')->all();
             }
         }
+        $recipients = app(ChannelAccess::class)->filterUsers($c, $recipients); // teammates limited to other channels aren't told
         if ($recipients) {
             $this->notifications->notify($business->id, $recipients, 'conversation', $title, MessageFormatter::preview($message->type, $message->text), $data);
         }

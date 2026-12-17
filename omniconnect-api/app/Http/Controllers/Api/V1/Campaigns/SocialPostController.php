@@ -11,6 +11,7 @@ use App\Services\Connectors\ConnectorException;
 use App\Services\Connectors\MetaPagesService;
 use App\Services\Social\SocialPublisher;
 use App\Support\ApiResponse;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -21,11 +22,29 @@ class SocialPostController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $f = $request->validate(['status' => ['nullable', Rule::in(SocialPost::STATUSES)], 'search' => 'nullable|string|max:100', 'per_page' => 'nullable|integer|between:1,100']);
-        $q = SocialPost::with(['media', 'creator:id,name'])->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
-            ->when($f['search'] ?? null, fn ($q, $s) => $q->where('text', 'like', '%'.addcslashes($s, '%_\\').'%'));
+        $f = $request->validate(['status' => ['nullable', Rule::in(SocialPost::STATUSES)], 'per_page' => 'nullable|integer|between:1,100'] + self::FILTERS);
+        $q = $this->filtered($f)->with(['media', 'creator:id,name'])->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s));
 
         return ApiResponse::paginated($q->latest()->orderByDesc('id')->paginate((int) ($f['per_page'] ?? 20)), 'OK', fn ($p) => $this->format($p));
+    }
+
+    /** How many posts have each status, with the same search and channel as the list. */
+    public function counts(Request $request): JsonResponse
+    {
+        $by = $this->filtered($request->validate(self::FILTERS))->selectRaw('status, COUNT(*) as n')->groupBy('status')->pluck('n', 'status')->map(fn ($n) => (int) $n);
+        $counts = array_merge(array_fill_keys(SocialPost::STATUSES, 0), $by->all());
+
+        return ApiResponse::success(['all' => array_sum($counts)] + $counts);
+    }
+
+    private const FILTERS = ['search' => 'nullable|string|max:100', 'channel' => 'nullable|in:facebook,instagram'];
+
+    private function filtered(array $f): Builder
+    {
+        return SocialPost::query()
+            ->when($f['search'] ?? null, fn ($q, $s) => $q->where('text', 'like', '%'.addcslashes($s, '%_\\').'%'))
+            // Targets are JSON; MySQL prints it with a space after the colon, SQLite and MariaDB without.
+            ->when($f['channel'] ?? null, fn ($q, $c) => $q->where(fn ($w) => $w->where('targets', 'like', '%"type":"'.$c.'"%')->orWhere('targets', 'like', '%"type": "'.$c.'"%')));
     }
 
     /** Places to post to, from the connected Facebook sign-in. */

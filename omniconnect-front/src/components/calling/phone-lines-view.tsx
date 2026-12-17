@@ -5,15 +5,16 @@ import { useQuery } from "@tanstack/react-query"
 import { MoreHorizontal, Pencil, Plus, Unplug } from "lucide-react"
 import { phoneLinesApi, voiceBotsApi, type PhoneLine } from "@/api/phone.api"
 import { CallsNav } from "@/components/calling/calls-nav"
+import { CallMinutes } from "@/components/calling/call-minutes"
 import { confirm } from "@/components/shared/confirm"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { ResourceFormDialog, type FieldDef } from "@/components/shared/resource-form"
-import { StatusBadge } from "@/components/ui/badge"
+import { Badge, StatusBadge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Menu } from "@/components/ui/menu"
 import { useMutate } from "@/hooks/use-mutate"
-import { useT } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 
 type Values = Record<string, unknown>
 
@@ -23,10 +24,11 @@ export function PhoneLinesView() {
   const q = useQuery({ queryKey: ["phone", "lines"], queryFn: phoneLinesApi.list })
   const bots = useQuery({ queryKey: ["voice-bots", "names"], queryFn: voiceBotsApi.names })
   const inv = { invalidate: [["phone", "lines"], ["voice-bots"]] }
-  const connect = useMutate((v: Values) => phoneLinesApi.connect({ account_sid: String(v.account_sid).trim(), auth_token: String(v.auth_token).trim(), number: String(v.number), name: v.name ? String(v.name) : undefined, voice_bot_id: v.voice_bot_id ? String(v.voice_bot_id) : null }), { success: "Number connected", ...inv })
-  const update = useMutate((v: Values & { id: string }) => phoneLinesApi.update(v.id, { name: String(v.name), voice_bot_id: v.voice_bot_id ? String(v.voice_bot_id) : null }), { success: "Saved", ...inv })
+  const connect = useMutate((v: Values) => phoneLinesApi.connect({ account_sid: String(v.account_sid).trim(), auth_token: String(v.auth_token).trim(), number: String(v.number), name: v.name ? String(v.name) : undefined, voice_bot_id: v.voice_bot_id ? String(v.voice_bot_id) : null, record_calls: !!v.record_calls }), { success: "Number connected", ...inv })
+  const update = useMutate((v: Values & { id: string }) => phoneLinesApi.update(v.id, { name: String(v.name), voice_bot_id: v.voice_bot_id ? String(v.voice_bot_id) : null, record_calls: !!v.record_calls }), { success: "Saved", ...inv })
   const disconnect = useMutate((id: string) => phoneLinesApi.disconnect(id), { success: "Number disconnected", ...inv })
   const bot: FieldDef = { name: "voice_bot_id", label: "Who answers", type: "select", full: true, options: (bots.data ?? []).map((b) => ({ value: b.id, label: b.name })), hint: "Without a bot, callers hear that you can't take the call." }
+  const record: FieldDef = { name: "record_calls", label: "Record calls on this number", type: "switch", full: true, defaultValue: false, hint: "Recordings are kept in your Twilio account and played here. In many places you must tell callers that calls are recorded, for example in the bot's greeting." }
   const line = editing && editing !== "new" ? editing : null
   return (
     <>
@@ -40,6 +42,7 @@ export function PhoneLinesView() {
         }
       />
       <CallsNav />
+      <CallMinutes className="mb-6" />
       <DataTable<PhoneLine>
         rows={q.data ?? []}
         rowKey={(l) => l.id}
@@ -59,7 +62,20 @@ export function PhoneLinesView() {
             ),
           },
           { key: "bot", header: "Who answers", hideOnMobile: true, cell: (l) => l.voice_bot_name ?? <span className="text-muted">{t("Nobody")}</span> },
-          { key: "status", header: "Status", cell: (l) => <StatusBadge status={l.is_answering ? "answering" : "not answering"} /> },
+          {
+            key: "status",
+            header: "Status",
+            cell: (l) => (
+              <span className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge status={l.is_answering ? "answering" : "not answering"} />
+                {l.record_calls && (
+                  <Badge tone="info">
+                    <T>Recording calls</T>
+                  </Badge>
+                )}
+              </span>
+            ),
+          },
           {
             key: "actions",
             header: <span className="sr-only">Actions</span>,
@@ -95,17 +111,18 @@ export function PhoneLinesView() {
           title={line ? "Edit number" : "Connect a number"}
           description={line ? line.number : "You find the account SID and the auth token on the first page of your Twilio console. Both are stored encrypted."}
           submitLabel={line ? "Save" : "Connect"}
-          initial={line ? { name: line.name, voice_bot_id: line.voice_bot_id ?? "" } : undefined}
+          initial={line ? { name: line.name, voice_bot_id: line.voice_bot_id ?? "", record_calls: line.record_calls } : undefined}
           onSubmit={(v) => (line ? update.mutateAsync({ ...v, id: line.id }) : connect.mutateAsync(v))}
           fields={
             line
-              ? [{ name: "name", label: "Name", required: true, full: true, max: 100 }, bot]
+              ? [{ name: "name", label: "Name", required: true, full: true, max: 100 }, bot, record]
               : [
                   { name: "account_sid", label: "Account SID", required: true, full: true, placeholder: "AC…" },
                   { name: "auth_token", label: "Auth token", type: "password", required: true, full: true },
                   { name: "number", label: "Phone number", type: "tel", required: true, placeholder: "+14155550123" },
                   { name: "name", label: "Name", max: 100, placeholder: "Front desk" },
                   bot,
+                  record,
                 ]
           }
         />

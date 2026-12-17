@@ -100,6 +100,24 @@ class MessageTemplateController extends Controller
         return ApiResponse::success(null, 'Deleted');
     }
 
+    /** POST /message-templates/{id}/test-send — the approved template to one number, sample values where none are given. */
+    public function testSend(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate([
+            'phone' => 'required|string|max:32',
+            'variables' => 'nullable|array',
+            'variables.body' => 'nullable|array|max:50',
+            'variables.body.*' => 'nullable|string|max:1024',
+            'variables.header' => 'nullable|array|max:5',
+            'variables.header.*' => 'nullable|string|max:2048',
+            'variables.buttons' => 'nullable|array|max:10',
+            'variables.buttons.*' => 'nullable|string|max:2000',
+        ]);
+        $result = $this->templates->testSend($this->business(), MessageTemplate::findOrFail($id), $data['phone'], array_filter($data['variables'] ?? []));
+
+        return ApiResponse::success($result, 'Test message sent to '.$result['to']);
+    }
+
     public function sync(): JsonResponse
     {
         $result = $this->templates->sync($this->business());

@@ -160,4 +160,9 @@ return [
         'bundle_id' => env('APNS_BUNDLE_ID'),
         'production' => (bool) env('APNS_PRODUCTION', false),
     ],
+
+    // Email channel (SMTP + IMAP per workspace). Mail servers on private/local addresses are refused unless this is on (local testing only).
+    'email_channel' => [
+        'allow_private_hosts' => (bool) env('EMAIL_CHANNEL_ALLOW_PRIVATE_HOSTS', false),
+    ],
 ];

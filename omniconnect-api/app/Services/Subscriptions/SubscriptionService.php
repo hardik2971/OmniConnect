@@ -9,9 +9,15 @@ use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPlan;
 use App\Models\SubscriptionWebhookEvent;
 use App\Models\User;
+use App\Services\Shopify\ShopifyPlanLookup;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Platform subscriptions (port of subscription.service + billing-provider.service).
@@ -119,8 +125,8 @@ class SubscriptionService
             if (class_exists($service) && method_exists($service, 'hasAutomationsAccess')) {
                 return (bool) app($service)->hasAutomationsAccess($businessId);
             }
-            if (class_exists(\App\Services\Shopify\ShopifyPlanLookup::class)) {
-                return \App\Services\Shopify\ShopifyPlanLookup::hasActiveShopifyPlan($businessId);
+            if (class_exists(ShopifyPlanLookup::class)) {
+                return ShopifyPlanLookup::hasActiveShopifyPlan($businessId);
             }
         } catch (\Throwable) {
         }
@@ -186,7 +192,7 @@ class SubscriptionService
         }
     }
 
-    private function createRazorpayRecord(string $businessId, string $planName, string $cycle, int $quantity, ?string $notifyEmail, ?string $notifyPhone, ?string $replacesId, ?\Carbon\CarbonInterface $startsAt = null): array
+    private function createRazorpayRecord(string $businessId, string $planName, string $cycle, int $quantity, ?string $notifyEmail, ?string $notifyPhone, ?string $replacesId, ?CarbonInterface $startsAt = null): array
     {
         if (! $this->razorpay->isConfigured()) {
             throw new BillingException('Razorpay is not configured', 501);
@@ -255,7 +261,7 @@ class SubscriptionService
     }
 
     /** When the live Razorpay subscription's paid period ends (read live from Razorpay). */
-    private function razorpayPaidThrough(Subscription $subscription): \Carbon\CarbonInterface
+    private function razorpayPaidThrough(Subscription $subscription): CarbonInterface
     {
         $endsAt = null;
         if ($subscription->razorpay_subscription_id) {
@@ -266,7 +272,7 @@ class SubscriptionService
             throw new BillingException("Couldn't find when your current billing period ends, so the switch wasn't scheduled.");
         }
 
-        return \Carbon\Carbon::createFromTimestamp((int) $endsAt);
+        return Carbon::createFromTimestamp((int) $endsAt);
     }
 
     public function change(string $businessId, string $planName, string $cycle, int $quantity = 1, ?string $notifyEmail = null, ?string $notifyPhone = null, ?string $currency = null): array
@@ -399,15 +405,36 @@ class SubscriptionService
 
     // ── Payments ──────────────────────────────────────────────────────────────
 
-    public function payments(string $businessId, int $perPage = 20): LengthAwarePaginator
+    /**
+     * @param  array{search?: ?string, status?: ?string}  $filters  search matches the invoice number
+     *                                                              (INV-YYYYMM-ABC123), a gateway payment id or the plan name
+     */
+    public function payments(string $businessId, int $perPage = 20, array $filters = []): LengthAwarePaginator
     {
-        return SubscriptionPayment::withoutGlobalScope('business')->where('business_id', $businessId)
-            ->orderByDesc('created_at')->paginate($perPage);
+        $q = SubscriptionPayment::withoutGlobalScope('business')->where('business_id', $businessId);
+        if (! empty($filters['status'])) {
+            $q->where('status', $filters['status']);
+        }
+        $term = trim((string) ($filters['search'] ?? ''));
+        if ($term !== '') {
+            $like = '%'.addcslashes($term, '%_\\').'%';
+            $q->where(function ($w) use ($term, $like, $businessId) {
+                $w->where('razorpay_payment_id', 'like', $like)->orWhere('creem_transaction_id', 'like', $like)
+                    ->orWhereIn('subscription_id', Subscription::system()->withTrashed()->where('business_id', $businessId)
+                        ->where('plan_name', 'like', $like)->select('id'));
+                // The invoice number ends with the first six characters of the payment id.
+                if (preg_match('/^(?:INV-?)?(?:\d{6}-?)?([0-9a-f]{3,6})$/i', $term, $m)) {
+                    $w->orWhere('id', 'like', strtolower($m[1]).'%');
+                }
+            });
+        }
+
+        return $q->orderByDesc('created_at')->paginate($perPage);
     }
 
     public function findPayment(string $businessId, string $paymentId): ?SubscriptionPayment
     {
-        if (! \Illuminate\Support\Str::isUuid($paymentId)) {
+        if (! Str::isUuid($paymentId)) {
             return null;
         }
 
@@ -484,7 +511,7 @@ class SubscriptionService
         $method = $liveMethod ?? $details['method'] ?? null;
         $result = ['method' => $method];
         if ($details && $details['method'] === $method) {
-            $result += array_filter(\Illuminate\Support\Arr::except($details, ['method']), fn ($v) => $v !== null);
+            $result += array_filter(Arr::except($details, ['method']), fn ($v) => $v !== null);
         }
 
         return $result;
@@ -549,7 +576,7 @@ class SubscriptionService
         return ['starts_at' => null];
     }
 
-    private function recordRazorpayPayment(Subscription $subscription, array $payment, string $status, \Carbon\CarbonInterface $date, ?string $failure = null): void
+    private function recordRazorpayPayment(Subscription $subscription, array $payment, string $status, CarbonInterface $date, ?string $failure = null): void
     {
         $existing = SubscriptionPayment::withoutGlobalScope('business')->where('razorpay_payment_id', $payment['id'])->first();
         if ($existing) {
@@ -569,7 +596,7 @@ class SubscriptionService
             ]);
             $row->business_id = $subscription->business_id;
             $row->save();
-        } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+        } catch (UniqueConstraintViolationException) {
         }
     }
 
@@ -608,9 +635,9 @@ class SubscriptionService
         return true;
     }
 
-    private static function ts(mixed $value): ?\Carbon\CarbonInterface
+    private static function ts(mixed $value): ?CarbonInterface
     {
-        return $value ? \Carbon\Carbon::createFromTimestamp((int) $value) : null;
+        return $value ? Carbon::createFromTimestamp((int) $value) : null;
     }
 
     private function applyWebhookEvent(string $event, array $payload): void

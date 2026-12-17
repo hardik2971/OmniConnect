@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\BusinessUser;
 use App\Models\User;
+use App\Services\Inbox\ChannelAccess;
 use App\Services\Users\MemberService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
@@ -64,6 +65,12 @@ class UserController extends Controller
         return ApiResponse::success($rows);
     }
 
+    /** GET /users/channel-options — the channels a member can be limited to (team settings). */
+    public function channelOptions(ChannelAccess $access): JsonResponse
+    {
+        return ApiResponse::success($access->options());
+    }
+
     /** GET /users/me — the signed-in member's own profile (any role). */
     public function me(Request $request): JsonResponse
     {
@@ -117,6 +124,8 @@ class UserController extends Controller
             'password' => ['nullable', 'string', Password::min(8)->letters()->numbers()],
             'team_ids' => 'nullable|array',
             'team_ids.*' => 'uuid',
+            'channel_access' => 'nullable|array|max:100',
+            'channel_access.*' => 'string|max:64',
         ]);
         $membership = $this->members->invite($this->business(), $data, $request->user());
 
@@ -133,6 +142,8 @@ class UserController extends Controller
             'name' => 'sometimes|string|max:255',
             'phone' => 'sometimes|nullable|string|max:20',
             'resend_invitation' => 'sometimes|boolean',
+            'channel_access' => 'sometimes|nullable|array|max:100',
+            'channel_access.*' => 'string|max:64',
         ]);
         $business = $this->business();
         $m = $this->membership($id);
@@ -142,6 +153,13 @@ class UserController extends Controller
             $next = (array) $data['roles'];
             if (array_diff($next, $current) || array_diff($current, $next)) {
                 $this->members->updateRoles($business, $m, $data['roles'], $request->user());
+            }
+        }
+        if (array_key_exists('channel_access', $data)) {
+            $next = $data['channel_access'] ?: null;
+            $current = $m->channel_access ?: null;
+            if ($next === null ? $current !== null : ($current === null || array_diff($next, $current) || array_diff($current, $next))) {
+                $this->members->updateChannelAccess($business, $m, $next, $request->user());
             }
         }
         if (array_key_exists('is_active', $data)) {

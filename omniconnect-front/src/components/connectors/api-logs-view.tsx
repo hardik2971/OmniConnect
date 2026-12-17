@@ -50,10 +50,19 @@ function LogDetails({ log }: { log: ApiLog }) {
 
 export function ApiLogsView() {
   const [status, setStatus] = useState("")
+  const [tokenId, setTokenId] = useState("")
   const [open, setOpen] = useState<ApiLog | null>(null)
-  const stats = useQuery({ queryKey: ["connector-api", "log-stats"], queryFn: () => connectorApiApi.logStats({ days: 30 }) })
+  // Every token, revoked ones too: their requests stay in the log.
+  const tokens = useQuery({ queryKey: ["connector-api", "tokens", "all-for-logs"], queryFn: () => connectorApiApi.tokens({ status: "all", per_page: 100 }) })
+  const stats = useQuery({
+    queryKey: ["connector-api", "log-stats", tokenId],
+    queryFn: () => connectorApiApi.logStats({ days: 30, token_id: tokenId || undefined }),
+  })
   const s = stats.data
-  const list = useList<ApiLog>(["connector-api", "logs"], (p) => connectorApiApi.logs(p), { filters: { status: status || undefined }, perPage: 50 })
+  const list = useList<ApiLog>(["connector-api", "logs"], (p) => connectorApiApi.logs(p), {
+    filters: { status: status || undefined, token_id: tokenId || undefined },
+    perPage: 50,
+  })
   return (
     <>
       <PageHeader title="API logs" description="Every request made with your API tokens, newest first." />
@@ -85,11 +94,21 @@ export function ApiLogsView() {
         searchPlaceholder="Search by path"
         onRowClick={setOpen}
         toolbar={
-          <Select aria-label="Result" value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-36">
-            <option value="">All results</option>
-            <option value="success">Successful</option>
-            <option value="error">Failed</option>
-          </Select>
+          <div className="flex flex-wrap gap-2">
+            <Select aria-label="API token" value={tokenId} onChange={(e) => setTokenId(e.target.value)} className="h-9 w-48">
+              <option value="">All tokens</option>
+              {(tokens.data?.items ?? []).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label="Result" value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-36">
+              <option value="">All results</option>
+              <option value="success">Successful</option>
+              <option value="error">Failed</option>
+            </Select>
+          </div>
         }
         empty={{ title: "No API requests yet", description: "Requests appear here as soon as a token is used." }}
         columns={[

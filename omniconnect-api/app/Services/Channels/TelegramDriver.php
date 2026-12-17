@@ -12,6 +12,9 @@ class TelegramDriver extends ChannelDriver
 {
     public const TEXT_LIMIT = 4096;
 
+    /** Telegram lets a bot send about 30 messages a second. */
+    public const CAMPAIGN_RATE = 25;
+
     private const CAPTION_LIMIT = 1024;
 
     private const MAX_DOWNLOAD = 20_000_000;

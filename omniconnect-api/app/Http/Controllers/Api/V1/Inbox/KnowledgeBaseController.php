@@ -141,7 +141,7 @@ class KnowledgeBaseController extends Controller
             'category_id' => 'nullable|uuid',
         ]);
         $this->checkCategory($kb, $data['category_id'] ?? null);
-        $c = Conversation::findOrFail($data['conversation_id']);
+        $c = Conversation::accessibleBy($request->user())->findOrFail($data['conversation_id']);
         $q = Message::with('media')->where('conversation_id', $c->id)->where('type', '!=', 'system');
         $q = ! empty($data['message_ids']) ? $q->whereIn('id', $data['message_ids']) : $q->latest('created_at')->limit(50);
         $created = [];

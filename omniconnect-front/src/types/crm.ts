@@ -97,8 +97,23 @@ export interface StaffMember {
   is_active: boolean
   timezone: string | null
   working_hours: BusinessHoursDay[]
+  /** Their own Google calendar (reached through the workspace's Google connection); null: the workspace calendar. */
+  google_calendar_id: string | null
+  /** The connected Google account's access found by the last check: owner | writer | reader | freeBusyReader | none. */
+  google_calendar_access: string | null
+  google_calendar_checked_at: string | null
   days_per_week: number
   created_at: string
+}
+
+/** POST /staff/{id}/google-calendar/verify */
+export interface CalendarCheck {
+  calendar_id: string
+  name: string | null
+  access_role: string
+  writable: boolean
+  /** The connected Google account. */
+  account: string | null
 }
 
 export interface SchedulingLink {

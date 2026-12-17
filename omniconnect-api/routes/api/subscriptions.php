@@ -21,6 +21,7 @@ Route::prefix('subscriptions')->group(function () {
             Route::get('payments', [C::class, 'payments']);
             Route::get('payments/{paymentId}/invoice-url', [C::class, 'invoiceUrl']);
             Route::get('payments/{paymentId}/invoice', [C::class, 'invoice']);
+            Route::post('payments/{paymentId}/invoice/email', [C::class, 'emailInvoice'])->middleware('throttle:10,1');
             Route::get('creem-portal', [C::class, 'creemPortal']);
             Route::post('/', [C::class, 'store']);
             Route::post('change', [C::class, 'change']);

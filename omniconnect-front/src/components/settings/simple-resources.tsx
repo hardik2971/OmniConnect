@@ -1,6 +1,8 @@
 "use client"
 
+import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
+import { Select } from "@/components/ui/input"
 import { CrudSection } from "@/components/shared/crud-page"
 import { PageHeader } from "@/components/shared/page-header"
 import { cannedResponsesApi } from "@/api/inbox.api"
@@ -9,6 +11,7 @@ import { formatDate, formatNumber, hueFor } from "@/lib/utils"
 import type { CannedResponse, Tag } from "@/types/models"
 
 export function CannedResponsesView() {
+  const [status, setStatus] = useState("")
   return (
     <>
       <PageHeader title="Canned responses" description="Saved replies. Type / followed by the shortcut in the inbox to insert one, or let it answer customers by itself." />
@@ -17,11 +20,19 @@ export function CannedResponsesView() {
         api={cannedResponsesApi}
         entity="Response"
         createLabel="New response"
+        filters={{ is_active: status || undefined }}
+        toolbar={
+          <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
+            <option value="">Any status</option>
+            <option value="1">Active</option>
+            <option value="0">Paused</option>
+          </Select>
+        }
         formSize="lg"
         fields={[
           { name: "title", label: "Title", required: true },
           { name: "shortcut", label: "Shortcut", placeholder: "thanks", hint: "Letters, numbers and dashes." },
-          { name: "body", label: "Message", type: "textarea", required: true, hint: "Use {{name}} to insert the contact's name." },
+          { name: "body", label: "Message", type: "textarea", required: true, hint: "Fill in details with {{name}}, {{first_name}}, {{phone}}, {{email}} or {{business_name}}." },
           { name: "is_active", label: "Active", type: "switch", defaultValue: true },
           { name: "auto_reply", label: "Reply automatically", type: "switch", hint: "Only when no person, chatbot, AI agent or rule is handling the chat." },
           { name: "trigger_keywords", label: "Words that trigger it", type: "chips", placeholder: "opening hours, timings", showWhen: (v) => !!v.auto_reply },

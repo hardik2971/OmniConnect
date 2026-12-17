@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Camera, ExternalLink, ImagePlus, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react"
+import { Camera, Copy, ExternalLink, ImagePlus, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { socialPostsApi, type SocialPost, type SocialPostBody, type SocialTarget } from "@/api/ads.api"
 import { uploadsApi } from "@/api/inbox.api"
@@ -12,6 +12,7 @@ import { Dialog } from "@/components/ui/dialog"
 import { Field, Input, Select, Textarea } from "@/components/ui/input"
 import { Menu } from "@/components/ui/menu"
 import { SkeletonRows } from "@/components/ui/skeleton"
+import { Tabs } from "@/components/ui/tabs"
 import { Checkbox } from "@/components/ui/switch"
 import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
 import { MetaAccountCard } from "@/components/connectors/meta-account"
@@ -19,13 +20,15 @@ import { confirm } from "@/components/shared/confirm"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { useCanSpend } from "@/components/ads/ads-shared"
+import { useDebounce } from "@/hooks/use-debounce"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { T, translate, useT } from "@/lib/i18n"
 import { formatDate, humanize } from "@/lib/utils"
 
-const STATUSES = ["draft", "scheduled", "published", "partly", "failed"]
+const STATUSES = ["draft", "scheduled", "published", "partly", "failed"] as const
+const statusLabel = (s: string) => (s === "partly" ? "Partly published" : humanize(s))
 const key = (p: SocialTarget) => `${p.type}:${p.page_id}`
 const localTime = (iso: string) => {
   const d = new Date(iso)
@@ -177,9 +180,20 @@ export function SocialPostsView() {
   const t = useT()
   const isAdmin = useCanSpend() // the Facebook sign-in is for owners and administrators
   const [status, setStatus] = useState("")
+  const [channel, setChannel] = useState("")
   const [editing, setEditing] = useState<SocialPost | "new" | null>(null)
-  const list = useList<SocialPost>(["social-posts", "list"], (p) => socialPostsApi.list(p), { filters: { status: status || undefined }, pollWhile: (rows) => rows.some((r) => r.status === "publishing") })
+  const list = useList<SocialPost>(["social-posts", "list"], (p) => socialPostsApi.list(p), {
+    filters: { status: status || undefined, channel: channel || undefined },
+    pollWhile: (rows) => rows.some((r) => r.status === "publishing"),
+  })
+  const search = useDebounce(list.search, 300)
+  const counts = useQuery({ queryKey: ["social-posts", "counts", search, channel], queryFn: () => socialPostsApi.counts({ search: search || undefined, channel: channel || undefined }) })
   const remove = useMutate((id: string) => socialPostsApi.remove(id), { success: "Removed from this list", invalidate: [["social-posts"]] })
+  // A copy is a new draft with the same text, picture and places; nothing is published.
+  const duplicate = useMutate(
+    (p: SocialPost) => socialPostsApi.create({ text: p.text, media_id: p.media?.id ?? null, send: "draft", targets: p.targets.map(({ type, page_id, name }) => ({ type, page_id, name })) }),
+    { success: "Copy saved as a draft", invalidate: [["social-posts"]] },
+  )
   return (
     <>
       <PageHeader
@@ -194,6 +208,12 @@ export function SocialPostsView() {
       <CampaignsNav />
       <div className="mt-6" />
       {isAdmin && <MetaAccountCard why="Needed once to post on your Pages and Instagram accounts." />}
+      <Tabs
+        className="mb-4"
+        value={status}
+        onChange={setStatus}
+        items={["", ...STATUSES].map((s) => ({ value: s, label: s ? statusLabel(s) : "All", count: counts.data?.[(s || "all") as keyof typeof counts.data] }))}
+      />
       <DataTable<SocialPost>
         rows={list.items}
         rowKey={(p) => p.id}
@@ -207,16 +227,13 @@ export function SocialPostsView() {
         onSearch={list.setSearch}
         searchPlaceholder="Search posts"
         toolbar={
-          <Select aria-label="Status" className="h-9 w-40" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Any status</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s === "partly" ? "Partly published" : humanize(s)}
-              </option>
-            ))}
+          <Select aria-label="Channel" className="h-9 w-40" value={channel} onChange={(e) => setChannel(e.target.value)}>
+            <option value="">All channels</option>
+            <option value="facebook">Facebook</option>
+            <option value="instagram">Instagram</option>
           </Select>
         }
-        empty={{ title: status ? "No posts match" : "No posts yet", description: status ? undefined : "Your drafts, scheduled and published posts are kept here." }}
+        empty={{ title: status || channel ? "No posts match" : "No posts yet", description: status || channel ? undefined : "Your drafts, scheduled and published posts are kept here." }}
         columns={[
           {
             key: "text",
@@ -276,6 +293,7 @@ export function SocialPostsView() {
                   )}
                   items={[
                     ...(["draft", "scheduled", "failed"].includes(p.status) ? [{ label: "Edit", icon: <Pencil />, onSelect: () => setEditing(p) }] : []),
+                    { label: "Duplicate", icon: <Copy />, disabled: duplicate.isPending, onSelect: () => duplicate.mutate(p) },
                     {
                       label: "Remove",
                       icon: <Trash2 />,

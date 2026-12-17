@@ -1,6 +1,7 @@
 import { http } from "@/lib/http"
 import { crud } from "@/api/crud"
 import type { ListParams } from "@/types/api"
+import type { Channel } from "@/lib/channels"
 import type { CannedResponse, Conversation, ConversationNote, InboxSummary, Message } from "@/types/models"
 
 /** GET/POST /conversations/:id/ai-summary(/regenerate) */
@@ -21,14 +22,43 @@ export interface ConversationListParams extends ListParams {
 }
 
 export type SendMessageBody =
-  | { type: "text"; text: string; reply_to_id?: string | null; client_message_id: string }
+  | { type: "text"; text: string; reply_to_id?: string | null; client_message_id: string; /** Email chats: starts a new thread with this subject. */ subject?: string }
   | { type: "template"; template: { name: string; language: string; variables?: Record<string, unknown> }; client_message_id: string }
   | { type: "image" | "video" | "audio" | "document"; media: { url: string; mime_type?: string; file_name?: string; caption?: string }; client_message_id: string }
 
 export type StartConversationBody = (
   | { contact_id: string }
   | { contact_no: string; country_code?: string; name?: string }
-) & { template?: { name: string; language: string; variables?: Record<string, unknown> } }
+  | { email: string; name?: string }
+) & {
+  /** Email channel: subject of the first email. */
+  subject?: string
+  template?: { name: string; language: string; variables?: Record<string, unknown> }
+  /** Another channel than WhatsApp (a channel connection id). */
+  connection_id?: string
+  /** First message on that channel. */
+  text?: string
+}
+
+/** GET /conversations/channels — where the signed-in member can start a chat. */
+export interface StartChannel {
+  key: string
+  channel: Channel
+  name: string
+  connection_id: string | null
+  /** any_number: SMS and WhatsApp; any_email: email; existing_contacts: only people who wrote to it first. */
+  reach: "any_number" | "any_email" | "existing_contacts"
+  can_start: boolean
+  reason: string | null
+}
+
+export interface ReachableContact {
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
+  is_blocked: boolean
+}
 
 export const conversationsApi = {
   summary: () => http.get<InboxSummary>("/conversations/summary"),
@@ -40,6 +70,10 @@ export const conversationsApi = {
    * approved template first (required outside the 24-hour window). New numbers become contacts.
    */
   start: (body: StartConversationBody) => http.post<Conversation & { message?: Message }>("/conversations", body),
+  startChannels: () => http.get<StartChannel[]>("/conversations/channels"),
+  /** Contacts who wrote to a connection before (Telegram, Messenger and Instagram can only reach them). */
+  channelContacts: (connectionId: string, search?: string) =>
+    http.get<ReachableContact[]>("/conversations/channel-contacts", { connection_id: connectionId, search: search || undefined }),
   update: (id: string, body: Partial<Pick<Conversation, "status" | "is_favorite" | "is_bot_active" | "ai_agent_active" | "ai_chatbot_id">>) =>
     http.patch<Conversation>(`/conversations/${id}`, body),
   /** Owners and administrators only. The row comes back empty if the customer writes again. */

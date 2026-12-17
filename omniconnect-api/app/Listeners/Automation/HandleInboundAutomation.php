@@ -11,6 +11,7 @@ use App\Services\Inbox\CannedAutoReplyService;
 use App\Services\Rules\CustomerUnresponsiveService;
 use App\Services\Rules\RuleEngine;
 use App\Services\Shopify\ShopifyCodService;
+use App\Services\Social\Comments\CommentFollowUpService;
 use App\Support\Tenant;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\Log;
@@ -35,7 +36,7 @@ class HandleInboundAutomation implements ShouldQueue
             return;
         }
 
-        Tenant::run($message->business_id, function () use ($message) {
+        Tenant::run($message->business_id, function () use ($message, $event) {
             $conversation = Conversation::query()->find($message->conversation_id);
             if (! $conversation) {
                 return;
@@ -43,7 +44,7 @@ class HandleInboundAutomation implements ShouldQueue
 
             app(CustomerUnresponsiveService::class)->cancelOnCustomerReply($conversation, $message->created_at ?? now());
 
-            if (in_array($message->type, self::SKIPPED_TYPES, true) || $this->isClaimedByCommerce($message)) {
+            if (! $event->automate || in_array($message->type, self::SKIPPED_TYPES, true) || $this->isClaimedByCommerce($message)) {
                 return;
             }
 
@@ -65,6 +66,15 @@ class HandleInboundAutomation implements ShouldQueue
     private function run(Message $message): void
     {
         $rules = app(RuleEngine::class);
+
+        // The first answer to a Comment to DM private reply starts the flow or AI agent its rule names.
+        try {
+            if (app(CommentFollowUpService::class)->startPending($message)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            Log::error('[inbound-automation] comment follow-up failed', ['message_id' => $message->id, 'error' => $e->getMessage()]);
+        }
 
         try {
             if ($rules->runStartChatbotRulesForInbound($message)) {

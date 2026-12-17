@@ -48,7 +48,7 @@ class MessageController extends Controller
             'per_page' => 'nullable|integer|min:1|max:100',
             'page' => 'nullable|integer|min:1',
         ]);
-        $c = Conversation::findOrFail($conversationId ?? $data['conversation_id']);
+        $c = Conversation::accessibleBy($request->user())->findOrFail($conversationId ?? $data['conversation_id']);
         $q = Message::visibleIn($c);
         if (! empty($data['before']) && ($ref = Message::where('conversation_id', $c->id)->find($data['before']))) {
             $q->where('created_at', '<', $ref->createdAtExact());
@@ -77,7 +77,7 @@ class MessageController extends Controller
     public function pins(Request $request, ?string $conversationId = null): JsonResponse
     {
         $id = $conversationId ?? $request->validate(['conversation_id' => 'required|uuid'])['conversation_id'];
-        $c = Conversation::findOrFail($id);
+        $c = Conversation::accessibleBy($request->user())->findOrFail($id);
         $rows = Message::visibleIn($c)->whereNotNull('pinned_at')->where('pin_expires_at', '>', now())->orderByDesc('pinned_at')->get();
 
         return ApiResponse::success($this->formatter->formatMany($rows));
@@ -86,7 +86,7 @@ class MessageController extends Controller
     public function store(Request $request, ?string $conversationId = null): JsonResponse
     {
         $data = $request->validate($this->sendRules($conversationId === null));
-        $c = Conversation::with('contact')->findOrFail($conversationId ?? $data['conversation_id']);
+        $c = Conversation::with('contact')->accessibleBy($request->user())->findOrFail($conversationId ?? $data['conversation_id']);
         $message = $this->send($c, $data, $request);
 
         return $this->sent($message);
@@ -98,7 +98,7 @@ class MessageController extends Controller
             'conversation_id' => [$conversationId ? 'nullable' : 'required', 'uuid'],
             'messages' => 'required|array|min:1|max:10',
         ]);
-        $c = Conversation::with('contact')->findOrFail($conversationId ?? $request->input('conversation_id'));
+        $c = Conversation::with('contact')->accessibleBy($request->user())->findOrFail($conversationId ?? $request->input('conversation_id'));
         $results = [];
         foreach ($request->input('messages') as $i => $item) {
             $v = validator(is_array($item) ? $item : [], $this->sendRules(false));
@@ -195,6 +195,7 @@ class MessageController extends Controller
             'text' => ['required_if:type,text', 'nullable', 'string', 'max:4096'],
             'reply_to_id' => ['nullable', 'uuid'],
             'client_message_id' => ['nullable', 'string', 'max:64'],
+            'subject' => ['nullable', 'string', 'max:255'], // email chats: starts a new thread with this subject
             'template' => ['required_if:type,template', 'nullable', 'array'],
             'template.id' => ['nullable', 'uuid'],
             'template.name' => ['nullable', 'string', 'max:512'],
@@ -240,6 +241,9 @@ class MessageController extends Controller
             'reply_to_id' => $data['reply_to_id'] ?? null,
             'client_message_id' => $data['client_message_id'] ?? null,
         ]);
+        if ($c->channel === Conversation::EMAIL && trim((string) ($data['subject'] ?? '')) !== '') {
+            $extra['payload'] = ['email' => ['subject' => trim($data['subject'])]];
+        }
 
         $message = match ($data['type']) {
             'text' => $this->outbound->sendText($c, $data['text'], $user, 'user', $extra),
@@ -312,11 +316,11 @@ class MessageController extends Controller
     /** Route shapes: /messages/{messageId}/x (a) and /conversations/{conversationId}/messages/{messageId}/x (a, b). */
     private function message(string $a, ?string $b): Message
     {
-        if ($b !== null) {
-            return Message::where('conversation_id', $a)->findOrFail($b);
-        }
+        $m = $b !== null ? Message::where('conversation_id', $a)->findOrFail($b) : Message::findOrFail($a);
+        // Only messages of chats on the channels this member may work on.
+        Conversation::withTrashed()->accessibleBy(request()->user())->findOrFail($m->conversation_id);
 
-        return Message::findOrFail($a);
+        return $m;
     }
 
     private function emitUpdate(Message $m): void

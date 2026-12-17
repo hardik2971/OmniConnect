@@ -19,7 +19,7 @@ function ContactCard() {
   const c = q.data?.contact
   return (
     <Card>
-      <CardHeader title="Billing contact" description="Receipts go to the account owner." />
+      <CardHeader title="Account owner" description="Invoices go here when no billing email is set." />
       <CardBody className="text-sm">
         {q.isLoading ? (
           <Skeleton className="h-12" />
@@ -57,6 +57,8 @@ export function BillingDetailsView() {
           fields={[
             { name: "company_name", label: "Company name", required: true, max: 255 },
             { name: "tax_id", label: "Tax ID (GSTIN, VAT…)", hint: "Required for businesses in India.", max: 100 },
+            { name: "billing_email", label: "Billing email", type: "email", placeholder: "accounts@example.com", hint: "Invoices are sent here. Leave empty to use the account owner's email.", max: 255 },
+            { name: "billing_phone", label: "Billing phone", type: "tel", placeholder: "+91 98765 43210", max: 32 },
             { name: "address_line1", label: "Address line 1", required: true, full: true, max: 500 },
             { name: "address_line2", label: "Address line 2", full: true, max: 500 },
             { name: "address_line3", label: "Address line 3", full: true, max: 500 },

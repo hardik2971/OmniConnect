@@ -7,6 +7,7 @@ import { accountsApi, type AccountProvider, type ConnectedAccount } from "@/api/
 import { staffApi } from "@/api/crm.api"
 import { Button } from "@/components/ui/button"
 import { Field, Input, Select } from "@/components/ui/input"
+import { FieldMappingButton } from "@/components/connectors/field-mapping-dialog"
 import { IntegrationCard } from "@/components/connectors/integration-card"
 import { confirm } from "@/components/shared/confirm"
 import { useConnectedAccount } from "@/hooks/use-connected-account"
@@ -109,6 +110,7 @@ function CrmControls({ a, provider }: { a: ConnectedAccount; provider: "salesfor
   const save = useMutate((v: string) => accountsApi.settings(provider, { country_code: v || null }), { success: "Saved", ...inv })
   const sync = useMutate(() => accountsApi.sync(provider), { success: "Copying contacts. This can take a few minutes.", invalidate: [["connected-accounts"], ["contacts"]] })
   const s = a.sync
+  const { signIn } = useConnectedAccount(provider)
   return (
     <>
       <form
@@ -137,10 +139,11 @@ function CrmControls({ a, provider }: { a: ConnectedAccount; provider: "salesfor
                 }) + (a.last_synced_at ? ` ${t("Last copied {time}.", { time: timeAgo(a.last_synced_at) })}` : "")
               : t("New and changed contacts are sent by themselves. Copy once to bring both lists together.")}
       </p>
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" loading={sync.isPending || running} onClick={() => sync.mutate(undefined)}>
           <RefreshCw /> Copy contacts now
         </Button>
+        <FieldMappingButton provider={provider} name={provider === "salesforce" ? "Salesforce" : "Zoho CRM"} onReconnect={() => void signIn()} />
       </div>
     </>
   )

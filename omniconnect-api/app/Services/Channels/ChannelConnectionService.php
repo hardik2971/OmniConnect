@@ -50,7 +50,78 @@ class ChannelConnectionService
     {
         return ['id' => $c->id, 'type' => $c->type, 'type_label' => Conversation::CHANNELS[$c->type], 'name' => $c->name, 'external_id' => $c->external_id,
             'details' => (object) ($c->details ?? []), 'last_error' => $c->last_error,
-            'last_inbound_at' => $c->last_inbound_at?->toIso8601String(), 'created_at' => $c->created_at?->toIso8601String()];
+            'last_inbound_at' => $c->last_inbound_at?->toIso8601String(), 'created_at' => $c->created_at?->toIso8601String(),
+            'is_enabled' => $c->isEnabled(), 'credentials' => $this->masked($c),
+            // Messenger and Instagram arrive at the one address of our Meta app; Telegram and Twilio have one per connection.
+            'webhook_url' => in_array($c->type, [Conversation::TELEGRAM, Conversation::SMS], true) ? ChannelDriver::webhookUrl($c) : null,
+            // Email: when the mailbox was last read.
+            'last_checked_at' => $c->sync_state['last_polled_at'] ?? null];
+    }
+
+    /**
+     * Renames, switches on/off and replaces the keys of a connected channel. New keys are checked and the
+     * webhook registered again exactly as when connecting; they must belong to the same bot or number.
+     */
+    public function update(ChannelConnection $c, array $input): ChannelConnection
+    {
+        if (array_key_exists('name', $input)) {
+            $c->name = mb_substr(trim((string) $input['name']), 0, 100);
+        }
+        if (array_key_exists('is_enabled', $input)) {
+            $c->is_enabled = (bool) $input['is_enabled'];
+        }
+        $keys = array_filter(array_intersect_key($input, array_flip(self::EDITABLE_KEYS[$c->type] ?? [])), fn ($v) => is_string($v) && trim($v) !== '');
+        if (! $keys) {
+            $c->save();
+
+            return $c;
+        }
+        $driver = Channels::driver($c->type);
+        // A field left empty keeps its saved value; the SMS number itself can't change (that is another channel).
+        $found = $driver->check($keys + ($c->credentials ?? []) + ['phone_number' => $c->external_id]);
+        if ((string) $found['external_id'] !== (string) $c->external_id) {
+            throw new WhatsAppException(match ($c->type) {
+                Conversation::TELEGRAM => 'This token belongs to a different bot. Connect that bot as a new channel instead.',
+                Conversation::EMAIL => 'This is a different email address. Connect it as a new channel instead.',
+                default => 'These keys are for a different number. Connect that number as a new channel instead.',
+            }, null, 422);
+        }
+        $before = $c->credentials;
+        $c->credentials = $found['credentials'];
+        try {
+            $driver->activate($c); // registers the webhook with the new keys
+        } catch (\Throwable $e) {
+            $c->credentials = $before;
+            throw $e;
+        }
+        $c->details = array_filter($found['details']) + ($c->details ?? []);
+        $c->last_error = null;
+        $c->save();
+
+        return $c;
+    }
+
+    /** Keys a connected channel can replace. Messenger and Instagram renew theirs by signing in to Facebook again. */
+    public const EDITABLE_KEYS = [
+        Conversation::TELEGRAM => ['bot_token'],
+        Conversation::SMS => ['account_sid', 'auth_token'],
+        Conversation::EMAIL => ['from_name', 'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_username', 'smtp_password',
+            'imap_host', 'imap_port', 'imap_encryption', 'imap_username', 'imap_password'],
+    ];
+
+    /** Saved settings that are not secret and are shown whole (email servers, ports, user names). */
+    public const VISIBLE_KEYS = ['from_name', 'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_username', 'imap_host', 'imap_port', 'imap_encryption', 'imap_username'];
+
+    /** Saved keys with all but the last four characters hidden. Secrets never go to the browser. */
+    private function masked(ChannelConnection $c): array
+    {
+        $out = [];
+        foreach (self::EDITABLE_KEYS[$c->type] ?? [] as $key) {
+            $v = $c->secret($key);
+            $out[$key] = $v === '' ? null : (in_array($key, self::VISIBLE_KEYS, true) ? $v : str_repeat('•', 8).substr($v, -4));
+        }
+
+        return $out;
     }
 
     /** The whole page: the two channels with their own settings page, then the outside ones. */

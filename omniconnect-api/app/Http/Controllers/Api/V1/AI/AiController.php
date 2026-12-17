@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\AI;
 
+use App\Exceptions\AiProviderKeyException;
 use App\Http\Controllers\Controller;
 use App\Models\BotNode;
 use App\Models\Conversation;
@@ -177,7 +178,7 @@ class AiController extends Controller
         if (! AiAgentService::isConfigured()) {
             return ApiResponse::error('The AI agent is not configured.', 501);
         }
-        $conversation = Conversation::query()->find($data['conversation_id']);
+        $conversation = Conversation::query()->accessibleBy($request->user())->find($data['conversation_id']);
         if (! $conversation) {
             return ApiResponse::error('Conversation not found.', 404);
         }
@@ -192,7 +193,7 @@ class AiController extends Controller
     public function suggestReply(Request $request, AiAgentService $agent): JsonResponse
     {
         $data = $request->validate(['conversation_id' => ['required', 'uuid']]);
-        $conversation = Conversation::query()->find($data['conversation_id']);
+        $conversation = Conversation::query()->accessibleBy($request->user())->find($data['conversation_id']);
         if (! $conversation) {
             return ApiResponse::error('Conversation not found.', 404);
         }
@@ -225,7 +226,7 @@ class AiController extends Controller
             return $fn();
         } catch (PlanLimitException|ModelNotFoundException $e) {
             throw $e;
-        } catch (AiAgentException $e) {
+        } catch (AiAgentException|AiProviderKeyException $e) {
             return ApiResponse::error($e->getMessage(), $e->status);
         } catch (\Throwable $e) {
             Log::warning('[ai] request failed', ['error' => $e->getMessage()]);

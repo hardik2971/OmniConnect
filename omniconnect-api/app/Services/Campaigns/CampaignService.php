@@ -7,12 +7,15 @@ use App\Jobs\Campaigns\EnrollDripCampaign;
 use App\Models\Business;
 use App\Models\Campaign;
 use App\Models\CampaignContact;
+use App\Models\ChannelConnection;
 use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\Drip;
 use App\Models\DripRecipient;
 use App\Models\DripRecipientMessage;
 use App\Models\MessageTemplate;
 use App\Models\User;
+use App\Services\Channels\Channels;
 use App\Services\Subscriptions\EntitlementService;
 use App\Support\ContactText;
 use App\Support\Tenant;
@@ -24,6 +27,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Campaign CRUD, audience → recipients, send-now / schedule, overview widgets, CSV export and the
@@ -53,7 +57,13 @@ class CampaignService
 
         return [
             'name' => ['required', 'string', 'max:255', 'regex:/\S/'],
-            'channel' => ['sometimes', Rule::in(['whatsapp'])],
+            'channel' => ['sometimes', Rule::in(self::channelTypes())],
+            // A channel connection to send on instead of WhatsApp, and the channels to try next, in order.
+            'channel_connection_id' => ['sometimes', 'nullable', 'uuid', $tenant('channel_connections')],
+            'fallback_channels' => ['sometimes', 'nullable', 'array', 'max:5'],
+            'fallback_channels.*' => ['string', 'distinct', self::channelKeyRule()],
+            'fallback_after_minutes' => ['sometimes', 'nullable', 'integer', 'min:5', 'max:10080'],
+            'media_upload_id' => ['sometimes', 'nullable', 'uuid', $tenant('media_uploads')],
             'campaign_type' => ['sometimes', Rule::in([Campaign::TYPE_SINGLE_SEND, Campaign::TYPE_DRIP])],
             'drip_id' => ['nullable', 'required_if:campaign_type,drip', 'uuid', $tenant('drips')],
             'audience_type' => ['sometimes', Rule::in(Campaign::AUDIENCE_TYPES)],
@@ -91,11 +101,32 @@ class CampaignService
         return $rules;
     }
 
+    /** "whatsapp" and every channel type whose driver allows campaigns (a future driver joins with no change here). */
+    public static function channelTypes(): array
+    {
+        return array_values(array_merge([Campaign::CHANNEL_WHATSAPP], array_filter(array_keys(Channels::DRIVERS), fn ($t) => CampaignChannels::supports($t))));
+    }
+
+    /** A campaign channel: "whatsapp" or a channel connection of this workspace that allows campaigns. */
+    private static function channelKeyRule(): \Closure
+    {
+        return function ($attribute, $value, $fail) {
+            if ($value !== Campaign::CHANNEL_WHATSAPP && ! (is_string($value) && app(CampaignChannels::class)->find($value))) {
+                $fail('Choose WhatsApp or one of your connected channels.');
+            }
+        };
+    }
+
     public static function audienceRules(): array
     {
         return [
             'audience_type' => ['required', Rule::in(Campaign::AUDIENCE_TYPES)],
-            'channel' => ['sometimes', Rule::in(['whatsapp'])],
+            'channel' => ['sometimes', Rule::in(self::channelTypes())],
+            'channel_connection_id' => ['sometimes', 'nullable', 'uuid'],
+            'fallback_channels' => ['sometimes', 'nullable', 'array', 'max:5'],
+            'fallback_channels.*' => ['string', 'max:64'],
+            'reach_method' => ['sometimes', 'nullable', Rule::in([Campaign::REACH_TEMPLATE, Campaign::REACH_SESSION_MESSAGE])],
+            'message_template_id' => ['sometimes', 'nullable', 'string'],
             'segment_id' => ['nullable', 'string'],
             'contact_ids' => ['sometimes', 'array'],
             'contact_ids.*' => ['string'],
@@ -155,13 +186,15 @@ class CampaignService
     {
         $data = $this->nullifyEmptyIds($data);
         $type = $data['campaign_type'] ?? Campaign::TYPE_SINGLE_SEND;
+        $data = $this->normalizeChannels($data, null);
 
         if ($type === Campaign::TYPE_DRIP) {
             $drip = Drip::query()->find($data['drip_id'] ?? null);
             if (! $drip || ! $drip->is_active) {
                 throw new CampaignException('Drip template not found.', 404);
             }
-        } elseif (($data['reach_method'] ?? null) === Campaign::REACH_TEMPLATE) {
+        } elseif (($data['reach_method'] ?? null) === Campaign::REACH_TEMPLATE
+            || (! empty($data['message_template_id']) && (! empty($data['channel_connection_id']) || ! empty($data['fallback_channels'])))) {
             $template = MessageTemplate::query()->find($data['message_template_id'] ?? null);
             if (! $template || ! self::isTemplateEligible($template)) {
                 throw new CampaignException('Message template not found.', 404);
@@ -193,7 +226,7 @@ class CampaignService
         if ($campaign->status !== Campaign::STATUS_DRAFT) {
             throw new CampaignException('Only draft campaigns can be updated.');
         }
-        $data = $this->nullifyEmptyIds($data);
+        $data = $this->normalizeChannels($this->nullifyEmptyIds($data), $campaign);
         if (array_key_exists('name', $data)) {
             $data['name'] = $this->normalizeName($data['name']);
         }
@@ -259,7 +292,9 @@ class CampaignService
     /** Re-resolve the audience into fresh pending campaign_contacts rows; returns the recipient count. */
     public function syncRecipientsFromAudience(Campaign $campaign): int
     {
-        $ids = $this->audience->eligibleContactIds($this->audienceSpec($campaign));
+        $ids = $campaign->isMultiChannel()
+            ? app(CampaignChannels::class)->recipientIds($campaign, $this->audienceSpec($campaign))
+            : $this->audience->eligibleContactIds($this->audienceSpec($campaign));
         $this->replaceContactList($campaign, $ids);
 
         return count($ids);
@@ -267,7 +302,15 @@ class CampaignService
 
     public function audienceCounts(array $spec): array
     {
-        return $this->audience->counts($spec);
+        $counts = $this->audience->counts($spec);
+        $primary = ! empty($spec['channel_connection_id']) ? (string) $spec['channel_connection_id'] : Campaign::CHANNEL_WHATSAPP;
+        $fallbacks = array_values(array_filter((array) ($spec['fallback_channels'] ?? []), 'is_string'));
+        if ($primary === Campaign::CHANNEL_WHATSAPP && ! $fallbacks) {
+            return $counts; // a WhatsApp-only campaign: the counts as they always were
+        }
+        $reachMethod = $primary === Campaign::CHANNEL_WHATSAPP ? ($spec['reach_method'] ?? Campaign::REACH_TEMPLATE) : Campaign::REACH_SESSION_MESSAGE;
+
+        return $counts + app(CampaignChannels::class)->reachCounts($spec, $primary, $fallbacks, $reachMethod, ! empty($spec['message_template_id']));
     }
 
     public function invalidContactIds(array $spec): array
@@ -284,7 +327,12 @@ class CampaignService
         }
         $this->assertTemplateApproved($c);
         $this->assertChannelConnected($c);
-        if ($this->isWritten($c) && ! $this->audience->windowOpenCount($this->audience->eligibleContactIds($this->audienceSpec($c)))) {
+        if ($c->isMultiChannel()) {
+            $reach = app(CampaignChannels::class)->reachCounts($this->audienceSpec($c), $c->primaryChannel(), (array) ($c->fallback_channels ?? []), $c->reach_method, (bool) $c->message_template_id);
+            if (! $reach['reachable_count']) {
+                throw new CampaignException('Nobody in this audience can be reached on the campaign\'s channels right now. Check who has written to each channel, or add a fallback channel.');
+            }
+        } elseif ($this->isWritten($c) && ! $this->audience->windowOpenCount($this->audience->eligibleContactIds($this->audienceSpec($c)))) {
             throw new CampaignException('Nobody in this audience wrote to you in the last 24 hours, so WhatsApp would refuse this message. Use an approved template instead.');
         }
         if ($c->status === Campaign::STATUS_DRAFT) {
@@ -407,7 +455,9 @@ class CampaignService
         $business = Business::query()->find(Tenant::idOrFail());
         $tier = $business?->messaging_limit_tier;
 
-        $dailyUsed = (int) CampaignContact::query()->where('sent_at', '>=', now()->startOfDay())->distinct()->count('contact_id');
+        $dailyUsed = (int) CampaignContact::query()->where('sent_at', '>=', now()->startOfDay())
+            ->where(fn ($q) => $q->whereNull('channel_type')->orWhere('channel_type', Campaign::CHANNEL_WHATSAPP)) // Meta's limit counts WhatsApp only
+            ->distinct()->count('contact_id');
 
         $windowStart = now()->subDays(self::CONSECUTIVE_DAYS_WINDOW - 1)->startOfDay();
         $activeDays = CampaignContact::query()->whereNotNull('sent_at')->where('sent_at', '>=', $windowStart)
@@ -520,6 +570,7 @@ class CampaignService
         $row['message_template'] = $c->relationLoaded('messageTemplate') && $c->messageTemplate
             ? $c->messageTemplate->only(['id', 'name', 'language', 'status', 'category', 'components', 'parameter_format', 'meta_template_id'])
             : null;
+        $row['channels'] = $this->channelList($c);
         $row['segment'] = $c->relationLoaded('segment') && $c->segment ? $c->segment->only(['id', 'name']) : null;
         $row['drip'] = null;
         if ($c->relationLoaded('drip') && $c->drip) {
@@ -544,6 +595,9 @@ class CampaignService
         $row = $this->transform($c);
         if ($c->audience_type === 'contact_list') {
             $row['contact_ids'] = CampaignContact::query()->where('campaign_id', $c->id)->pluck('contact_id')->all();
+        }
+        if (! $c->isDrip()) {
+            $row['channel_stats'] = $this->channelStats($c);
         }
         if ($c->isDrip() && $c->drip_id) {
             $row['drip_progress'] = app(DripCampaignService::class)->progress($c);
@@ -608,6 +662,9 @@ class CampaignService
                 'skip_reason' => $r->skip_reason,
                 'error_code' => $r->error_code,
                 'error_message' => $r->error_message,
+                'channel' => $r->channel ?? Campaign::CHANNEL_WHATSAPP,
+                'channel_type' => $r->channel_type ?? ($r->channel ? null : Campaign::CHANNEL_WHATSAPP),
+                'attempts' => $r->attempts ?? [],
             ])->all(),
         ];
     }
@@ -696,10 +753,120 @@ class CampaignService
 
     private function assertChannelConnected(Campaign $c): void
     {
-        $business = Business::query()->find($c->business_id);
-        if (! $business || ! $business->isChannelConnected()) {
-            throw new CampaignException('WhatsApp is not connected for this business.');
+        if (! app(CampaignChannels::class)->canSend($c)) {
+            throw new CampaignException($c->isMultiChannel()
+                ? 'None of this campaign\'s channels can send right now. Connect or switch one on in Settings, Channels.'
+                : 'WhatsApp is not connected for this business.');
         }
+    }
+
+    /**
+     * Channel choice: channel_connection_id sends on that connection (its type becomes `channel`, and the message is the
+     * written one); null or "whatsapp" sends on WhatsApp. `channel` alone names a type: its only connection is used.
+     * fallback_channels keeps order, without duplicates or the first channel. sms_fallback_enabled (older clients) adds
+     * the workspace's SMS number as a fallback when no list is given. Drips send on WhatsApp only.
+     */
+    private function normalizeChannels(array $data, ?Campaign $existing): array
+    {
+        $channels = app(CampaignChannels::class);
+        $touchesPrimary = array_key_exists('channel_connection_id', $data) || array_key_exists('channel', $data);
+        if ($touchesPrimary) {
+            $connectionId = $data['channel_connection_id'] ?? null;
+            $type = $data['channel'] ?? null;
+            if (! $connectionId && $type && $type !== Campaign::CHANNEL_WHATSAPP) {
+                $ids = ChannelConnection::query()->where('type', $type)->where('status', ChannelConnection::CONNECTED)->pluck('id');
+                if ($ids->count() !== 1) {
+                    throw ValidationException::withMessages(['channel_connection_id' => $ids->isEmpty()
+                        ? 'Connect '.CampaignChannels::label($type).' in Settings, Channels first.'
+                        : 'Choose which '.CampaignChannels::label($type).' connection to send from.']);
+                }
+                $connectionId = $ids->first();
+            }
+            if ($connectionId) {
+                $ch = $channels->find($connectionId);
+                if (! $ch) {
+                    throw ValidationException::withMessages(['channel_connection_id' => 'This channel can\'t send campaigns.']);
+                }
+                $data['channel_connection_id'] = $ch['key'];
+                $data['channel'] = $ch['type'];
+            } else {
+                $data['channel_connection_id'] = null;
+                $data['channel'] = Campaign::CHANNEL_WHATSAPP;
+            }
+        }
+
+        $primary = $touchesPrimary ? ($data['channel_connection_id'] ?: Campaign::CHANNEL_WHATSAPP) : ($existing?->primaryChannel() ?? Campaign::CHANNEL_WHATSAPP);
+        $type = $data['campaign_type'] ?? $existing?->campaign_type ?? Campaign::TYPE_SINGLE_SEND;
+        if ($type !== Campaign::TYPE_DRIP && ! array_key_exists('fallback_channels', $data) && ! empty($data['sms_fallback_enabled'])) {
+            $sms = ChannelConnection::query()->where('type', Conversation::SMS)->where('status', ChannelConnection::CONNECTED)->orderBy('created_at')->value('id');
+            if ($sms) {
+                $data['fallback_channels'] = array_values(array_unique(array_merge((array) ($existing?->fallback_channels ?? []), [$sms])));
+            }
+        }
+        if (array_key_exists('fallback_channels', $data) || $touchesPrimary) {
+            $list = array_key_exists('fallback_channels', $data) ? (array) ($data['fallback_channels'] ?? []) : (array) ($existing?->fallback_channels ?? []);
+            $list = array_values(array_unique(array_filter($list, fn ($k) => is_string($k) && $k !== $primary)));
+            $data['fallback_channels'] = $list ?: null;
+        }
+
+        $connection = array_key_exists('channel_connection_id', $data) ? $data['channel_connection_id'] : $existing?->channel_connection_id;
+        $fallbacks = array_key_exists('fallback_channels', $data) ? $data['fallback_channels'] : $existing?->fallback_channels;
+        if ($type === Campaign::TYPE_DRIP && ($connection || ! empty($fallbacks))) {
+            throw ValidationException::withMessages(['channel_connection_id' => 'Drip campaigns send on WhatsApp only.']);
+        }
+        if ($connection) {
+            // Other channels have no templates: the campaign sends the message written for it.
+            $data['reach_method'] = Campaign::REACH_SESSION_MESSAGE;
+            $body = array_key_exists('message_body', $data) ? $data['message_body'] : $existing?->message_body;
+            $media = array_key_exists('media_upload_id', $data) ? $data['media_upload_id'] : $existing?->media_upload_id;
+            if (trim((string) $body) === '' && ! $media) {
+                throw ValidationException::withMessages(['message_body' => 'Write the message to send on '.CampaignChannels::label((string) ($data['channel'] ?? $existing?->channel)).'.']);
+            }
+        }
+
+        return $data;
+    }
+
+    /** The campaign's channels in the order they are tried, with names (a removed connection keeps its id). */
+    private function channelList(Campaign $c): array
+    {
+        $channels = app(CampaignChannels::class);
+
+        return array_map(function (string $key, int $i) use ($channels) {
+            $ch = $channels->find($key);
+
+            return ['key' => $key, 'channel' => $ch['type'] ?? null, 'name' => $ch['name'] ?? null, 'is_fallback' => $i > 0,
+                'available' => $ch ? $channels->unavailable($ch) === null : false, 'reason' => $ch ? $channels->unavailable($ch) : CampaignChannels::REMOVED];
+        }, $c->cascade(), array_keys($c->cascade()));
+    }
+
+    /** Recipients per channel that took (or last tried) their message, and how many arrived through a fallback. */
+    private function channelStats(Campaign $c): array
+    {
+        $primary = $c->primaryChannel();
+        $rows = CampaignContact::query()->where('campaign_id', $c->id)
+            ->selectRaw("COALESCE(channel, 'whatsapp') AS ch, status, COUNT(*) AS n")->groupBy('ch', 'status')->get();
+        $out = [];
+        foreach ($c->cascade() as $key) {
+            $out[$key] = ['key' => $key, 'sent' => 0, 'delivered' => 0, 'read' => 0, 'failed' => 0, 'skipped' => 0, 'pending' => 0];
+        }
+        foreach ($rows as $row) {
+            $key = (string) $row->ch;
+            $out[$key] ??= ['key' => $key, 'sent' => 0, 'delivered' => 0, 'read' => 0, 'failed' => 0, 'skipped' => 0, 'pending' => 0];
+            $n = (int) $row->n;
+            match ($row->status) {
+                'sent' => $out[$key]['sent'] += $n,
+                'delivered' => [$out[$key]['sent'] += $n, $out[$key]['delivered'] += $n],
+                'read' => [$out[$key]['sent'] += $n, $out[$key]['delivered'] += $n, $out[$key]['read'] += $n],
+                'failed' => $out[$key]['failed'] += $n,
+                'skipped' => $out[$key]['skipped'] += $n,
+                default => $out[$key]['pending'] += $n,
+            };
+        }
+        $viaFallback = CampaignContact::query()->where('campaign_id', $c->id)->whereIn('status', CampaignContact::SENT_STATUSES)
+            ->whereNotNull('channel')->where('channel', '!=', $primary)->count();
+
+        return ['channels' => array_values($out), 'via_fallback' => $viaFallback];
     }
 
     /** Replace the recipient rows with fresh pending ones for the given (tenant-owned) contacts, in order. */

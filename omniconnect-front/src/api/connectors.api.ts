@@ -167,3 +167,35 @@ export const googleApi = {
   readSheet: (body: { spreadsheet: string; range: string }) =>
     http.post<{ range: string; values: string[][] }>("/connectors/google/sheets/read", body),
 }
+
+export type CrmProvider = "hubspot" | "salesforce" | "zoho"
+
+export interface CrmFieldMapRow {
+  /** One of our fields (`name`, `email`…) or `attribute:<name>` for a custom contact attribute. */
+  source: string
+  /** The CRM's own field name. */
+  target: string
+}
+
+/** GET …/field-mapping: the mapping in use, our fields and the CRM's writable fields (read live from the CRM). */
+export interface CrmFieldMapping {
+  provider: CrmProvider
+  is_default: boolean
+  mapping: CrmFieldMapRow[]
+  default_mapping: CrmFieldMapRow[]
+  /** At least one of these of our fields must stay mapped: contacts are matched by them. */
+  identity_fields: string[]
+  our_fields: { key: string; label: string; custom: boolean }[]
+  crm_fields: { name: string; label: string; type: string; required: boolean }[]
+  fields_error: string | null
+  /** The connection was made without permission to read the CRM's fields: connect it again. */
+  needs_reconnect: boolean
+}
+
+const mappingPath = (p: CrmProvider) => (p === "hubspot" ? "/connectors/hubspot/field-mapping" : `/connected-accounts/${p}/field-mapping`)
+
+export const crmMappingApi = {
+  get: (p: CrmProvider) => http.get<CrmFieldMapping>(mappingPath(p)),
+  /** `null` goes back to the built-in matching. */
+  save: (p: CrmProvider, mapping: CrmFieldMapRow[] | null) => http.put<Omit<CrmFieldMapping, "our_fields" | "crm_fields" | "fields_error" | "needs_reconnect">>(mappingPath(p), { mapping }),
+}

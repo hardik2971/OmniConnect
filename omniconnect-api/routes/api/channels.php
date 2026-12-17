@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Connectors\ConnectedAccountController;
+use App\Http\Controllers\Api\V1\Connectors\CrmFieldMappingController;
 use App\Http\Controllers\Api\V1\Inbox\ChannelController;
 use App\Http\Middleware\EnsureEntitlement;
 use App\Services\Connectors\OAuthAccountService;
@@ -22,6 +23,8 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:admini
         Route::post('{provider}/start', [ConnectedAccountController::class, 'start'])->whereIn('provider', $providers)->middleware(EnsureEntitlement::class.':access');
         Route::post('{provider}/finish', [ConnectedAccountController::class, 'finish'])->whereIn('provider', $providers)->middleware('throttle:20,1');
         Route::patch('{provider}', [ConnectedAccountController::class, 'settings'])->whereIn('provider', ['google_calendar', 'salesforce', 'zoho']);
+        Route::get('{provider}/field-mapping', [CrmFieldMappingController::class, 'show'])->whereIn('provider', ['salesforce', 'zoho'])->middleware('throttle:30,1');
+        Route::put('{provider}/field-mapping', [CrmFieldMappingController::class, 'update'])->whereIn('provider', ['salesforce', 'zoho'])->middleware('throttle:30,1');
         Route::post('{provider}/sync', [ConnectedAccountController::class, 'sync'])->whereIn('provider', ['salesforce', 'zoho'])->middleware('throttle:10,1');
         Route::delete('{provider}', [ConnectedAccountController::class, 'disconnect'])->whereIn('provider', $providers);
     });

@@ -4,9 +4,9 @@ namespace App\Services\Campaigns;
 
 use App\Jobs\Campaigns\DispatchCampaign;
 use App\Jobs\Campaigns\SendCampaignChunk;
-use App\Models\Business;
 use App\Models\Campaign;
 use App\Models\CampaignContact;
+use App\Models\ChannelConnection;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\MessageTemplate;
@@ -37,6 +37,23 @@ class CampaignDispatcher
         return max(1, (int) (config('services.campaigns.chunk_size') ?: self::DEFAULT_CHUNK_SIZE));
     }
 
+    /** Recipients per one-second chunk: the slowest of the campaign's channels sets the pace. */
+    public static function chunkSizeFor(Campaign $campaign): int
+    {
+        if (! $campaign->isMultiChannel()) {
+            return self::chunkSize();
+        }
+        $size = self::chunkSize();
+        foreach ($campaign->cascade() as $key) {
+            $type = $key === Campaign::CHANNEL_WHATSAPP ? $key : ChannelConnection::query()->whereKey($key)->value('type');
+            if ($type) {
+                $size = min($size, CampaignChannels::rate($type));
+            }
+        }
+
+        return max(1, $size);
+    }
+
     /** Resolve the audience, claim recipients (queued) and queue one delayed job per chunk. */
     public function prepareDispatch(string $campaignId): void
     {
@@ -53,9 +70,8 @@ class CampaignDispatcher
             return;
         }
 
-        $business = Business::query()->find($campaign->business_id);
-        if (! $business || ! $business->isChannelConnected()) {
-            $this->failCampaign($campaign, 'no connected WhatsApp account');
+        if (! app(CampaignChannels::class)->canSend($campaign)) {
+            $this->failCampaign($campaign, $campaign->isMultiChannel() ? 'none of the campaign channels can send' : 'no connected WhatsApp account');
 
             return;
         }
@@ -81,7 +97,7 @@ class CampaignDispatcher
         // Claim before queueing so a redelivered dispatch job cannot queue anyone twice.
         $pending()->update(['status' => CampaignContact::STATUS_QUEUED]);
 
-        $chunks = array_chunk($ids, self::chunkSize());
+        $chunks = array_chunk($ids, self::chunkSizeFor($campaign));
         foreach ($chunks as $index => $chunk) {
             $job = new SendCampaignChunk($campaign->business_id, $campaign->id, $chunk, $index, count($chunks));
             dispatch($index > 0 ? $job->delay(now()->addSeconds($index)) : $job);
@@ -116,6 +132,9 @@ class CampaignDispatcher
     /** Send to one recipient and record the outcome on its row: 'sent' | 'failed' | 'skipped'. */
     public function sendRecipient(CampaignContact $recipient, Campaign $campaign, ?MessageTemplate $template, ?User $sender): string
     {
+        if ($campaign->isMultiChannel()) {
+            return app(CampaignCascade::class)->send($recipient, $campaign, $template, $sender);
+        }
         $contact = $recipient->contact;
         $skip = match (true) {
             ! $contact || AudienceResolver::normalizeNumber($contact->wa_id) === null => 'invalid_phone',
@@ -302,9 +321,10 @@ class CampaignDispatcher
 
     private function assertCanSend(Campaign $campaign): void
     {
-        $business = Business::query()->find($campaign->business_id);
-        if (! $business || ! $business->isChannelConnected()) {
-            throw new CampaignException('No connected WhatsApp number is available to send from.');
+        if (! app(CampaignChannels::class)->canSend($campaign)) {
+            throw new CampaignException($campaign->isMultiChannel()
+                ? 'None of this campaign\'s channels can send right now. Connect or switch one on in Settings, Channels.'
+                : 'No connected WhatsApp number is available to send from.');
         }
     }
 }

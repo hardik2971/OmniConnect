@@ -8,6 +8,7 @@ use App\Models\ChannelConnection;
 use App\Models\Conversation;
 use App\Services\Channels\ChannelDriver;
 use App\Services\Channels\SmsDriver;
+use App\Services\Social\Comments\CommentAutomationService;
 use App\Support\ApiResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -56,6 +57,9 @@ class ChannelWebhookController extends Controller
         $payload = json_decode($raw, true);
         $type = ['page' => Conversation::MESSENGER, 'instagram' => Conversation::INSTAGRAM][$payload['object'] ?? ''] ?? null;
         foreach ($type ? ($payload['entry'] ?? []) : [] as $entry) {
+            if (! empty($entry['changes']) && is_array($entry['changes'])) {
+                CommentAutomationService::route($type, $entry); // comments on posts: Comment to DM
+            }
             $c = empty($entry['messaging']) ? null : ChannelConnection::withoutGlobalScopes()->where('type', $type)
                 ->where('external_id', (string) ($entry['id'] ?? ''))->where('status', ChannelConnection::CONNECTED)->first();
             if ($c) {

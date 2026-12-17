@@ -3,6 +3,9 @@
 namespace App\Services\Analytics;
 
 use App\Models\Business;
+use App\Models\Conversation;
+use App\Models\User;
+use App\Services\Inbox\ChannelAccess;
 use App\Support\Tenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +38,19 @@ class InboxAnalyticsService
             'team_id' => ! empty($q['team_id']) ? (string) $q['team_id'] : null,
             'operator_ids' => AnalyticsSupport::idList($q['operator_ids'] ?? null),
             'whatsapp_number_id' => ! empty($q['whatsapp_number_id']) ? (string) $q['whatsapp_number_id'] : null,
+            'access_sql' => $this->accessSql(),
         ];
+    }
+
+    /** A teammate limited to some channels only sees those chats in the reports (null = no limit). */
+    private function accessSql(): ?string
+    {
+        $user = auth()->user();
+        if (! $user instanceof User || app(ChannelAccess::class)->restriction($user) === null) {
+            return null;
+        }
+
+        return Conversation::withTrashed()->accessibleBy($user)->select('conversations.id')->toRawSql();
     }
 
     private function quote(string $value): string
@@ -52,6 +67,9 @@ class InboxAnalyticsService
         }
         if ($f['operator_ids']) {
             $parts[] = 'c.assignee_id IN ('.implode(',', array_map(fn ($id) => $this->quote($id), $f['operator_ids'])).')';
+        }
+        if (! empty($f['access_sql'])) {
+            $parts[] = 'c.id IN ('.$f['access_sql'].')';
         }
 
         // whatsapp_number_id: each tenant maps to exactly one number → no further filter.

@@ -21,6 +21,7 @@ class OtpMail extends Mailable
             'password_reset' => 'Reset your password',
             'two_factor_login' => 'Your two-step verification code',
             'two_factor_setup' => 'Confirm two-step verification',
+            'email_change' => 'Confirm your new sign-in email',
         ];
 
         return new Envelope(subject: config('app.name').' — '.($subjects[$this->purpose] ?? 'Your verification code'));

@@ -4,14 +4,18 @@ namespace App\Http\Controllers\Api\V1\Campaigns;
 
 use App\Exceptions\WhatsAppException;
 use App\Http\Controllers\Controller;
+use App\Models\MediaUpload;
 use App\Models\MetaAdAccount;
+use App\Models\MetaAdDraft;
 use App\Services\Ads\MetaAdsService;
 use App\Services\Connectors\ConnectorException;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** /ads: Meta ad accounts, campaigns and results. */
 class AdsController extends Controller
@@ -63,6 +67,22 @@ class AdsController extends Controller
         return $this->run(fn () => ApiResponse::success($this->ads->campaign($id, $this->days($request))));
     }
 
+    /** Every ad set of the account, across campaigns. */
+    public function adSets(Request $request): JsonResponse
+    {
+        [$a, $days, $fresh] = $this->scope($request);
+
+        return $this->run(fn () => ApiResponse::success(['account' => $this->account($a), 'days' => $days, 'ad_sets' => $this->ads->adSets($a, $days, $fresh)]));
+    }
+
+    /** Every ad of the account, across campaigns and ad sets. */
+    public function adsList(Request $request): JsonResponse
+    {
+        [$a, $days, $fresh] = $this->scope($request);
+
+        return $this->run(fn () => ApiResponse::success(['account' => $this->account($a), 'days' => $days, 'ads' => $this->ads->ads($a, $days, $fresh)]));
+    }
+
     public function analytics(Request $request): JsonResponse
     {
         [$a, $days, $fresh] = $this->scope($request);
@@ -80,15 +100,32 @@ class AdsController extends Controller
             // Meta bans accounts that hide these topics, so the person has to answer.
             'special_ad_category' => ['present', 'nullable', Rule::in(['HOUSING', 'EMPLOYMENT', 'FINANCIAL_PRODUCTS_SERVICES', 'ISSUES_ELECTIONS_POLITICS'])],
             'headline' => 'required|string|max:80', 'text' => 'required|string|max:2000',
-            'image' => 'required|file|mimes:jpg,jpeg,png|max:8192',
+            // A new picture, or the one saved with a draft.
+            'image' => 'required_without:media_id|file|mimes:jpg,jpeg,png|max:8192', 'media_id' => 'nullable|uuid',
+            'draft_id' => 'nullable|uuid',
         ]);
         $a = MetaAdAccount::findOrFail($data['account_id']);
-        $data['image'] = $request->file('image')->getContent();
+        $draft = empty($data['draft_id']) ? null : MetaAdDraft::findOrFail($data['draft_id']);
+        if ($request->hasFile('image')) {
+            $data['image'] = $request->file('image')->getContent();
+        } else {
+            $media = MediaUpload::where('media_type', 'image')->findOrFail($data['media_id']);
+            $data['image'] = $media->disk === 'meta' ? null : Storage::disk($media->disk)->get($media->path);
+            if (! $data['image']) {
+                throw ValidationException::withMessages(['image' => 'The picture of this draft is gone. Choose it again.']);
+            }
+        }
+        unset($data['media_id'], $data['draft_id']);
         if (! empty($data['ends_at'])) {
             $data['ends_at'] = Carbon::parse($data['ends_at'])->toIso8601String();
         }
 
-        return $this->run(fn () => ApiResponse::created(['id' => $this->ads->create($a, $data)], 'Campaign created. It is switched off until you turn it on.'));
+        return $this->run(function () use ($a, $data, $draft) {
+            $id = $this->ads->create($a, $data);
+            $draft?->delete();
+
+            return ApiResponse::created(['id' => $id], 'Campaign created. It is switched off until you turn it on.');
+        });
     }
 
     public function status(Request $request, string $id): JsonResponse

@@ -1,6 +1,12 @@
 import { http } from "@/lib/http"
+import type { EmailSettings } from "@/api/email.api"
 
-export type OutsideChannel = "telegram" | "sms" | "messenger" | "instagram"
+export type OutsideChannel = "telegram" | "sms" | "messenger" | "instagram" | "email"
+
+/** Email channel settings in `credentials`: servers, ports and user names in full, passwords masked. */
+export type EmailCredentialKey =
+  | "from_name" | "smtp_host" | "smtp_port" | "smtp_encryption" | "smtp_username" | "smtp_password"
+  | "imap_host" | "imap_port" | "imap_encryption" | "imap_username" | "imap_password"
 
 export interface ChannelConnection {
   id: string
@@ -8,10 +14,18 @@ export interface ChannelConnection {
   type_label: string
   name: string
   external_id: string
-  details: { link?: string; username?: string; page_name?: string; phone_number?: string }
+  details: { link?: string; username?: string; page_name?: string; phone_number?: string; email?: string; smtp_host?: string; imap_host?: string }
   last_error: string | null
   last_inbound_at: string | null
   created_at: string
+  /** Off: messages still arrive, but nothing is sent and no automation answers. */
+  is_enabled: boolean
+  /** Saved keys, masked (last four characters only). */
+  credentials: Partial<Record<"bot_token" | "account_sid" | "auth_token" | EmailCredentialKey, string | null>>
+  /** Telegram and SMS: where the service sends messages. Null for Messenger and Instagram. */
+  webhook_url: string | null
+  /** Email: when the mailbox was last read (it is read every two minutes). */
+  last_checked_at?: string | null
 }
 
 /** GET /channels */
@@ -23,12 +37,16 @@ export interface ChannelsOverview {
   available: Record<OutsideChannel, boolean>
 }
 
-export type ConnectChannelBody = { type: OutsideChannel; name?: string } & Partial<Record<"bot_token" | "account_sid" | "auth_token" | "phone_number" | "page_id", string>>
+export type ConnectChannelBody = { type: OutsideChannel; name?: string } & Partial<Record<"bot_token" | "account_sid" | "auth_token" | "phone_number" | "page_id", string>> & EmailSettings
+
+/** PATCH /channels/{id}. Key fields replace the saved ones (checked, webhook registered again). */
+export type UpdateChannelBody = { name?: string; is_enabled?: boolean } & Partial<Record<"bot_token" | "account_sid" | "auth_token", string>> & EmailSettings
 
 export const channelsApi = {
   overview: () => http.get<ChannelsOverview>("/channels"),
   connect: (body: ConnectChannelBody) => http.post<ChannelConnection>("/channels", body),
   rename: (id: string, name: string) => http.patch<ChannelConnection>(`/channels/${id}`, { name }),
+  update: (id: string, body: UpdateChannelBody) => http.patch<ChannelConnection>(`/channels/${id}`, body),
   remove: (id: string) => http.delete(`/channels/${id}`),
 }
 

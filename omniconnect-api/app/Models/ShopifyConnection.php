@@ -22,6 +22,10 @@ class ShopifyConnection extends TenantModel
             'product_sync_started_at' => 'datetime',
             'product_sync_progress_at' => 'datetime',
             'products_synced_at' => 'datetime',
+            'order_sync_started_at' => 'datetime',
+            'order_sync_progress_at' => 'datetime',
+            'orders_synced_at' => 'datetime',
+            'order_sync_count' => 'integer',
         ];
     }
 

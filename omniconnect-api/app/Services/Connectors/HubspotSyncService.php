@@ -6,6 +6,7 @@ use App\Jobs\Connectors\SyncHubspotContact;
 use App\Models\Contact;
 use App\Models\HubspotConnection;
 use App\Models\HubspotContactLink;
+use App\Services\Connectors\Crm\CrmFieldMapping;
 use App\Support\Tenant;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
@@ -27,11 +28,39 @@ class HubspotSyncService
     /** Called for every saved contact (see Contact::booted). New contacts are sent by the SyncContactToHubspot listener. */
     public static function contactSaved(Contact $c): void
     {
-        if (self::$importing || ! $c->wasChanged(['name', 'country_code', 'phone', 'wa_id'])
-            || ! HubspotConnection::withoutGlobalScope('business')->where('business_id', $c->business_id)->exists()) {
+        $base = ['name', 'country_code', 'phone', 'wa_id'];
+        if (self::$importing || ! $c->wasChanged([...$base, ...CrmFieldMapping::EXTRA_CONTACT_COLUMNS])) {
+            return;
+        }
+        $conn = HubspotConnection::withoutGlobalScope('business')->where('business_id', $c->business_id)->first(['id', 'field_map']);
+        // Other fields only matter when the workspace's own mapping sends them.
+        if (! $conn || (! $c->wasChanged($base) && empty($conn->field_map))) {
             return;
         }
         SyncHubspotContact::dispatch($c->business_id, $c->id)->afterCommit();
+    }
+
+    /** The workspace's custom field mapping, or null for the built-in name + phone matching. */
+    private function fieldMap(): ?array
+    {
+        $map = HubspotConnection::query()->value('field_map');
+
+        return is_array($map) && $map !== [] ? $map : null;
+    }
+
+    private static function properties(?array $map): array
+    {
+        return $map ? CrmFieldMapping::targets($map) : HubspotContactService::SYNCED_PROPERTIES;
+    }
+
+    /** Fields a custom mapping brings in besides name and number. Empty ones in HubSpot never clear ours. */
+    private static function extra(?Contact $contact, array $extra): array
+    {
+        if (isset($extra['attributes'])) {
+            $extra['attributes'] = array_merge($contact?->attributes ?? [], $extra['attributes']);
+        }
+
+        return $extra;
     }
 
     private static function tally(): array
@@ -59,11 +88,14 @@ class HubspotSyncService
     /** HubSpot → OmniConnect for one contact. @return string updated|linked|skipped */
     public function upsertFromHubspot(array $hsContact): string
     {
-        $local = HubspotContactService::fromHubspotProperties($hsContact['properties'] ?? []);
+        $map = $this->fieldMap();
+        $props = $hsContact['properties'] ?? [];
+        $local = $map ? CrmFieldMapping::fromHubspot($props, $map) : HubspotContactService::fromHubspotProperties($props);
         if (! $local) {
             return 'skipped';
         }
-        $hash = HubspotContactService::fingerprint($local);
+        $hash = $map ? CrmFieldMapping::hubspotFingerprint($props, $map) : HubspotContactService::fingerprint($local);
+        $extra = $local['extra'] ?? [];
         $hubspotId = (string) $hsContact['id'];
 
         $link = HubspotContactLink::query()->where('hubspot_contact_id', $hubspotId)->first();
@@ -81,7 +113,7 @@ class HubspotSyncService
                 try {
                     $contact->update(['name' => $local['name']] + ($clash ? [] : [
                         'country_code' => $local['country_code'], 'phone' => $local['phone'], 'wa_id' => $waId,
-                    ]));
+                    ]) + self::extra($contact, $extra));
                 } finally {
                     self::$importing = false;
                 }
@@ -96,7 +128,7 @@ class HubspotSyncService
             $contact = Contact::create([
                 'name' => $local['name'], 'country_code' => $local['country_code'], 'phone' => $local['phone'],
                 'wa_id' => $waId, 'source' => self::CONTACT_SOURCE,
-            ]);
+            ] + self::extra(null, $extra));
             DomainEvents::contactCreated($contact);
         }
         $this->recordLink($contact->id, $hubspotId, $hash, 'import');
@@ -114,8 +146,10 @@ class HubspotSyncService
         if ($local['country_code'] === '') {
             [$local['country_code'], $local['phone']] = PhoneNumber::split((string) $contact->wa_id);
         }
-        $hash = HubspotContactService::fingerprint($local);
-        $props = HubspotContactService::toHubspotProperties($local);
+        $map = $this->fieldMap();
+        $e164 = HubspotContactService::toE164($local['country_code'], $local['phone']);
+        $props = $map ? CrmFieldMapping::record(CrmFieldMapping::HUBSPOT, $contact, $map, $e164) : HubspotContactService::toHubspotProperties($local);
+        $hash = $map ? CrmFieldMapping::fingerprint($props) : HubspotContactService::fingerprint($local);
         $businessId = Tenant::idOrFail();
 
         $link = HubspotContactLink::query()->where('contact_id', $contact->id)->first();
@@ -133,7 +167,7 @@ class HubspotSyncService
             }
         }
 
-        $found = $this->hubspot->searchByPhone($businessId, HubspotContactService::toE164($local['country_code'], $local['phone']));
+        $found = $this->hubspot->searchByPhone($businessId, $e164, CrmFieldMapping::phoneTarget($map), self::properties($map));
         if ($found) {
             $owned = HubspotContactLink::query()->where('hubspot_contact_id', (string) $found['id'])->first();
             if ($owned && $owned->contact_id !== $contact->id) {
@@ -155,10 +189,11 @@ class HubspotSyncService
     {
         $businessId = Tenant::idOrFail();
         $summary = ['imported' => self::tally(), 'exported' => self::tally()];
+        $properties = self::properties($this->fieldMap());
 
         $after = null;
         do {
-            $page = $this->hubspot->list($businessId, $after);
+            $page = $this->hubspot->list($businessId, $after, $properties);
             foreach ($page['results'] as $hs) {
                 try {
                     $summary['imported'][$this->upsertFromHubspot($hs)]++;
@@ -216,7 +251,7 @@ class HubspotSyncService
     /** Webhook: pull one HubSpot contact in. */
     public function pullContact(string $hubspotId): void
     {
-        $contact = $this->hubspot->get(Tenant::idOrFail(), $hubspotId);
+        $contact = $this->hubspot->get(Tenant::idOrFail(), $hubspotId, self::properties($this->fieldMap()));
         if ($contact) {
             $this->upsertFromHubspot($contact);
         }

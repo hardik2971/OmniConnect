@@ -65,6 +65,9 @@ class MessageFormatter
             'referral' => is_array($payload['referral'] ?? null) ? array_intersect_key($payload['referral'], array_flip(['source_type', 'source_id', 'headline', 'body'])) : null,
             'location' => $payload['location'] ?? null,
             'contacts' => $payload['contacts'] ?? null,
+            // Email chats: the headers; the HTML itself is fetched with GET /email/messages/{id}/html.
+            'email' => is_array($payload['email'] ?? null) ? array_intersect_key($payload['email'], array_flip(['subject', 'from', 'from_name', 'to', 'cc', 'automated', 'attachment']))
+                + ['has_html' => ! empty($payload['email']['html'])] : null,
             'reactions' => $m->reactions ?: null,
             'reply_to_id' => $replyToId,
             'reply_to' => $reply ? ['id' => $reply->id, 'text' => $reply->text, 'type' => $reply->type, 'direction' => $reply->direction === 'inbound' ? 'in' : 'out'] : null,

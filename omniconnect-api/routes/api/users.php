@@ -15,6 +15,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('us
     Route::get('{id}', [UserController::class, 'show'])->whereUuid('id');
 
     Route::middleware('role:administrator')->group(function () {
+        Route::get('channel-options', [UserController::class, 'channelOptions']);
         Route::post('/', [UserController::class, 'store']);
         Route::patch('{id}', [UserController::class, 'update'])->whereUuid('id');
         Route::delete('{id}', [UserController::class, 'destroy'])->whereUuid('id');

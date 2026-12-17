@@ -15,7 +15,7 @@ class PhoneLine extends TenantModel
 
     protected function casts(): array
     {
-        return ['credentials' => 'encrypted:array'];
+        return ['credentials' => 'encrypted:array', 'record_calls' => 'boolean'];
     }
 
     public function bot(): BelongsTo

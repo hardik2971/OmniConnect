@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/auth-store"
 const PAGES: { label: string; href: string; module: AppModule }[] = [
   { label: "WhatsApp calls", href: "/calling", module: "inbox" },
   { label: "Phone calls", href: "/calling/phone", module: "inbox" },
+  { label: "Live calls", href: "/calling/live", module: "inbox" },
   { label: "Voice bots", href: "/calling/voice-bots", module: "automation" },
   { label: "Voice campaigns", href: "/calling/voice-campaigns", module: "campaigns" },
   { label: "Phone numbers", href: "/calling/numbers", module: "settings" },

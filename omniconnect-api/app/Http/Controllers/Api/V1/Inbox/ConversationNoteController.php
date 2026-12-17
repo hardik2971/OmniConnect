@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Inbox;
 use App\Http\Controllers\Api\V1\CrudController;
 use App\Models\Conversation;
 use App\Models\ConversationNote;
+use App\Services\Inbox\ChannelAccess;
 use App\Support\ApiResponse;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -41,15 +42,18 @@ class ConversationNoteController extends CrudController
     {
         // Notes from before a chat was deleted stay hidden, like its messages.
         return parent::query($request)->whereNotExists(fn ($q) => $q->from('conversations as hc')
-            ->whereColumn('hc.id', 'conversation_notes.conversation_id')->whereColumn('hc.history_from', '>=', 'conversation_notes.created_at'));
+            ->whereColumn('hc.id', 'conversation_notes.conversation_id')->whereColumn('hc.history_from', '>=', 'conversation_notes.created_at'))
+            ->when(app(ChannelAccess::class)->restriction($request->user()) !== null, fn ($q) => $q // limited to some channels
+                ->whereIn('conversation_notes.conversation_id', Conversation::withTrashed()->accessibleBy($request->user())->select('conversations.id')));
     }
 
     protected function beforeSave(Request $request, Model $record, array $data): array
     {
         if (! $record->exists) {
-            Conversation::findOrFail($data['conversation_id']);
+            Conversation::accessibleBy($request->user())->findOrFail($data['conversation_id']);
             $data['user_id'] = $request->user()->id;
         } else {
+            $this->ensureChat($request, $record);
             $this->authorizeAuthor($request, $record);
         }
 
@@ -59,6 +63,7 @@ class ConversationNoteController extends CrudController
     public function destroy(Request $request, string $id): JsonResponse
     {
         $note = ConversationNote::findOrFail($id);
+        $this->ensureChat($request, $note);
         $this->authorizeAuthor($request, $note);
         $note->delete();
 
@@ -76,6 +81,12 @@ class ConversationNoteController extends CrudController
             'created_at' => $record->created_at?->toIso8601String(),
             'updated_at' => $record->updated_at?->toIso8601String(),
         ];
+    }
+
+    /** 404 for a note on a chat in a channel this member may not open. */
+    private function ensureChat(Request $request, Model $note): void
+    {
+        Conversation::withTrashed()->accessibleBy($request->user())->findOrFail($note->conversation_id);
     }
 
     private function authorizeAuthor(Request $request, Model $note): void

@@ -7,6 +7,7 @@ use App\Models\Business;
 use App\Models\BusinessUser;
 use App\Models\User;
 use App\Services\AI\AiImageService;
+use App\Services\AI\AiProviderResolver;
 use App\Services\AI\ClaudeClient;
 use App\Services\Users\DefaultTeamService;
 use App\Support\Timezones;
@@ -130,7 +131,7 @@ class AuthService
             'user' => $user->only(['id', 'name', 'email', 'country_code', 'phone_number', 'avatar_url', 'language', 'is_email_verified', 'last_login_at']) + ['is_support_agent' => $user->isSupportAgent()],
             'business' => $membership?->business,
             'roles' => $membership?->roles ?? [],
-            'features' => self::features(),
+            'features' => self::features($membership ? $businessId : null),
         ];
     }
 
@@ -140,10 +141,11 @@ class AuthService
      *
      * @return array{ai_enabled: bool, ai_image_enabled: bool, signup_email_otp: bool}
      */
-    public static function features(): array
+    public static function features(?string $businessId = null): array
     {
         return [
-            'ai_enabled' => app(ClaudeClient::class)->isConfigured(),
+            // In a workspace: the platform's AI or the workspace's own AI key (Settings → AI providers).
+            'ai_enabled' => $businessId ? app(AiProviderResolver::class)->resolve(null, $businessId) !== null : app(ClaudeClient::class)->isConfigured(),
             'ai_image_enabled' => AiImageService::isConfigured(),
             'signup_email_otp' => self::signupOtpRequired(),
         ];

@@ -21,12 +21,71 @@ import { ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
 import { CampaignFunnel, CampaignStatusBadge, audienceLabel } from "@/components/campaigns/campaign-stats"
 import { CopyButton } from "@/components/shared/copy-button"
+import { channelMeta, reasonLabel } from "@/components/campaigns/campaign-channels"
 import { exampleText } from "@/components/campaigns/message-composer"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { browserTimezone } from "@/lib/timezones"
 import { cn, formatDate, formatNumber, humanize } from "@/lib/utils"
-import type { CampaignRecipient } from "@/types/models"
+import type { Campaign, CampaignRecipient } from "@/types/models"
+
+/** Per channel of a campaign on several channels: who it reached, and who was passed on. */
+function ChannelBreakdown({ c }: { c: Campaign }) {
+  const stats = new Map((c.channel_stats?.channels ?? []).map((s) => [s.key, s]))
+  return (
+    <Card className="mb-6">
+      <CardHeader
+        title="By channel"
+        description={`Tried in this order. ${formatNumber(c.channel_stats?.via_fallback ?? 0)} reached through a fallback channel.`}
+      />
+      <CardBody className="overflow-x-auto p-0">
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs text-muted">
+            <tr className="border-b border-border">
+              <th className="px-4 py-2 font-medium">Channel</th>
+              <th className="px-4 py-2 text-right font-medium">Sent</th>
+              <th className="px-4 py-2 text-right font-medium">Delivered</th>
+              <th className="px-4 py-2 text-right font-medium">Read</th>
+              <th className="px-4 py-2 text-right font-medium">Failed</th>
+              <th className="px-4 py-2 text-right font-medium">Skipped</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(c.channels ?? []).map((ch, i) => {
+              const s = stats.get(ch.key)
+              const { label, icon: Icon } = channelMeta(ch.channel)
+              return (
+                <tr key={ch.key} className="border-b border-border last:border-0">
+                  <td className="px-4 py-2.5">
+                    <span className="flex items-center gap-2">
+                      <span className="w-4 text-xs tabular-nums text-muted">{i + 1}</span>
+                      <Icon className="size-4 text-muted" />
+                      <span className="font-medium">{ch.name ?? "Removed channel"}</span>
+                      <span className="text-xs text-muted">{label}</span>
+                      {!ch.available && <span className="text-xs text-warning">{reasonLabel(ch.reason)}</span>}
+                    </span>
+                  </td>
+                  {(["sent", "delivered", "read", "failed", "skipped"] as const).map((k) => (
+                    <td key={k} className="px-4 py-2.5 text-right font-display tabular-nums">
+                      {formatNumber(s?.[k] ?? 0)}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </CardBody>
+    </Card>
+  )
+}
+
+/** The channels a recipient's message went through, as one line. */
+function attemptsNote(r: CampaignRecipient, names: Map<string, string>): string | null {
+  const passed = (r.attempts ?? []).filter((a) => a.outcome !== "sent")
+  if (!passed.length) return null
+  return passed.map((a) => `${names.get(a.channel ?? "") ?? channelMeta(a.channel_type).label}: ${a.reason ? reasonLabel(a.reason) : (a.error_message ?? "failed")}`).join("; ")
+}
 
 export function CampaignDetailsView() {
   const id = useSearchParams().get("id") ?? ""
@@ -63,6 +122,8 @@ export function CampaignDetailsView() {
   const written = c?.reach_method === "session_message" ? (c.message_body ?? "") : null
   const total = c?.total_recipients ?? 0
   const handled = (c?.sent_count ?? 0) + (c?.failed_count ?? 0) + (c?.skipped_count ?? 0)
+  const multi = (c?.channels?.length ?? 0) > 1 || (c?.channels?.[0]?.key ?? "whatsapp") !== "whatsapp"
+  const names = new Map((c?.channels ?? []).map((ch) => [ch.key, ch.name ?? channelMeta(ch.channel).label]))
 
   return (
     <>
@@ -132,6 +193,14 @@ export function CampaignDetailsView() {
                 <dd>{c.campaign_type === "drip" ? "Drip series" : "One-time broadcast"}</dd>
                 <dt className="text-muted">Audience</dt>
                 <dd>{audienceLabel(c)}</dd>
+                <dt className="text-muted">Channels</dt>
+                <dd>{(c.channels ?? []).map((ch) => ch.name ?? "Removed channel").join(", then ") || "WhatsApp"}</dd>
+                {c.fallback_after_minutes ? (
+                  <>
+                    <dt className="text-muted">Undelivered after</dt>
+                    <dd>{formatNumber(c.fallback_after_minutes)} minutes, next channel</dd>
+                  </>
+                ) : null}
                 <dt className="text-muted">Language</dt>
                 <dd>{c.template_language ?? c.message_template?.language ?? "—"}</dd>
                 <dt className="text-muted">Scheduled for</dt>
@@ -175,6 +244,8 @@ export function CampaignDetailsView() {
         )}
       </div>
 
+      {c && multi && <ChannelBreakdown c={c} />}
+
       <h2 className="mb-3 text-lg font-semibold">Recipients</h2>
       <DataTable<CampaignRecipient>
         rows={recipients.items}
@@ -217,6 +288,23 @@ export function CampaignDetailsView() {
               </span>
             ),
           },
+          ...(multi
+            ? [
+                {
+                  key: "channel",
+                  header: "Channel",
+                  cell: (r: CampaignRecipient) => {
+                    const { icon: Icon } = channelMeta(r.channel_type)
+                    return (
+                      <span className="flex items-center gap-1.5 text-[13px]">
+                        <Icon className="size-3.5 text-muted" />
+                        {names.get(r.channel ?? "") ?? channelMeta(r.channel_type).label}
+                      </span>
+                    )
+                  },
+                },
+              ]
+            : []),
           { key: "status", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
           { key: "sent_at", header: "Sent", hideOnMobile: true, cell: (r) => <span className="text-muted">{formatDate(r.sent_at, true)}</span> },
           { key: "read_at", header: "Read", hideOnMobile: true, cell: (r) => <span className="text-muted">{formatDate(r.read_at, true)}</span> },
@@ -234,7 +322,13 @@ export function CampaignDetailsView() {
                   </Button>
                 </span>
               ) : r.status === "skipped" ? (
-                <span className="text-xs text-muted">{r.skip_reason === "window_closed" ? "Didn't write in the last 24 hours" : humanize(r.skip_reason ?? "skipped")}</span>
+                <span className="text-xs text-muted" title={attemptsNote(r, names) ?? undefined}>
+                  {r.skip_reason === "window_closed" ? "Didn't write in the last 24 hours" : reasonLabel(r.skip_reason) || humanize(r.skip_reason ?? "skipped")}
+                </span>
+              ) : attemptsNote(r, names) ? (
+                <span className="block max-w-[260px] truncate text-xs text-muted" title={attemptsNote(r, names) ?? undefined}>
+                  Fallback. {attemptsNote(r, names)}
+                </span>
               ) : null,
           },
         ]}

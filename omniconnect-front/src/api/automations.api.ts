@@ -227,7 +227,8 @@ export const aiApi = {
   triggerConversation: (body: { conversation_id: string }) => http.post("/ai/agent/trigger-conversation", body),
   rewrite: (body: { text: string; tone: RewriteTone }) => http.post<{ text: string }>("/ai/agent/rewrite", body),
   suggestReply: (body: { conversation_id: string }) =>
-    http.post<{ available: boolean; hasKnowledge: boolean; suggestion: string }>("/ai/agent/suggest-reply", body),
+    /** `suggestions` holds up to 3 options; `suggestion` is the first (kept for older callers). */
+    http.post<{ available: boolean; hasKnowledge: boolean; suggestion: string; suggestions?: string[] }>("/ai/agent/suggest-reply", body),
 }
 
 /** Tones of `POST /ai/agent/rewrite`. */

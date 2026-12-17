@@ -32,25 +32,18 @@ class ZohoClient extends CrmClient
 
     public function create(ConnectedAccount $a, array $fields): string
     {
-        return (string) $this->saved($this->call($a, 'POST', self::API, ['json' => ['data' => [$this->record($fields)]]]))['id'];
+        return (string) $this->saved($this->call($a, 'POST', self::API, ['json' => ['data' => [$fields]]]))['id'];
     }
 
     public function update(ConnectedAccount $a, string $id, array $fields): bool
     {
-        $res = $this->call($a, 'PUT', self::API.'/'.rawurlencode($id), ['json' => ['data' => [$this->record($fields)]]]);
+        $res = $this->call($a, 'PUT', self::API.'/'.rawurlencode($id), ['json' => ['data' => [$fields]]]);
         if ($res->status() === 404 || $res->json('data.0.code') === 'INVALID_DATA' && $res->json('data.0.details.api_name') === 'id') {
             return false;
         }
         $this->saved($res);
 
         return true;
-    }
-
-    private function record(array $f): array
-    {
-        [$first, $last] = self::names($f['name']);
-
-        return array_filter(['First_Name' => $first, 'Last_Name' => $last, 'Mobile' => $f['phone'], 'Email' => $f['email']], fn ($v) => $v !== null && $v !== '');
     }
 
     /** Zoho reports each record's own result inside a successful answer. */

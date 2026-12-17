@@ -134,7 +134,7 @@ TXT;
 
     public static function isConfigured(): bool
     {
-        return app(ClaudeClient::class)->isConfigured();
+        return app(ClaudeClient::class)->for('flows')->isConfigured();
     }
 
     /**
@@ -146,7 +146,7 @@ TXT;
     {
         $goal = mb_substr(trim($goal), 0, self::MAX_INPUT_CHARS);
         $language = $language ?: self::DEFAULT_LANGUAGE;
-        $raw = app(ClaudeClient::class)->complete(
+        $raw = app(ClaudeClient::class)->for('flows')->complete(
             self::SYSTEM_PROMPT,
             [['role' => 'user', 'content' => "GOAL: {$goal}\nLanguage code: {$language} (write all user-facing text in this language)."]],
             2048,
@@ -175,7 +175,7 @@ TXT;
                     : ['locked' => true] + array_filter(['label' => $n['label'] ?? null])))->values()->all(),
             'edges' => array_map(fn (array $e) => ['source_key' => $e['source_node_id'], 'target_key' => $e['target_node_id'], 'condition_value' => $e['condition_value'] ?? null], $edges),
         ];
-        $raw = app(ClaudeClient::class)->complete(
+        $raw = app(ClaudeClient::class)->for('flows')->complete(
             self::SYSTEM_PROMPT.self::EDIT_PROMPT,
             [['role' => 'user', 'content' => "CURRENT FLOW:\n".json_encode($current, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)."\n\nINSTRUCTION: ".trim($instruction)]],
             8192,

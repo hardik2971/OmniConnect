@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Campaigns;
 
 use App\Http\Controllers\Controller;
 use App\Models\Campaign;
+use App\Services\Campaigns\CampaignChannels;
 use App\Services\Campaigns\CampaignDispatcher;
 use App\Services\Campaigns\CampaignException;
 use App\Services\Campaigns\CampaignService;
@@ -27,7 +28,7 @@ class CampaignController extends Controller
             'order' => ['sometimes', 'nullable', Rule::in(['asc', 'desc'])],
             'status' => ['sometimes', 'nullable', Rule::in(Campaign::STATUSES)],
             'type' => ['sometimes', 'nullable', Rule::in(['single_send', 'drip'])],
-            'channel' => ['sometimes', 'nullable', Rule::in(['whatsapp'])],
+            'channel' => ['sometimes', 'nullable', Rule::in(CampaignService::channelTypes())],
             'from' => ['sometimes', 'nullable', 'date'],
             'to' => ['sometimes', 'nullable', 'date'],
             'page' => ['sometimes', 'integer', 'min:1'],
@@ -42,6 +43,12 @@ class CampaignController extends Controller
         $rows = collect($this->campaigns->transformMany($page->items()))->keyBy('id');
 
         return ApiResponse::paginated($page, 'Campaigns fetched successfully.', fn ($c) => $rows[$c->id]);
+    }
+
+    /** The channels a campaign can send on, and who each one reaches. */
+    public function channels(CampaignChannels $channels): JsonResponse
+    {
+        return ApiResponse::success($channels->options(), 'Campaign channels fetched successfully.');
     }
 
     public function limits(): JsonResponse

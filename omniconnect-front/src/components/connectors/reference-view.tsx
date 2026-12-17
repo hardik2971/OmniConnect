@@ -86,6 +86,24 @@ function snippets(e: Endpoint, base: string, body: unknown, json: boolean): Reco
     cURL: [`curl -X ${method} "${url}"`, `  -H "Authorization: Bearer YOUR_TOKEN"`, ...(json && quoted ? [`  -H "Content-Type: application/json"`, `  -d '${quoted}'`] : [])].join(" \\\n"),
     JavaScript: `const res = await fetch("${url}", {\n  method: "${method}",\n  headers: {\n    Authorization: "Bearer YOUR_TOKEN",${json && text ? `\n    "Content-Type": "application/json",` : ""}\n  },${json && text ? `\n  body: JSON.stringify(${text.replace(/\n/g, "\n  ")}),` : ""}\n})\nconst data = await res.json()`,
     Python: `import json, requests\n\nres = requests.${e.method}(\n    "${url}",\n    headers={"Authorization": "Bearer YOUR_TOKEN"},${json && text ? `\n    json=json.loads("""${text}"""),` : ""}\n)\nprint(res.json())`,
+    PHP: [
+      "<?php",
+      "",
+      ...(json && text ? ["$body = <<<'JSON'", text, "JSON;", ""] : []),
+      `$ch = curl_init("${url}");`,
+      "curl_setopt_array($ch, [",
+      `    CURLOPT_CUSTOMREQUEST => "${method}",`,
+      "    CURLOPT_RETURNTRANSFER => true,",
+      "    CURLOPT_HTTPHEADER => [",
+      '        "Authorization: Bearer YOUR_TOKEN",',
+      ...(json && text ? ['        "Content-Type: application/json",'] : []),
+      "    ],",
+      ...(json && text ? ["    CURLOPT_POSTFIELDS => $body,"] : []),
+      "]);",
+      "$data = json_decode(curl_exec($ch), true);",
+      "curl_close($ch);",
+      "print_r($data);",
+    ].join("\n"),
   }
 }
 

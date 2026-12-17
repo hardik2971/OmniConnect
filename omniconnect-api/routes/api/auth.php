@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Auth\AuthController;
+use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\InvitationController;
 use App\Http\Controllers\Api\V1\Auth\OtpController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
@@ -34,6 +35,8 @@ Route::prefix('auth')->group(function () {
         Route::post('select-account', [AuthController::class, 'selectAccount']);
         Route::post('accounts', [AuthController::class, 'createAccount'])->middleware('throttle:5,1');
         Route::put('change-password', [AuthController::class, 'changePassword']);
+        Route::post('change-email', [EmailChangeController::class, 'request'])->middleware('throttle:5,1');
+        Route::post('change-email/confirm', [EmailChangeController::class, 'confirm'])->middleware('throttle:10,1');
 
         Route::get('sessions', [SessionController::class, 'index']);
         Route::post('sessions/revoke-others', [SessionController::class, 'revokeOthers']);

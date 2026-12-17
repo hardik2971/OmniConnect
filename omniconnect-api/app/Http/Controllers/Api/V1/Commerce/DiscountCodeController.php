@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DiscountCode;
 use App\Services\Commerce\CommerceConstants;
 use App\Services\Commerce\DiscountService;
+use App\Services\Shopify\ShopifyException;
 use App\Services\WooCommerce\WooCommerceException;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
@@ -74,6 +75,8 @@ class DiscountCodeController extends Controller
             $this->discounts->delete(DiscountCode::findOrFail($id));
         } catch (WooCommerceException $e) {
             return ApiResponse::error('The code is still in your WooCommerce store, so it was not deleted. '.$e->getMessage(), 409);
+        } catch (ShopifyException $e) {
+            return ApiResponse::error('The code is still in your Shopify store, so it was not deleted. '.$e->getMessage(), 409);
         }
 
         return ApiResponse::success(null, 'Deleted');

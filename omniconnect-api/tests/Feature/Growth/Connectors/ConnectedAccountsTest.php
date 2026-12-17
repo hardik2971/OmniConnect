@@ -92,7 +92,7 @@ class ConnectedAccountsTest extends GrowthTestCase
     {
         $this->createTenant();
         parse_str(parse_url($this->postJson('/api/v1/connected-accounts/zoho/start', [], $this->authHeaders())->assertOk()->json('data.url'), PHP_URL_QUERY), $q);
-        $this->assertSame('ZohoCRM.modules.contacts.ALL,ZohoCRM.org.READ,ZohoSearch.securesearch.READ', $q['scope']);
+        $this->assertSame('ZohoCRM.modules.contacts.ALL,ZohoCRM.org.READ,ZohoSearch.securesearch.READ,ZohoCRM.settings.fields.READ', $q['scope']);
     }
 
     public function test_zoho_renews_its_token_and_reports_errors_inside_good_answers(): void

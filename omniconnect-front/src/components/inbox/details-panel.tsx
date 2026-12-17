@@ -3,14 +3,14 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { RefreshCw, Sparkles, StickyNote, Trash2, UserRound } from "lucide-react"
+import { BellOff, BellRing, Check, RefreshCw, Sparkles, StickyNote, Trash2, UserRound } from "lucide-react"
 import { conversationNotesApi, conversationsApi, conversationTagsApi } from "@/api/inbox.api"
-import { contactsApi } from "@/api/contacts.api"
+import { contactsApi, type ContactBody } from "@/api/contacts.api"
 import { dealsApi } from "@/api/crm.api"
 import { usersApi, teamsApi } from "@/api/settings.api"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { Select, Textarea } from "@/components/ui/input"
+import { Input, Select, Textarea } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { TintDot } from "@/components/crm/crm-shared"
@@ -25,7 +25,8 @@ import { errorMessage } from "@/lib/http"
 import { contactName, contactPhone } from "@/components/inbox/inbox-utils"
 import { formatCurrency, formatDate, humanize, timeAgo } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
-import type { Conversation } from "@/types/models"
+import { LIFECYCLE } from "@/components/contacts/lifecycle"
+import type { Contact, Conversation, LifecycleStage } from "@/types/models"
 
 function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
@@ -106,6 +107,81 @@ function ContactOrders({ contactId }: { contactId: string }) {
   )
 }
 
+/** Edit the contact's name, email and stage, and mute their alerts, without leaving the chat. */
+function ContactEditor({ contactId, conversationId }: { contactId: string; conversationId: string }) {
+  const q = useQuery({ queryKey: ["contact", contactId], queryFn: () => contactsApi.get(contactId) })
+  const invalidate = [["contacts"], ["contact", contactId], ["conversations"], ["conversation", conversationId]]
+  const save = useMutate((body: Partial<ContactBody>) => contactsApi.update(contactId, body), { success: "Contact saved", invalidate })
+  const mute = useMutate((is_muted: boolean) => contactsApi.update(contactId, { is_muted }), {
+    success: (c) => (c.is_muted ? "Alerts for this contact are off" : "Alerts for this contact are on"),
+    invalidate,
+  })
+  const c = q.data
+  return (
+    <Section
+      title="Contact details"
+      action={
+        c && (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={mute.isPending}
+            title={c.is_muted ? "Alerts for this contact are off" : "Stop alerts for this contact's messages"}
+            onClick={() => mute.mutate(!c.is_muted)}
+          >
+            {!mute.isPending && (c.is_muted ? <BellRing /> : <BellOff />)} {c.is_muted ? "Unmute" : "Mute"}
+          </Button>
+        )
+      }
+    >
+      {c ? (
+        // Re-mounts with fresh values after every save or outside change.
+        <ContactForm key={`${c.id}:${c.updated_at ?? ""}`} contact={c} saving={save.isPending} onSave={(b) => save.mutate(b)} />
+      ) : (
+        <div className="space-y-2">
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+        </div>
+      )}
+    </Section>
+  )
+}
+
+function ContactForm({ contact, saving, onSave }: { contact: Contact; saving: boolean; onSave: (b: Partial<ContactBody>) => void }) {
+  const [name, setName] = useState(contact.name ?? "")
+  const [email, setEmail] = useState(contact.email ?? "")
+  const [stage, setStage] = useState<LifecycleStage | "">(contact.lifecycle_stage ?? "")
+  const changes: Partial<ContactBody> = {}
+  if (name.trim() && name.trim() !== contact.name) changes.name = name.trim()
+  if (email.trim() !== (contact.email ?? "")) changes.email = email.trim() || null
+  if (stage && stage !== contact.lifecycle_stage) changes.lifecycle_stage = stage
+  const dirty = Object.keys(changes).length > 0
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (dirty) onSave(changes)
+      }}
+      className="space-y-2"
+    >
+      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Contact name" maxLength={255} className="h-9 text-[13px]" />
+      <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Contact email" maxLength={255} className="h-9 text-[13px]" />
+      <Select aria-label="Lifecycle stage" value={stage} onChange={(e) => setStage(e.target.value as LifecycleStage | "")} className="h-9">
+        {/* The API can't clear a stage once set, so "Not set" is only shown while empty. */}
+        {!contact.lifecycle_stage && <option value="">No lifecycle stage</option>}
+        {Object.entries(LIFECYCLE).map(([v, s]) => (
+          <option key={v} value={v}>
+            {s.label}
+          </option>
+        ))}
+      </Select>
+      <Button type="submit" size="sm" variant="secondary" loading={saving} disabled={!dirty} className="w-full">
+        <Check /> Save contact
+      </Button>
+    </form>
+  )
+}
+
 export function DetailsPanel({ conversation }: { conversation: Conversation }) {
   const id = conversation.id
   const channel = channelOf(conversation)
@@ -155,6 +231,8 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
           </Link>
         )}
       </div>
+
+      {conversation.contact_id && <ContactEditor contactId={conversation.contact_id} conversationId={id} />}
 
       <Section title="Assignment">
         <div className="space-y-2">

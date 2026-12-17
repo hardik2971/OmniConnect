@@ -34,6 +34,29 @@ const ROLES: { label: string; text: string }[] = [
   { label: "Questions and policies", text: "You answer questions about policies. Be exact and short, give time limits and conditions as they are written, and say so when something isn't covered instead of guessing." },
 ]
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** Rules, chatbots and phone agents that pick this agent; the main agent also answers wherever none is picked. */
+function UsedIn({ bot }: { bot: AiBot }) {
+  const u = bot.used_in
+  const places = [
+    u?.rules ? count(u.rules, "rule", "rules") : "",
+    u?.flows ? count(u.flows, "chatbot", "chatbots") : "",
+    u?.voice_bots ? count(u.voice_bots, "phone agent", "phone agents") : "",
+  ].filter(Boolean)
+  if (!places.length) return <span className="text-muted">{bot.is_default ? "Wherever no agent is chosen" : "Not in use"}</span>
+  return (
+    <div className="flex flex-wrap gap-1">
+      {places.map((p) => (
+        <Badge key={p} tone="neutral">
+          {p}
+        </Badge>
+      ))}
+      {bot.is_default && <Badge tone="neutral">Fallback</Badge>}
+    </div>
+  )
+}
+
 const tempLabel = (t: number) => (t <= 0.3 ? "Precise" : t <= 0.65 ? "Balanced" : "Creative")
 
 const EMPTY: AiBotBody = { name: "", description: "", instructions: "", temperature: 0.3, knowledge_base_id: null, store_data_enabled: false, is_active: true, is_default: false }
@@ -284,6 +307,7 @@ export function AiBotsView() {
             ),
           },
           { key: "kb", header: "Knowledge", hideOnMobile: true, cell: (b) => <span className="text-muted">{[b.knowledge_base_name ?? "All knowledge bases", b.store_data_enabled ? "shop data" : ""].filter(Boolean).join(", ")}</span> },
+          { key: "used", header: "Used in", hideOnMobile: true, cell: (b) => <UsedIn bot={b} /> },
           { key: "replies", header: "Replies", hideOnMobile: true, cell: (b) => <span className="tabular-nums">{formatNumber(b.replies_count)}</span> },
           { key: "last", header: "Last active", hideOnMobile: true, cell: (b) => <span className="text-muted">{b.last_used_at ? formatDate(b.last_used_at, true) : "Never"}</span> },
           {

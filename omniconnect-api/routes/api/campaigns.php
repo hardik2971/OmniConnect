@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('campaigns')->group(function () {
     Route::get('overview/limits', [CampaignController::class, 'limits']);
+    Route::get('channels', [CampaignController::class, 'channels']);
     Route::get('overview/stats', [CampaignController::class, 'stats']);
     Route::get('export', [CampaignController::class, 'export']);
     Route::get('/', [CampaignController::class, 'index']);

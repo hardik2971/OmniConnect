@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Campaigns\AdDraftController;
 use App\Http\Controllers\Api\V1\Campaigns\AdsController;
 use App\Http\Controllers\Api\V1\Campaigns\SocialPostController;
 use App\Http\Middleware\EnsureEntitlement;
@@ -11,6 +12,8 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(func
         Route::get('accounts', [AdsController::class, 'accounts']);
         Route::get('campaigns', [AdsController::class, 'campaigns'])->middleware('throttle:60,1');
         Route::get('campaigns/{id}', [AdsController::class, 'campaign'])->whereNumber('id')->middleware('throttle:60,1');
+        Route::get('ad-sets', [AdsController::class, 'adSets'])->middleware('throttle:60,1');
+        Route::get('ads', [AdsController::class, 'adsList'])->middleware('throttle:60,1');
         Route::get('analytics', [AdsController::class, 'analytics'])->middleware('throttle:60,1');
 
         Route::middleware('role:administrator')->group(function () {
@@ -21,11 +24,19 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(func
             Route::post('campaigns', [AdsController::class, 'store'])->middleware([EnsureEntitlement::class.':access', 'throttle:10,1']);
             Route::patch('objects/{id}', [AdsController::class, 'status'])->whereNumber('id')->middleware('throttle:30,1');
             Route::delete('campaigns/{id}', [AdsController::class, 'destroy'])->whereNumber('id');
+
+            // Unfinished new ads, kept here only.
+            Route::get('drafts', [AdDraftController::class, 'index']);
+            Route::get('drafts/{id}', [AdDraftController::class, 'show'])->whereUuid('id');
+            Route::post('drafts', [AdDraftController::class, 'store'])->middleware('throttle:30,1');
+            Route::patch('drafts/{id}', [AdDraftController::class, 'update'])->whereUuid('id');
+            Route::delete('drafts/{id}', [AdDraftController::class, 'destroy'])->whereUuid('id');
         });
     });
 
     Route::prefix('social-posts')->middleware('role:broadcast_manager')->group(function () {
         Route::get('/', [SocialPostController::class, 'index']);
+        Route::get('counts', [SocialPostController::class, 'counts']);
         Route::get('places', [SocialPostController::class, 'places'])->middleware('throttle:30,1');
         Route::post('/', [SocialPostController::class, 'store'])->middleware([EnsureEntitlement::class.':access', 'throttle:30,1']);
         Route::patch('{id}', [SocialPostController::class, 'update'])->whereUuid('id')->middleware(EnsureEntitlement::class.':access');

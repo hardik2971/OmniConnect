@@ -1,6 +1,7 @@
 import { http } from "@/lib/http"
 import { crud } from "@/api/crud"
 import type { ListParams } from "@/types/api"
+import type { Channel } from "@/lib/channels"
 import type { BusinessHours, NotificationItem, Team, User, WhatsAppBusinessAccount } from "@/types/models"
 
 export interface UserBody {
@@ -11,11 +12,25 @@ export interface UserBody {
   password?: string
   /** PATCH only: disable / re-enable access. */
   is_active?: boolean
+  /** Channel keys ("whatsapp", "webchat", channel connection ids) the member is limited to. Null or empty = every channel. */
+  channel_access?: string[] | null
+}
+
+/** A channel a member can be limited to, or start a chat on. */
+export interface ChannelOption {
+  key: string
+  channel: Channel
+  name: string
+  connection_id: string | null
+  status?: string
+  is_enabled?: boolean
 }
 
 export const usersApi = {
   ...crud<User, UserBody, Partial<UserBody>>("/users"),
   names: () => http.get<{ id: string; name: string; email?: string; roles?: string[] }[]>("/users/names"),
+  /** Administrators: every channel a member can be limited to. */
+  channelOptions: () => http.get<ChannelOption[]>("/users/channel-options"),
   resetPassword: (id: string) => http.post(`/users/${id}/reset-password`),
   logoutSessions: (id: string) => http.post(`/users/${id}/logout-sessions`),
   /** Pending invite (status "invited"): issues a new link and e-mails it; returns the updated member. */

@@ -3,6 +3,7 @@
 namespace App\Services\Shopify;
 
 use App\Jobs\Shopify\RegisterShopifyWebhooksJob;
+use App\Models\DiscountCode;
 use App\Models\ShopifyAddonSubscription;
 use App\Models\ShopifyConnection;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -230,6 +231,7 @@ class ShopifyService
             throw new ShopifyException('This Shopify store is no longer awaiting connection. Please connect it again.');
         }
 
+        $previousShop = $base()->where('business_id', $businessId)->value('shop_domain');
         $exempt = $pending->automations_exempt || $base()
             ->where('shop_domain', $shop)->where('id', '!=', $pending->id)
             ->where('business_id', $businessId)->where('automations_exempt', true)->exists();
@@ -244,6 +246,9 @@ class ShopifyService
             $pending->automations_exempt = $exempt;
             $pending->save();
         });
+        if ($previousShop && $previousShop !== $shop) {
+            $this->forgetStoreDiscounts($businessId);
+        }
         Log::info('[Shopify] store claimed', ['shop' => $shop, 'business_id' => $businessId]);
 
         return $shop;
@@ -292,6 +297,9 @@ class ShopifyService
             'currency' => $conn->currency,
             'scope' => $conn->scope,
             'connected_at' => $conn->created_at?->toIso8601String(),
+            // false = the store was connected before we asked for it: reconnect once to allow it.
+            'permissions' => collect(array_keys(ShopifyConfig::FEATURE_SCOPES))
+                ->mapWithKeys(fn ($f) => [$f => ShopifyConfig::allows($conn->scope, $f)])->all(),
         ];
     }
 
@@ -305,6 +313,14 @@ class ShopifyService
         $this->assertNoAddonBilledElsewhere($businessId);
         // Shopify has no token-revoke endpoint; dropping the row makes later webhooks resolve to nobody.
         $conn->delete();
+        $this->forgetStoreDiscounts($businessId);
+    }
+
+    /** Discount ids belong to the store that left: codes show as "not in the store" until pushed again. */
+    private function forgetStoreDiscounts(string $businessId): void
+    {
+        DiscountCode::withoutGlobalScope('business')->where('business_id', $businessId)
+            ->update(['shopify_discount_id' => null, 'shopify_error' => null]);
     }
 
     /** Owner business of a shop (claimed rows only), or null. */

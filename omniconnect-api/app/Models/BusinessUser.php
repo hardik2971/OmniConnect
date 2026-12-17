@@ -21,6 +21,7 @@ class BusinessUser extends Pivot
     {
         return [
             'roles' => 'array',
+            'channel_access' => 'array', // null = every channel (see ChannelAccess)
             'is_active' => 'boolean',
             'invitation_expires_at' => 'datetime',
             'accepted_at' => 'datetime',

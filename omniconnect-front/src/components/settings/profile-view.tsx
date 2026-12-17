@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { Camera, KeyRound, Save, Trash2 } from "lucide-react"
+import { Camera, KeyRound, Mail, Save, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,7 @@ import { Field, Input, Select } from "@/components/ui/input"
 import { chooseLanguage } from "@/components/layout/language-menu"
 import { Badge } from "@/components/ui/badge"
 import { PageHeader } from "@/components/shared/page-header"
+import { ChangeEmailDialog } from "@/components/settings/change-email-dialog"
 import { authApi } from "@/api/auth.api"
 import { usersApi } from "@/api/settings.api"
 import { ApiError, errorMessage } from "@/lib/http"
@@ -45,6 +46,7 @@ export function ProfileView() {
   const language = useI18n((s) => s.language)
   const fileRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [changingEmail, setChangingEmail] = useState(false)
   const qc = useQueryClient()
   // Own profile from the self-service endpoint (works for every role).
   const me = useQuery({ queryKey: ["users", "me"], queryFn: usersApi.me })
@@ -161,8 +163,13 @@ export function ProfileView() {
               <Field label="Full name" htmlFor="name" error={profile.formState.errors.name?.message}>
                 <Input id="name" {...profile.register("name")} />
               </Field>
-              <Field label="Email" hint="Contact an administrator to change your sign-in email.">
-                <Input value={user?.email ?? ""} disabled />
+              <Field label="Email" hint="You sign in with this address.">
+                <div className="flex gap-2">
+                  <Input value={user?.email ?? ""} disabled className="min-w-0 flex-1" />
+                  <Button type="button" variant="outline" onClick={() => setChangingEmail(true)}>
+                    <Mail /> Change
+                  </Button>
+                </div>
               </Field>
               <Field label="Phone" htmlFor="phone" error={profile.formState.errors.phone?.message}>
                 <Input id="phone" type="tel" {...profile.register("phone")} />
@@ -213,6 +220,7 @@ export function ProfileView() {
           </CardBody>
         </Card>
       </div>
+      <ChangeEmailDialog open={changingEmail} onClose={() => setChangingEmail(false)} />
     </>
   )
 }

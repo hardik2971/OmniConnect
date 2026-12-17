@@ -11,6 +11,8 @@ export interface PhoneLine {
   voice_bot_name: string | null
   /** False while nobody picks up: no bot, or the bot is switched off. */
   is_answering: boolean
+  /** Calls on this number are recorded at Twilio. */
+  record_calls: boolean
   created_at: string
 }
 
@@ -35,6 +37,8 @@ export interface VoiceBot {
   ai_chatbot_name: string | null
   transfer_number: string | null
   max_minutes: number
+  /** 0 = always the same wording, 1 = most varied. */
+  temperature: number
   is_active: boolean
   numbers: string[]
   calls_count: number
@@ -55,12 +59,26 @@ export interface PhoneCall {
   voice_bot: { id: string; name: string } | null
   campaign: { id: string; name: string } | null
   is_test: boolean
+  /** Null when the call isn't recorded. `completed` can be played; `recording` while the call goes on. */
+  recording: { status: "recording" | "completed" | "absent" | "failed" | "deleted"; seconds: number | null } | null
   duration_seconds: number | null
   answered_at: string | null
   ended_at: string | null
   created_at: string
   /** Only on a single call. */
   transcript?: { speaker: "caller" | "bot"; text: string; at: string }[]
+}
+
+/** Call minutes this month; every call is rounded up to the full minute, like Twilio bills it. */
+export interface PhoneUsage {
+  month: string
+  minutes: number
+  inbound_minutes: number
+  outbound_minutes: number
+  calls: number
+  /** Plans have no minutes limit yet: always null. */
+  limit: number | null
+  lines: { id: string | null; name: string | null; number: string | null; minutes: number; inbound_minutes: number; outbound_minutes: number; calls: number }[]
 }
 
 export interface VoiceCampaign {
@@ -74,6 +92,8 @@ export interface VoiceCampaign {
   phone_number: string | null
   opening: string
   goal: string | null
+  /** Who it calls; resolved again when the campaign starts. */
+  audience: AudienceSpec
   voicemail_text: string | null
   calls_per_minute: number
   call_from: string
@@ -108,8 +128,8 @@ export type VoiceCampaignBody = AudienceSpec &
 
 export const phoneLinesApi = {
   list: () => http.get<PhoneLine[]>("/phone/lines"),
-  connect: (body: { account_sid: string; auth_token: string; number: string; name?: string; voice_bot_id?: string | null }) => http.post<PhoneLine>("/phone/lines", body),
-  update: (id: string, body: { name?: string; voice_bot_id?: string | null }) => http.patch<PhoneLine>(`/phone/lines/${id}`, body),
+  connect: (body: { account_sid: string; auth_token: string; number: string; name?: string; voice_bot_id?: string | null; record_calls?: boolean }) => http.post<PhoneLine>("/phone/lines", body),
+  update: (id: string, body: { name?: string; voice_bot_id?: string | null; record_calls?: boolean }) => http.patch<PhoneLine>(`/phone/lines/${id}`, body),
   disconnect: (id: string) => http.delete(`/phone/lines/${id}`),
 }
 
@@ -119,9 +139,21 @@ export const voiceBotsApi = {
   voices: () => http.get<Voice[]>("/phone/voices"),
 }
 
+export type PhoneCallFilters = { direction?: string; status?: string; voice_bot_id?: string; voice_campaign_id?: string }
+
 export const phoneCallsApi = {
-  list: (params?: ListParams & { direction?: string; status?: string; voice_bot_id?: string; voice_campaign_id?: string }) => http.list<PhoneCall>("/phone/calls", params),
+  list: (params?: ListParams & PhoneCallFilters) => http.list<PhoneCall>("/phone/calls", params),
+  /** CSV of the list with the same filters. */
+  export: (params?: PhoneCallFilters & { search?: string }) => http.blob("/phone/calls/export", { ...params }),
   get: (id: string) => http.get<PhoneCall>(`/phone/calls/${id}`),
+  /** Calls going on right now in the whole workspace. */
+  live: () => http.get<PhoneCall[]>("/phone/calls/live"),
+  /** Hangs up a call that is going on. */
+  end: (id: string) => http.post<PhoneCall>(`/phone/calls/${id}/end`),
+  /** The recording as an MP3, passed on from Twilio by the API. */
+  recording: (id: string, download = false) => http.blob(`/phone/calls/${id}/recording`, download ? { download: 1 } : undefined),
+  deleteRecording: (id: string) => http.delete(`/phone/calls/${id}/recording`),
+  usage: () => http.get<PhoneUsage>("/phone/usage"),
   /** The bot calls this number now. */
   test: (body: { phone_line_id: string; voice_bot_id: string; to: string }) => http.post<PhoneCall>("/phone/calls", body),
 }

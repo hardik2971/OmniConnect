@@ -30,6 +30,9 @@ export const messageTemplatesApi = {
   import: (body: { catalog_template_id: string; name?: string }) => http.post<MessageTemplate>("/message-templates/import", body),
   sync: () => http.post<{ synced: number }>("/message-templates/sync"),
   remove: (id: string) => http.delete(`/message-templates/${id}`),
+  /** Approved templates only. Empty variables use the template's sample values. */
+  testSend: (id: string, body: { phone: string; variables?: { body?: string[]; header?: string[]; buttons?: string[] } }) =>
+    http.post<{ wamid: string | null; to: string }>(`/message-templates/${id}/test-send`, body),
 }
 
 export const templateCatalogApi = {

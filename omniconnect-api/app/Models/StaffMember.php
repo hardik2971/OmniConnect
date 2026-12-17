@@ -10,7 +10,7 @@ class StaffMember extends TenantModel
 {
     protected function casts(): array
     {
-        return ['is_active' => 'boolean', 'working_hours' => 'array'];
+        return ['is_active' => 'boolean', 'working_hours' => 'array', 'google_calendar_checked_at' => 'datetime'];
     }
 
     public function user(): BelongsTo

@@ -2,6 +2,7 @@
 
 namespace App\Services\Inbox;
 
+use App\Models\Business;
 use App\Models\CannedResponse;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -31,7 +32,7 @@ class CannedAutoReplyService
         if (! $reply || $this->usage->isLimitReached($message->business_id)) {
             return false;
         }
-        $sent = $this->outbound->sendText($conversation, str_replace('{{name}}', (string) $conversation->contact?->name, $reply->body), null, 'bot');
+        $sent = $this->outbound->sendText($conversation, CannedResponse::render($reply->body, $conversation->contact, Business::query()->whereKey($message->business_id)->value('name')), null, 'bot');
         if ($sent->status === 'failed') {
             return false;
         }

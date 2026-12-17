@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Shopify;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\Shopify\ProcessShopifyWebhookJob;
+use App\Models\ShopifyOrder;
 use App\Models\ShopifyWebhookReceipt;
 use App\Services\Analytics\AnalyticsSupport;
 use App\Services\Shopify\ShopifyAddonService;
@@ -11,6 +12,7 @@ use App\Services\Shopify\ShopifyAutomationService;
 use App\Services\Shopify\ShopifyCommerceService;
 use App\Services\Shopify\ShopifyConfig;
 use App\Services\Shopify\ShopifyException;
+use App\Services\Shopify\ShopifyOrderService;
 use App\Services\Shopify\ShopifyProductService;
 use App\Services\Shopify\ShopifyService;
 use App\Services\Shopify\ShopifySettingsService;
@@ -120,6 +122,9 @@ class ShopifyController extends Controller
                 Log::warning('[Shopify] template provisioning after claim failed', ['error' => $e->getMessage()]);
             }
 
+            // First copy of past orders (best-effort; needs read_orders).
+            app(ShopifyOrderService::class)->startAfterConnect(Tenant::idOrFail());
+
             return ApiResponse::success(['shop_domain' => $shop], 'Shopify store connected.');
         });
     }
@@ -179,6 +184,47 @@ class ShopifyController extends Controller
     public function orders(Request $request, ShopifyCommerceService $commerce): JsonResponse
     {
         return ApiResponse::paginated($commerce->listOrders($request->query()), 'Shopify orders fetched.', fn ($r) => $commerce->transformOrder($r));
+    }
+
+    /** GET /orders/{id} — one order with items, totals, addresses and whether it can be fulfilled from here. */
+    public function showOrder(string $id, ShopifyOrderService $orders, ShopifyCommerceService $commerce): JsonResponse
+    {
+        return ApiResponse::success($orders->detail(ShopifyOrder::query()->findOrFail($id), $commerce), 'Shopify order fetched.');
+    }
+
+    /** POST /orders/{id}/fulfil {tracking_number?, tracking_company?, tracking_url?, notify_customer?} */
+    public function fulfilOrder(Request $request, string $id, ShopifyOrderService $orders, ShopifyCommerceService $commerce): JsonResponse
+    {
+        $data = $request->validate([
+            'tracking_number' => ['nullable', 'string', 'max:255'],
+            'tracking_company' => ['nullable', 'string', 'max:255'],
+            'tracking_url' => ['nullable', 'url:https,http', 'max:2048'],
+            'notify_customer' => ['nullable', 'boolean'],
+        ]);
+        $order = ShopifyOrder::query()->findOrFail($id);
+
+        return $this->guard(fn () => ApiResponse::success($orders->detail($orders->fulfil($order, $data), $commerce), 'Order marked as fulfilled in Shopify.'));
+    }
+
+    /** GET /orders/sync — progress of the copy of past orders. */
+    public function ordersSyncStatus(ShopifyOrderService $orders): JsonResponse
+    {
+        return ApiResponse::success($orders->syncStatus(Tenant::idOrFail()));
+    }
+
+    /** POST /orders/sync — copy past orders (Shopify lists the last 60 days). */
+    public function syncOrders(ShopifyOrderService $orders): JsonResponse
+    {
+        if (! $c = $this->shopify->connectionFor(Tenant::idOrFail())) {
+            return ApiResponse::error('Connect your store first.', 409);
+        }
+        try {
+            $orders->start($c);
+        } catch (ShopifyException $e) {
+            return ApiResponse::error($e->getMessage(), 409);
+        }
+
+        return ApiResponse::success($orders->syncStatus($c->business_id), 'Orders are being copied.');
     }
 
     public function abandonedCheckouts(Request $request, ShopifyCommerceService $commerce): JsonResponse

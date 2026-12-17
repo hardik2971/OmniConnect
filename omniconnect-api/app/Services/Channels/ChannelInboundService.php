@@ -11,6 +11,7 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\MediaUpload;
 use App\Models\Message;
+use App\Services\Campaigns\CampaignStatsService;
 use App\Services\Contacts\ContactService;
 use App\Services\Inbox\ConversationService;
 use App\Services\Inbox\InboundMessageService;
@@ -64,7 +65,7 @@ class ChannelInboundService
                 $attrs['reply_to_wamid'] = Channels::messageKey($c->id, $from, (string) $e['reply_to']);
             }
             $at = empty($e['at']) ? now() : Carbon::createFromTimestamp((int) $e['at'])->min(now());
-            $this->inbound->store(Business::findOrFail($c->business_id), $identity->contact, $conversation, $isNew, ['wamid' => $key] + $attrs, $at);
+            $this->inbound->store(Business::findOrFail($c->business_id), $identity->contact, $conversation, $isNew, ['wamid' => $key] + $attrs, $at, $c->isEnabled());
             $identity->update(['last_seen_at' => now()]);
             $c->forceFill(['last_inbound_at' => now()])->save();
         });
@@ -208,5 +209,9 @@ class ChannelInboundService
             default => ['delivered_at' => now()],
         });
         Realtime::emit(new MessageStatusChanged($m->business_id, ['conversation_id' => $m->conversation_id, 'message_id' => $m->id, 'status' => $status, 'error_message' => $error]));
+        if ($m->sender_type === 'campaign') {
+            // Delivered / read / failed on a campaign's recipient row; a failure lets the campaign try its next channel.
+            app(CampaignStatsService::class)->syncFromMessage($m, $status);
+        }
     }
 }

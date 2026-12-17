@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { Stagger, StaggerItem } from "@/components/shared/motion"
 import { confirm } from "@/components/shared/confirm"
 import { CrmCard, GoogleCalendarCard } from "@/components/connectors/account-cards"
+import { FieldMappingButton } from "@/components/connectors/field-mapping-dialog"
 import { IntegrationCard } from "@/components/connectors/integration-card"
 import { ConnectorsNav } from "@/components/connectors/connectors-nav"
 import { googleApi, hubspotApi } from "@/api/connectors.api"
@@ -91,6 +92,7 @@ function HubSpotCard() {
             <Button size="sm" variant="outline" loading={sync.isPending} onClick={() => sync.mutate()}>
               <RefreshCw /> Sync contacts now
             </Button>
+            <FieldMappingButton provider="hubspot" name="HubSpot" onReconnect={() => goToOAuth(hubspotApi.connect)} />
             <DisconnectButton name="HubSpot" loading={disconnect.isPending} onConfirm={() => disconnect.mutate()} />
           </>
         ) : (

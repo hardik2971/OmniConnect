@@ -4,6 +4,7 @@ namespace App\Services\Channels;
 
 use App\Exceptions\WhatsAppException;
 use App\Models\ChannelConnection;
+use App\Models\Contact;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 
@@ -19,6 +20,24 @@ abstract class ChannelDriver
 {
     /** Longest text the channel accepts in one message. */
     public const TEXT_LIMIT = 4000;
+
+    /** Campaigns may send on this channel (Campaigns, Send on). */
+    public const CAMPAIGNS = true;
+
+    /** Campaigns may attach a picture or file on this channel. */
+    public const CAMPAIGN_MEDIA = true;
+
+    /** Campaign messages per second through one connection. */
+    public const CAMPAIGN_RATE = 20;
+
+    /**
+     * Where a campaign reaches a contact who never wrote to this connection, or null when only people who wrote first
+     * can be reached (Telegram, Messenger, Instagram). An SMS number reaches any phone number.
+     */
+    public function campaignAddress(Contact $contact): ?string
+    {
+        return null;
+    }
 
     /** @return array{external_id: string, name: string, credentials: array, details: array} */
     abstract public function check(array $input): array;

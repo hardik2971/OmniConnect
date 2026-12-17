@@ -7,7 +7,7 @@ use App\Services\Connectors\ConnectorException;
 use App\Services\Connectors\OAuthAccountService;
 use Illuminate\Http\Client\Response;
 
-/** The few things we need from a CRM. Rows and fields use: name, phone, email. */
+/** The few things we need from a CRM. Rows read use: name, phone, email; records written are already in the CRM's field names. */
 abstract class CrmClient
 {
     public function __construct(protected OAuthAccountService $accounts) {}
@@ -18,6 +18,7 @@ abstract class CrmClient
     /** The id of the record with this number, or else this e-mail address. */
     abstract public function find(ConnectedAccount $a, string $phone, ?string $email): ?string;
 
+    /** @param  array<string, string>  $fields  the CRM record, named as the CRM names its fields (see CrmFieldMapping::record) */
     abstract public function create(ConnectedAccount $a, array $fields): string;
 
     /** @return bool false when the record no longer exists */
@@ -34,7 +35,7 @@ abstract class CrmClient
     }
 
     /** @return array{0: string, 1: string} [first names, last name]; both CRMs insist on a last name */
-    protected static function names(string $name): array
+    public static function names(string $name): array
     {
         $words = preg_split('/\s+/', trim($name), -1, PREG_SPLIT_NO_EMPTY);
         $last = array_pop($words) ?? 'Unknown';

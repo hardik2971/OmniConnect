@@ -52,7 +52,7 @@ TXT;
 
         $history = $thread ? $thread->messages()->reorder('position', 'desc')->limit(self::HISTORY)->get()->reverse()
             ->map(fn ($m) => ['role' => $m->role, 'content' => $m->content])->values()->all() : [];
-        $raw = $this->claude->complete($this->prompt($user, $roles), [...$history, ['role' => 'user', 'content' => $message]], 1200);
+        $raw = $this->claude->for('copilot')->complete($this->prompt($user, $roles), [...$history, ['role' => 'user', 'content' => $message]], 1200);
         $answer = $this->answer($raw, $roles);
 
         return DB::transaction(function () use ($user, $message, $thread, $answer) {
@@ -74,7 +74,7 @@ TXT;
             ."\nTODAY: ".now()->toDateString()
             ."\nCAN_DRAFT_CHATBOT: ".(CopilotContext::allows($roles, 'chatbots') ? 'true' : 'false')
             ."\nPAGES: ".json_encode(CopilotContext::pages($roles), JSON_UNESCAPED_UNICODE)
-            ."\nDATA: ".json_encode($this->context->figures($roles), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            ."\nDATA: ".json_encode($this->context->figures($roles, $user), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     /** @return array{reply: string, data: array{links: array, chatbot: ?array}} */

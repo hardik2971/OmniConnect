@@ -1,19 +1,21 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
-import { CircleX, Pause, Play, Trash2 } from "lucide-react"
+import { CircleX, Copy, Pause, Play, Trash2 } from "lucide-react"
 import { voiceCampaignsApi, type VoiceCampaignPerson } from "@/api/phone.api"
 import { doneCount } from "@/components/calling/voice-campaigns-view"
 import { dayNames } from "@/components/calling/new-voice-campaign-view"
+import { ChartCard } from "@/components/shared/charts"
 import { confirm } from "@/components/shared/confirm"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { StatCard } from "@/components/shared/stat-card"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { StatusBadge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonClass } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
 import { Select } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -51,6 +53,14 @@ export function VoiceCampaignView() {
     ["Starts", formatDate(c.started_at ?? c.scheduled_at ?? c.created_at, true)],
     ...(c.finished_at ? [["Ended", formatDate(c.finished_at, true)] as [string, React.ReactNode]] : []),
   ]
+  // From the counts the campaign already has: how far people got, and how the finished calls ended.
+  const funnel = [
+    { step: t("People"), people: c.people_count },
+    { step: t("Called"), people: Math.max(0, c.people_count - c.results.waiting - c.results.skipped) },
+    { step: t("Calls finished"), people: doneCount(c) - c.results.skipped },
+    { step: t("Answered"), people: c.results.answered },
+  ]
+  const endings = (["answered", "voicemail", "no_answer", "busy", "failed"] as const).map((k) => ({ result: t(humanize(k)), calls: c.results[k] })).filter((x) => x.calls > 0)
   const texts: [string, string | null][] = [["First sentence", c.opening], ["Goal", c.goal], ["Text for voicemail", c.voicemail_text]]
   return (
     <>
@@ -60,6 +70,9 @@ export function VoiceCampaignView() {
         actions={
           <>
             <StatusBadge status={c.status} />
+            <Link href={`/calling/voice-campaigns/new?from=${c.id}`} className={buttonClass("outline", "sm")}>
+              <Copy /> <T>Duplicate</T>
+            </Link>
             {["running", "scheduled"].includes(c.status) && (
               <Button variant="outline" size="sm" loading={move.isPending} onClick={() => move.mutate("pause")}>
                 <Pause /> Pause
@@ -107,6 +120,12 @@ export function VoiceCampaignView() {
         <StatCard label="Answered" value={c.results.answered} tone="primary" />
         <StatCard label="Voicemail" value={c.results.voicemail} tone="accent" />
       </div>
+      {c.started_at && (
+        <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <ChartCard title="From list to answer" description="How many people got to each step." data={funnel} xKey="step" kind="bar" series={[{ key: "people", label: t("People") }]} height={220} />
+          <ChartCard title="How the calls ended" description="Only people whose calls are over." data={endings} xKey="result" kind="pie" series={[{ key: "calls", label: t("Calls") }]} height={220} />
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">
           <DataTable<VoiceCampaignPerson>

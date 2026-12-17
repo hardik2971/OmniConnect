@@ -33,6 +33,22 @@ const DELIVERY: Record<string, [string, Tone]> = {
   archived: ["Archived", "neutral"],
 }
 
+/** Our words for Meta's delivery status, untranslated. */
+export const deliveryLabel = (status: string) => DELIVERY[status]?.[0] ?? humanize(status)
+
+const OBJECTIVES: Record<string, string> = {
+  OUTCOME_ENGAGEMENT: "Engagement",
+  OUTCOME_LEADS: "Leads",
+  OUTCOME_TRAFFIC: "Traffic",
+  OUTCOME_SALES: "Sales",
+  OUTCOME_AWARENESS: "Awareness",
+  OUTCOME_APP_PROMOTION: "App promotion",
+  MESSAGES: "Messages",
+}
+
+/** What a campaign is optimised for, in plain words, untranslated. */
+export const objectiveLabel = (objective: string | null) => (objective ? (OBJECTIVES[objective] ?? humanize(objective.replace(/^OUTCOME_/, "").toLowerCase())) : null)
+
 export function DeliveryBadge({ status }: { status: string }) {
   const t = useT()
   const [label, tone] = DELIVERY[status] ?? [humanize(status), "neutral"]

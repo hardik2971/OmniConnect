@@ -14,5 +14,6 @@ class InboundMessageReceived
 {
     use Dispatchable, SerializesModels;
 
-    public function __construct(public Message $message) {}
+    /** @param  bool  $automate  false when the message came in on a switched-off channel: stored, but no bot, rule or AI answers */
+    public function __construct(public Message $message, public bool $automate = true) {}
 }

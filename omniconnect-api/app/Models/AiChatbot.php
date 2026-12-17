@@ -24,4 +24,9 @@ class AiChatbot extends TenantModel
     {
         return $this->hasMany(AiChatbotLog::class);
     }
+
+    public function voiceBots(): HasMany
+    {
+        return $this->hasMany(VoiceBot::class);
+    }
 }

@@ -350,6 +350,8 @@ export interface ShopifyStatus extends IntegrationStatus {
   shop_email?: string | null
   currency?: string | null
   scope?: string | null
+  /** false: the store was connected before we asked for this. Reconnect once to allow it. */
+  permissions?: { import_orders: boolean; fulfil_orders: boolean; discounts: boolean }
 }
 
 export interface ShopifyOrder {
@@ -370,7 +372,77 @@ export interface ShopifyOrder {
   order_status_url?: string | null
   confirmation_sent_at?: string | null
   shipment_sent_at?: string | null
+  line_items?: ShopifyLineItem[]
+  tracking?: { number?: string | null; url?: string | null; company?: string | null } | null
+  cancelled_at?: string | null
+  /** When it was placed in Shopify. */
+  placed_at?: string | null
   created_at: string
+}
+
+export interface ShopifyLineItem {
+  title: string | null
+  quantity: number
+  price: string | null
+  sku?: string
+  variant_title?: string
+  image_url?: string
+}
+
+export interface ShopifyAddress {
+  name?: string | null
+  first_name?: string | null
+  last_name?: string | null
+  company?: string | null
+  address1?: string | null
+  address2?: string | null
+  city?: string | null
+  province?: string | null
+  zip?: string | null
+  country?: string | null
+  country_code?: string | null
+  phone?: string | null
+}
+
+/** `GET /connectors/shopify/orders/{id}`. */
+export interface ShopifyOrderDetail extends ShopifyOrder {
+  details: {
+    subtotal_price?: string | null
+    total_tax?: string | null
+    total_discounts?: string | null
+    total_shipping?: string | null
+    shipping_address?: ShopifyAddress | null
+    billing_address?: ShopifyAddress | null
+    note?: string | null
+    tags?: string[]
+    cancel_reason?: string | null
+  }
+  shop_domain: string
+  admin_url: string
+  can_fulfil: boolean
+  /** The store has to allow managing fulfilments once (reconnect). */
+  fulfil_needs_permission: boolean
+}
+
+export interface FulfilBody {
+  tracking_number?: string
+  tracking_company?: string
+  tracking_url?: string
+  notify_customer?: boolean
+}
+
+/** Copy of past orders (`GET|POST /connectors/shopify/orders/sync`). */
+export interface ShopifyOrderSync {
+  connected: boolean
+  needs_permission: boolean
+  syncing: boolean
+  status: "idle" | "running" | "failed" | null
+  error: string | null
+  imported_count: number
+  last_synced_at: string | null
+  /** Shopify lists only this many days back. */
+  history_days: number
+  orders_count: number
 }
 
 export interface ShopifyCart {
@@ -458,4 +530,54 @@ export const shopifyApi = {
   cancelAddon: () => http.post<{ id: string; status: string }>("/connectors/shopify/addon/cancel"),
   products: () => http.get<ShopifyProducts>("/connectors/shopify/products"),
   copyProducts: () => http.post<ShopifyProducts>("/connectors/shopify/products/sync"),
+  order: (id: string) => http.get<ShopifyOrderDetail>(`/connectors/shopify/orders/${id}`),
+  fulfil: (id: string, body: FulfilBody) => http.post<ShopifyOrderDetail>(`/connectors/shopify/orders/${id}/fulfil`, body),
+  orderSync: () => http.get<ShopifyOrderSync>("/connectors/shopify/orders/sync"),
+  syncOrders: () => http.post<ShopifyOrderSync>("/connectors/shopify/orders/sync"),
+}
+
+// ─── All orders (every store in one list) ────────────────────────────────────
+
+export const ALL_ORDER_SOURCES = ["own", "shopify", "woocommerce"] as const
+export type OrderSource = (typeof ALL_ORDER_SOURCES)[number]
+
+/** One row of `GET /orders/all`. Statuses are normalised across stores. */
+export interface AnyOrder {
+  id: string
+  source: OrderSource
+  number: string | null
+  contact_id: string | null
+  customer_name: string | null
+  customer_phone: string | null
+  email: string | null
+  currency: string | null
+  total: number | null
+  /** paid | pending | refunded | voided */
+  payment_status: string
+  /** unfulfilled | partial | fulfilled */
+  fulfillment_status: string
+  /** open | completed | cancelled */
+  status: string
+  /** The status as the store gives it. */
+  source_status: string | null
+  item_count: number
+  placed_at: string | null
+  /** Own orders: whatsapp | manual. */
+  channel?: string
+  /** Shopify orders: can still be marked as fulfilled. */
+  can_fulfil?: boolean
+  is_cod?: boolean
+}
+
+export interface AllOrdersParams extends ListParams {
+  source?: OrderSource
+  payment_status?: string
+  fulfillment_status?: string
+  status?: string
+  from_date?: string
+  to_date?: string
+}
+
+export const allOrdersApi = {
+  list: (params?: AllOrdersParams) => http.list<AnyOrder>("/orders/all", params),
 }

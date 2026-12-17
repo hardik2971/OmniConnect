@@ -45,6 +45,7 @@ export function ChatThread({
   const id = conversation.id
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
+  const business = useAuthStore((s) => s.business)
   const userId = user?.id
   const [pending, setPending] = useState<Message[]>([])
   const [replyTo, setReplyTo] = useState<Message | null>(null)
@@ -163,10 +164,10 @@ export function ChatThread({
     }
   }
 
-  const sendText = (text: string) => {
+  const sendText = (text: string, extra?: { subject?: string }) => {
     const m = base("text", text)
     stickToBottom.current = true
-    void sendBody({ type: "text", text, reply_to_id: replyTo?.id ?? null, client_message_id: m.client_message_id! }, m)
+    void sendBody({ type: "text", text, reply_to_id: replyTo?.id ?? null, client_message_id: m.client_message_id!, ...(extra?.subject ? { subject: extra.subject } : {}) }, m)
     setReplyTo(null)
   }
 
@@ -425,6 +426,11 @@ export function ChatThread({
       <Composer
         conversationId={id}
         contactName={conversation.contact?.name ?? ""}
+        variables={{
+          phone: conversation.contact?.phone ?? (conversation.contact?.contact_no ? `+${conversation.contact.country_code ?? ""}${conversation.contact.contact_no}` : ""),
+          email: conversation.contact?.email,
+          business_name: business?.name,
+        }}
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
         onSendText={sendText}

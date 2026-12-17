@@ -76,6 +76,9 @@ class ShopifyCommerceService
             'order_status_url' => $r->order_status_url,
             'confirmation_sent_at' => $r->confirmation_sent_at?->toIso8601String(),
             'shipment_sent_at' => $r->shipment_sent_at?->toIso8601String(),
+            'cancelled_at' => $r->cancelled_at?->toIso8601String(),
+            // When it was placed in Shopify; rows stored before we kept that fall back to when we got it.
+            'placed_at' => ($r->ordered_at ?? $r->created_at)?->toIso8601String(),
             'created_at' => $r->created_at?->toIso8601String(),
         ];
     }

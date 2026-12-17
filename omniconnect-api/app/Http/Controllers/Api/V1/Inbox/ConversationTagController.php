@@ -10,7 +10,9 @@ use App\Services\Inbox\ConversationService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -53,7 +55,7 @@ class ConversationTagController extends Controller
             'name' => 'required_without:tag_id|nullable|string|max:100',
             'color' => 'nullable|string|max:16',
         ]);
-        $c = Conversation::findOrFail($data['conversation_id']);
+        $c = Conversation::accessibleBy($request->user())->findOrFail($data['conversation_id']);
         $tag = $this->resolveTag($data, $request);
         if (ConversationTagLink::where('conversation_id', $c->id)->where('tag_id', $tag->id)->exists()) {
             throw ValidationException::withMessages(['tag_id' => 'This tag is already on the conversation.']);
@@ -101,7 +103,7 @@ class ConversationTagController extends Controller
             'tag_id' => $l->tag_id,
             'name' => $l->tag?->name,
             'color' => $l->tag?->color,
-            'created_at' => $l->created_at ? \Illuminate\Support\Carbon::parse($l->created_at)->toIso8601String() : null,
+            'created_at' => $l->created_at ? Carbon::parse($l->created_at)->toIso8601String() : null,
         ];
     }
 
@@ -109,7 +111,7 @@ class ConversationTagController extends Controller
     private function scoped()
     {
         return ConversationTagLink::query()->select('conversation_tag.*')
-            ->whereIn('conversation_tag.conversation_id', Conversation::query()->select('id'));
+            ->whereIn('conversation_tag.conversation_id', Conversation::query()->accessibleBy(request()->user())->select('conversations.id'));
     }
 
     private function resolveTag(array $data, Request $request): Tag
@@ -128,6 +130,6 @@ class ConversationTagController extends Controller
     {
         DB::table('conversation_tag')->whereNull('id')->whereIn('conversation_id', Conversation::query()->select('id'))->limit(1000)->get()
             ->each(fn ($row) => DB::table('conversation_tag')->where('conversation_id', $row->conversation_id)->where('tag_id', $row->tag_id)
-                ->update(['id' => (string) \Illuminate\Support\Str::uuid(), 'created_at' => $row->created_at ?? now(), 'updated_at' => now()]));
+                ->update(['id' => (string) Str::uuid(), 'created_at' => $row->created_at ?? now(), 'updated_at' => now()]));
     }
 }

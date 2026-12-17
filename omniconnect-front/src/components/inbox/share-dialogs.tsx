@@ -9,7 +9,7 @@ import { catalogApi, discountsApi, productsApi } from "@/api/commerce.api"
 import { whatsappFlowsApi } from "@/api/automations.api"
 import { conversationsApi } from "@/api/inbox.api"
 import { discountLabel, isOutOfStock, money, salePrice, useStoreCurrency } from "@/components/commerce/commerce-shared"
-import { DiscountForm } from "@/components/commerce/discount-form"
+import { DiscountForm, DiscountStoreBadges } from "@/components/commerce/discount-form"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Field, Input, Textarea } from "@/components/ui/input"
@@ -255,6 +255,9 @@ export function SendDiscountDialog({ conversationId, onClose, onSent, onInsert }
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{d.code}</span>
                   <span className="block text-xs text-muted">{d.expires_at ? `Until ${formatDate(d.expires_at, true)}` : "No end date"}</span>
+                  <span className="mt-1 flex flex-wrap gap-1 empty:hidden">
+                    <DiscountStoreBadges d={d} />
+                  </span>
                 </span>
                 <span className="text-sm tabular-nums">{discountLabel(d)}</span>
               </button>

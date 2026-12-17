@@ -5,6 +5,7 @@ namespace App\Services\Shopify;
 use App\Models\ShopifyConnection;
 use App\Models\ShopifyOrder;
 use App\Support\Tenant;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 
@@ -167,7 +168,42 @@ class ShopifyWebhookService
 
     // ─── Persistence ─────────────────────────────────────────────────────────
 
-    private function upsertOrder(string $shopDomain, array $order): ?ShopifyOrder
+    /** Totals, addresses, note and tags of an order payload (REST shape), for the order detail view. */
+    private static function orderDetails(array $order): array
+    {
+        $money = fn ($v) => is_numeric($v) ? (string) $v : null;
+        $address = fn ($a) => is_array($a) ? array_intersect_key($a, array_flip([
+            'name', 'first_name', 'last_name', 'company', 'address1', 'address2', 'city', 'province', 'zip', 'country', 'country_code', 'phone',
+        ])) : null;
+        $tags = $order['tags'] ?? [];
+
+        return [
+            'subtotal_price' => $money($order['subtotal_price'] ?? null),
+            'total_tax' => $money($order['total_tax'] ?? null),
+            'total_discounts' => $money($order['total_discounts'] ?? null),
+            'total_shipping' => $money($order['total_shipping_price_set']['shop_money']['amount'] ?? ($order['total_shipping'] ?? null)),
+            'shipping_address' => $address($order['shipping_address'] ?? null),
+            'billing_address' => $address($order['billing_address'] ?? null),
+            'note' => is_string($order['note'] ?? null) ? mb_substr($order['note'], 0, 2000) : null,
+            'tags' => array_values(array_filter(array_map('trim', is_array($tags) ? $tags : explode(',', (string) $tags)))),
+            'cancel_reason' => $order['cancel_reason'] ?? null,
+        ];
+    }
+
+    private static function parseTime(mixed $value): ?CarbonImmutable
+    {
+        try {
+            return is_string($value) && $value !== '' ? CarbonImmutable::parse($value)->utc() : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Store (or refresh) an order from a REST-shaped payload. Used by the webhooks and by the import
+     * of past orders (ShopifyOrderService). Sends nothing.
+     */
+    public function upsertOrder(string $shopDomain, array $order): ?ShopifyOrder
     {
         $shopifyOrderId = isset($order['id']) ? (string) $order['id'] : '';
         if ($shopifyOrderId === '') {
@@ -191,9 +227,18 @@ class ShopifyWebhookService
                 'title' => $li['title'] ?? $li['name'] ?? null,
                 'quantity' => $li['quantity'] ?? 1,
                 'price' => $li['price'] ?? null,
-            ], $order['line_items'] ?? []),
+            ] + array_filter([
+                'sku' => $li['sku'] ?? null,
+                'variant_title' => $li['variant_title'] ?? null,
+                'image_url' => $li['image_url'] ?? null,
+            ], fn ($v) => $v !== null && $v !== ''), $order['line_items'] ?? []),
             'order_status_url' => $order['order_status_url'] ?? null,
+            'details' => self::orderDetails($order),
+            'cancelled_at' => self::parseTime($order['cancelled_at'] ?? null),
         ];
+        if ($placed = self::parseTime($order['created_at'] ?? null)) {
+            $values['ordered_at'] = $placed;
+        }
         if (isset($order['customer']['id'])) {
             $values['shopify_customer_id'] = (string) $order['customer']['id'];
         }
@@ -324,6 +369,15 @@ class ShopifyWebhookService
         if ($this->claimSend($row->id, 'confirmation_sent_at')) {
             $this->deliver($row, 'order_confirmation', 'confirmation_sent_at', null);
         }
+    }
+
+    /**
+     * The WhatsApp shipping update for an order fulfilled from here. The fulfillments/create webhook
+     * may fire too: the shipment_sent_at claim makes sure only one message goes out.
+     */
+    public function notifyShipment(ShopifyOrder $row, ?array $tracking): void
+    {
+        $this->sendShipmentNotification($row->business_id, $row, $tracking);
     }
 
     private function sendShipmentNotification(string $businessId, ShopifyOrder $row, ?array $tracking): void

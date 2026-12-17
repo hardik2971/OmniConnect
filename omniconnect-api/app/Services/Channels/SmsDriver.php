@@ -4,6 +4,7 @@ namespace App\Services\Channels;
 
 use App\Exceptions\WhatsAppException;
 use App\Models\ChannelConnection;
+use App\Models\Contact;
 use App\Support\Phone;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -12,6 +13,9 @@ use Illuminate\Support\Facades\Http;
 class SmsDriver extends ChannelDriver
 {
     public const TEXT_LIMIT = 1500;
+
+    /** Twilio queues what a number can't send at once; keep that queue short. */
+    public const CAMPAIGN_RATE = 10;
 
     private const API = 'https://api.twilio.com/2010-04-01/Accounts/';
 
@@ -46,6 +50,13 @@ class SmsDriver extends ChannelDriver
     public function deactivate(ChannelConnection $c): void
     {
         $this->numberSettings($c, ['SmsUrl' => '']);
+    }
+
+    public function campaignAddress(Contact $contact): ?string
+    {
+        $digits = Phone::digits((string) $contact->wa_id);
+
+        return strlen($digits) >= 8 && strlen($digits) <= 15 ? '+'.$digits : null;
     }
 
     public function send(ChannelConnection $c, string $to, array $m): ?string

@@ -4,6 +4,7 @@ import { SubNav } from "@/components/shared/sub-nav"
 
 const ITEMS = [
   { label: "Catalog", href: "/commerce/catalog" },
+  { label: "All orders", href: "/commerce/all-orders" },
   { label: "Orders", href: "/commerce/orders" },
   { label: "Order automations", href: "/commerce/order-automations" },
   { label: "Checkout", href: "/commerce/checkout" },

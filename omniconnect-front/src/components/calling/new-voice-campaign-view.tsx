@@ -2,10 +2,10 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { phoneLinesApi, voiceBotsApi, voiceCampaignsApi, type VoiceCampaignBody } from "@/api/phone.api"
+import { phoneLinesApi, voiceBotsApi, voiceCampaignsApi, type VoiceCampaign, type VoiceCampaignBody } from "@/api/phone.api"
 import { AudienceFields, type AudienceDraft } from "@/components/campaigns/audience-fields"
 import { PageHeader } from "@/components/shared/page-header"
 import { EmptyState, ErrorState } from "@/components/shared/states"
@@ -29,10 +29,29 @@ const AUDIENCES: { value: AudienceDraft["audience_type"]; label: string }[] = [
   { value: "all_contacts", label: "Everyone who allows campaigns" },
 ]
 
+/** The form values of an existing campaign, for a copy. The start time is left empty: it is usually past. */
+const fromCampaign = (c: VoiceCampaign, name: string) => ({
+  name: name.slice(0, 100),
+  bot: c.voice_bot_id ?? "",
+  line: c.phone_line_id ?? "",
+  opening: c.opening,
+  goal: c.goal ?? "",
+  voicemail: c.voicemail_text ?? "",
+  at: "",
+  speed: String(c.calls_per_minute),
+  tries: String(c.max_attempts),
+  wait: String(c.retry_minutes),
+  from: c.call_from.slice(0, 5),
+  to: c.call_to.slice(0, 5),
+})
+
 export function NewVoiceCampaignView() {
   const t = useT()
   const router = useRouter()
   const language = useI18n((s) => s.language)
+  // ?from=<id>: a copy of that campaign. Its settings and audience are copied; its calls and results are not.
+  const from = useSearchParams().get("from") ?? ""
+  const source = useQuery({ queryKey: ["voice-campaigns", from], queryFn: () => voiceCampaignsApi.get(from), enabled: !!from })
   const bots = useQuery({ queryKey: ["voice-bots", "names"], queryFn: voiceBotsApi.names })
   const lines = useQuery({ queryKey: ["phone", "lines"], queryFn: phoneLinesApi.list })
   const [who, setWho] = useState<AudienceDraft>({ audience_type: "segment", segment_id: "", tag_ids: [], contact_ids: [] })
@@ -41,6 +60,15 @@ export function NewVoiceCampaignView() {
   const [consent, setConsent] = useState(false)
   const [tried, setTried] = useState(false)
   const set = (patch: Partial<typeof v>) => setV((x) => ({ ...x, ...patch }))
+  const [copied, setCopied] = useState("")
+  // Filled once, as soon as the campaign to copy has loaded (state adjusted while rendering, not in an effect).
+  const c = source.data
+  if (c && copied !== c.id) {
+    setCopied(c.id)
+    setV(fromCampaign(c, t("Copy of {name}", { name: c.name })))
+    setDays(c.call_days)
+    setWho({ audience_type: c.audience?.audience_type ?? "segment", segment_id: c.audience?.segment_id ?? "", tag_ids: c.audience?.tag_ids ?? [], contact_ids: c.audience?.contact_ids ?? [] })
+  }
   const line = lines.data?.find((l) => l.id === v.line) ?? (lines.data?.length === 1 ? lines.data[0] : undefined)
 
   const bad = {
@@ -86,8 +114,8 @@ export function NewVoiceCampaignView() {
     { success: (c) => (c.scheduled_at ? "Voice campaign scheduled" : "The first calls start within a minute"), invalidate: [["voice-campaigns"]], onSuccess: (c) => router.replace(`/calling/voice-campaigns/details?id=${c.id}`) },
   )
 
-  if (bots.isLoading || lines.isLoading) return <Skeleton className="h-96" />
-  if (bots.error || lines.error) return <ErrorState error={bots.error ?? lines.error} onRetry={() => void Promise.all([bots.refetch(), lines.refetch()])} />
+  if (bots.isLoading || lines.isLoading || source.isLoading) return <Skeleton className="h-96" />
+  if (bots.error || lines.error || source.error) return <ErrorState error={bots.error ?? lines.error ?? source.error} onRetry={() => void Promise.all([bots.refetch(), lines.refetch(), from ? source.refetch() : null])} />
   if (!bots.data?.length || !lines.data?.length)
     return (
       <EmptyState
@@ -103,7 +131,11 @@ export function NewVoiceCampaignView() {
 
   return (
     <>
-      <PageHeader back="/calling/voice-campaigns" title="New voice campaign" description="The bot calls each person, says your first sentence and talks with them." />
+      <PageHeader
+        back="/calling/voice-campaigns"
+        title={from ? "Copy of a voice campaign" : "New voice campaign"}
+        description={from ? "Settings and audience are copied. Nobody is called until you start it, and the people are worked out again then." : "The bot calls each person, says your first sentence and talks with them."}
+      />
       <form
         className="max-w-3xl space-y-6"
         onSubmit={(e) => {

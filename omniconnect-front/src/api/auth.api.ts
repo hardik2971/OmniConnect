@@ -55,6 +55,10 @@ export const authApi = {
     http.post<AuthPayload>("/auth/invitation/accept", body),
   changePassword: (body: { current_password: string; password: string; password_confirmation: string }) =>
     http.put("/auth/change-password", body),
+  /** Step 1 of changing the sign-in email: a code goes to the new address. */
+  requestEmailChange: (body: { email: string; current_password: string }) => http.post<{ email: string }>("/auth/change-email", body),
+  /** Step 2: the code from the new address; the email changes and the old address gets a notice. */
+  confirmEmailChange: (body: { otp: string }) => http.post<{ email: string }>("/auth/change-email/confirm", body),
 }
 
 /** A device this person is signed in on (`GET /auth/sessions`). */

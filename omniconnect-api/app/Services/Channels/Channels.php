@@ -12,6 +12,7 @@ final class Channels
         Conversation::SMS => SmsDriver::class,
         Conversation::MESSENGER => MessengerDriver::class,
         Conversation::INSTAGRAM => InstagramDriver::class,
+        Conversation::EMAIL => EmailDriver::class,
     ];
 
     public static function driver(string $type): ChannelDriver

@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\V1\CrudController;
 use App\Models\Appointment;
 use App\Models\BusinessUser;
 use App\Models\StaffMember;
+use App\Services\Connectors\ConnectorException;
+use App\Services\Connectors\GoogleCalendarService;
 use App\Services\Crm\PipelineService;
 use App\Services\Crm\SchedulingService;
 use App\Services\Inbox\BusinessHoursService;
@@ -64,6 +66,8 @@ class StaffController extends CrudController
             'working_hours.*.enabled' => ['required', 'boolean'],
             'working_hours.*.start' => ['required', 'date_format:H:i'],
             'working_hours.*.end' => ['required', 'date_format:H:i', 'different:working_hours.*.start'],
+            // "primary", an e-mail address or a …@group.calendar.google.com id, reached through the workspace's Google connection.
+            'google_calendar_id' => ['nullable', 'string', 'max:255', 'regex:/^[A-Za-z0-9._%+\-@#]+$/'],
         ];
     }
 
@@ -83,6 +87,12 @@ class StaffController extends CrudController
         if (isset($data['timezone'])) {
             $data['timezone'] = Timezones::normalize($data['timezone']);
         }
+        if (array_key_exists('google_calendar_id', $data)) {
+            $data['google_calendar_id'] = trim((string) $data['google_calendar_id']) ?: null;
+            if ($data['google_calendar_id'] !== $record->google_calendar_id) {
+                $data += ['google_calendar_access' => null, 'google_calendar_checked_at' => null]; // the last check was of another calendar
+            }
+        }
         if (isset($data['working_hours']) || ! $record->exists) {
             $data['working_hours'] = $this->scheduling->normaliseHours($data['working_hours'] ?? null);
         }
@@ -93,6 +103,27 @@ class StaffController extends CrudController
     protected function transform(Model $record): array
     {
         return $this->scheduling->formatStaff($record);
+    }
+
+    /** "Verify calendar access": can the workspace's Google account see and change this calendar? Body: calendar_id (default: the saved one). */
+    public function verifyCalendar(Request $request, string $id, GoogleCalendarService $calendar): JsonResponse
+    {
+        $staff = StaffMember::findOrFail($id);
+        $data = $request->validate(['calendar_id' => ['nullable', 'string', 'max:255', 'regex:/^[A-Za-z0-9._%+\-@#]+$/']]);
+        $calendarId = trim((string) ($data['calendar_id'] ?? '')) ?: $staff->google_calendar_id;
+        if (! $calendarId) {
+            throw ValidationException::withMessages(['calendar_id' => 'Enter the calendar ID first.']);
+        }
+        try {
+            $result = $calendar->verify($calendarId);
+        } catch (ConnectorException $e) {
+            return ApiResponse::error($e->getMessage(), $e->status);
+        }
+        if ($calendarId === $staff->google_calendar_id) {
+            $staff->update(['google_calendar_access' => $result['access_role'], 'google_calendar_checked_at' => now()]);
+        }
+
+        return ApiResponse::success($result, $result['writable'] ? 'Calendar access confirmed' : 'This calendar is not shared with edit rights');
     }
 
     public function destroy(Request $request, string $id): JsonResponse

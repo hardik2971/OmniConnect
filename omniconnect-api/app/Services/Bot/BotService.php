@@ -79,6 +79,7 @@ class BotService
         $paginator = BotFlow::query()
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%{$search}%")->orWhere('description', 'like', "%{$search}%")))
             ->when(isset($filters['is_active']), fn ($q) => $q->where('is_active', filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN)))
+            ->when($filters['trigger_type'] ?? null, fn ($q, $type) => $q->where('trigger_type', $type))
             ->orderBy($sort, $order)
             ->paginate($perPage);
 

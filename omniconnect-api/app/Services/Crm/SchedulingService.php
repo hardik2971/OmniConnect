@@ -322,7 +322,8 @@ class SchedulingService
 
     public function formatStaff(StaffMember $s): array
     {
-        return $s->only(['id', 'user_id', 'name', 'designation', 'email', 'phone', 'color', 'is_active', 'timezone', 'working_hours']) + [
+        return $s->only(['id', 'user_id', 'name', 'designation', 'email', 'phone', 'color', 'is_active', 'timezone', 'working_hours', 'google_calendar_id', 'google_calendar_access']) + [
+            'google_calendar_checked_at' => $s->google_calendar_checked_at?->toIso8601String(),
             'user_name' => $s->user?->name,
             'days_per_week' => collect($s->working_hours)->where('enabled', true)->count(),
             'created_at' => $s->created_at?->toIso8601String(),

@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\Payments\PaymentMessenger;
 use App\Services\Payments\PaymentsUtil;
+use App\Services\Shopify\ShopifyDiscountService;
 use App\Services\WooCommerce\WooCommerceService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -69,6 +70,7 @@ class DiscountService
             'created_by' => $user->id,
         ]);
         app(WooCommerceService::class)->pushCoupon($code);
+        app(ShopifyDiscountService::class)->push($code);
 
         return $code->refresh();
     }
@@ -77,6 +79,7 @@ class DiscountService
     {
         $code->update(['is_active' => $active]);
         app(WooCommerceService::class)->pushCoupon($code);
+        app(ShopifyDiscountService::class)->push($code);
 
         return $code->refresh();
     }
@@ -84,6 +87,7 @@ class DiscountService
     public function delete(DiscountCode $code): void
     {
         app(WooCommerceService::class)->deleteCoupon($code);
+        app(ShopifyDiscountService::class)->delete($code);
         $code->delete();
     }
 

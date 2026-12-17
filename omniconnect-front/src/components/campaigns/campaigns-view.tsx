@@ -20,6 +20,7 @@ import { Stagger, StaggerItem } from "@/components/shared/motion"
 import { confirm } from "@/components/shared/confirm"
 import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
 import { CampaignStatusBadge, MiniProgress, audienceLabel } from "@/components/campaigns/campaign-stats"
+import { channelMeta } from "@/components/campaigns/campaign-channels"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
@@ -174,6 +175,23 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
             ),
           },
           { key: "status", header: "Status", cell: (r) => <CampaignStatusBadge status={r.status} /> },
+          {
+            key: "channel",
+            header: "Channel",
+            hideOnMobile: true,
+            cell: (r) => {
+              const first = r.channels?.[0]
+              const { icon: Icon, label } = channelMeta(first?.channel ?? "whatsapp")
+              const more = (r.channels?.length ?? 1) - 1
+              return (
+                <span className="flex items-center gap-1.5 text-[13px]">
+                  <Icon className="size-3.5 text-muted" />
+                  <span className="max-w-[160px] truncate">{first?.name ?? label}</span>
+                  {more > 0 && <span className="text-xs text-muted">+{more} fallback{more > 1 ? "s" : ""}</span>}
+                </span>
+              )
+            },
+          },
           { key: "audience", header: "Audience", hideOnMobile: true, cell: (r) => <span className="text-muted">{audienceLabel(r)}</span> },
           { key: "progress", header: "Progress", hideOnMobile: true, cell: (r) => <MiniProgress c={r} /> },
           {

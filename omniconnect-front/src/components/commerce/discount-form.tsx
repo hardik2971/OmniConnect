@@ -1,11 +1,14 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
+import { useQuery } from "@tanstack/react-query"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, Input, Select } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { useStoreCurrency } from "@/components/commerce/commerce-shared"
-import { discountsApi, type DiscountCodeBody } from "@/api/commerce.api"
+import { discountsApi, shopifyApi, type DiscountCodeBody } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { cn } from "@/lib/utils"
 import type { DiscountCode } from "@/types/models"
@@ -102,6 +105,7 @@ export function DiscountForm({ compact, onCreated, onCancel }: { compact?: boole
           </>
         )}
       </div>
+      <ShopifyDiscountNote />
       <label className="flex items-center gap-3 text-sm">
         <Switch checked={once} onCheckedChange={setOnce} label="Once per customer" />
         Each customer can use it once
@@ -117,5 +121,42 @@ export function DiscountForm({ compact, onCreated, onCancel }: { compact?: boole
         </Button>
       </div>
     </form>
+  )
+}
+
+/** Where the code also lives: the connected WooCommerce and Shopify stores, or why it is not there. */
+export function DiscountStoreBadges({ d }: { d: DiscountCode }) {
+  return (
+    <>
+      {d.woocommerce_coupon_id && <Badge tone="info">In WooCommerce</Badge>}
+      {d.store_error && (
+        <span title={d.store_error}>
+          <Badge tone="warning">Not in WooCommerce</Badge>
+        </span>
+      )}
+      {d.shopify_discount_id && <Badge tone="info">In Shopify</Badge>}
+      {d.shopify_error && (
+        <span title={d.shopify_error}>
+          <Badge tone="warning">Not in Shopify</Badge>
+        </span>
+      )}
+    </>
+  )
+}
+
+/** Says whether new codes are also added to the Shopify store, or that it has to allow that once. */
+function ShopifyDiscountNote() {
+  const status = useQuery({ queryKey: ["shopify", "status"], queryFn: shopifyApi.status, staleTime: 60_000 })
+  const s = status.data
+  if (!s?.connected) return null
+  return s.permissions?.discounts ? (
+    <p className="text-xs text-muted">The code is also added to your Shopify store.</p>
+  ) : (
+    <p className="text-xs text-warning">
+      To add codes to your Shopify store too, reconnect it once and allow discounts.{" "}
+      <Link href="/commerce/shopify" className="font-medium underline underline-offset-2">
+        Open Shopify store
+      </Link>
+    </p>
   )
 }

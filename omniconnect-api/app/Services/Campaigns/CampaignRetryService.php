@@ -3,7 +3,6 @@
 namespace App\Services\Campaigns;
 
 use App\Jobs\Campaigns\DispatchCampaign;
-use App\Models\Business;
 use App\Models\Campaign;
 use App\Models\CampaignContact;
 use App\Models\DripRecipient;
@@ -73,7 +72,7 @@ class CampaignRetryService
 
     private function retryCampaign(Campaign $campaign): int
     {
-        if (! $this->withinRetryPeriod($campaign) || ! Business::query()->find($campaign->business_id)?->isChannelConnected()) {
+        if (! $this->withinRetryPeriod($campaign) || ! app(CampaignChannels::class)->canSend($campaign)) {
             return 0;
         }
         $requeued = $campaign->isDrip()

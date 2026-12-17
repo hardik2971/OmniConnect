@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\AI;
 
+use App\Exceptions\AiProviderKeyException;
 use App\Exceptions\ServiceUnavailableException;
 use App\Http\Controllers\Controller;
 use App\Models\CopilotThread;
@@ -34,14 +35,15 @@ class CopilotController extends Controller
             'message' => ['required', 'string', 'max:'.CopilotService::MAX_MESSAGE, 'regex:/\S/'],
             'thread_id' => ['nullable', 'uuid'],
         ]);
-        if (! $claude->isConfigured()) {
+        if (! $claude->for('copilot')->isConfigured()) {
             return ApiResponse::error('AI is not configured on the server.', 501);
         }
         $thread = empty($data['thread_id']) ? null : $this->mine($request)->findOrFail($data['thread_id']);
 
         try {
             $thread = $copilot->ask($request->user(), (array) $request->attributes->get('roles', []), trim($data['message']), $thread);
-        } catch (AiAgentException $e) {
+        } catch (AiAgentException|AiProviderKeyException $e) {
+            // The workspace's own AI key failed: say why, so an admin can fix it.
             return ApiResponse::error($e->getMessage(), $e->status);
         } catch (ServiceUnavailableException $e) {
             Log::warning('[copilot] request failed', ['error' => $e->getMessage()]);

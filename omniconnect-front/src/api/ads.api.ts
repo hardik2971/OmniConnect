@@ -48,6 +48,55 @@ export interface AdSet extends AdObject {
   ads: (AdObject & { thumbnail_url: string | null; title: string | null; body: string | null; figures: AdFigures })[]
 }
 
+/** An ad set in the list of the whole account. */
+export interface AdSetRow extends AdObject {
+  campaign: { id: string; name: string } | null
+  daily_budget: number | null
+  lifetime_budget: number | null
+  figures: AdFigures
+}
+
+/** An ad in the list of the whole account. */
+export interface AdRow extends AdObject {
+  campaign: { id: string; name: string } | null
+  ad_set: { id: string; name: string } | null
+  thumbnail_url: string | null
+  title: string | null
+  body: string | null
+  figures: AdFigures
+}
+
+/** The form of a new ad, as it was left. Every field is optional. */
+export interface AdDraftData {
+  account_id?: string
+  page_id?: string
+  daily_budget?: string
+  ends_at?: string
+  age_min?: string
+  age_max?: string
+  gender?: "all" | "men" | "women"
+  special?: string
+  headline?: string
+  text?: string
+  countries?: string[]
+}
+
+export interface AdDraft {
+  id: string
+  name: string | null
+  data: AdDraftData
+  media: { id: string; url: string; file_name: string | null } | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AdDraftBody {
+  name: string | null
+  media_id: string | null
+  data: AdDraftData
+}
+
 export interface AdCampaignDetail extends AdObject {
   account: { id: string; name: string; currency: string }
   objective: string | null
@@ -76,11 +125,22 @@ export const adsApi = {
   unlink: (id: string) => http.delete(`/ads/accounts/${id}`),
   campaigns: (p: { account_id: string; days: number; fresh?: 1 }) => http.get<{ account: AdAccount; days: number; campaigns: AdCampaign[] }>("/ads/campaigns", p),
   campaign: (id: string, days: number) => http.get<AdCampaignDetail>(`/ads/campaigns/${id}`, { days }),
+  adSets: (p: { account_id: string; days: number; fresh?: 1 }) => http.get<{ account: AdAccount; days: number; ad_sets: AdSetRow[] }>("/ads/ad-sets", p),
+  ads: (p: { account_id: string; days: number; fresh?: 1 }) => http.get<{ account: AdAccount; days: number; ads: AdRow[] }>("/ads/ads", p),
   analytics: (p: { account_id: string; days: number; fresh?: 1 }) => http.get<AdAnalytics>("/ads/analytics", p),
   create: (form: FormData) => http.upload<{ id: string }>("/ads/campaigns", form),
   /** Campaign, ad set or ad. */
   setOn: (id: string, is_on: boolean) => http.patch<{ id: string; is_on: boolean }>(`/ads/objects/${id}`, { is_on }),
   remove: (id: string) => http.delete(`/ads/campaigns/${id}`),
+}
+
+/** Unfinished new ads, kept in this workspace only. */
+export const adDraftsApi = {
+  list: () => http.list<AdDraft>("/ads/drafts", { per_page: 50 }),
+  get: (id: string) => http.get<AdDraft>(`/ads/drafts/${id}`),
+  create: (body: AdDraftBody) => http.post<AdDraft>("/ads/drafts", body),
+  update: (id: string, body: AdDraftBody) => http.patch<AdDraft>(`/ads/drafts/${id}`, body),
+  remove: (id: string) => http.delete(`/ads/drafts/${id}`),
 }
 
 export interface SocialTarget {
@@ -110,7 +170,9 @@ export interface SocialPostBody {
 }
 
 export const socialPostsApi = {
-  list: (params?: ListParams & { status?: string }) => http.list<SocialPost>("/social-posts", params),
+  list: (params?: ListParams & { status?: string; channel?: string }) => http.list<SocialPost>("/social-posts", params),
+  /** Posts per status, with the same search and channel. */
+  counts: (params?: { search?: string; channel?: string }) => http.get<Record<SocialPost["status"] | "all", number>>("/social-posts/counts", params),
   places: () => http.get<SocialTarget[]>("/social-posts/places"),
   create: (body: SocialPostBody) => http.post<SocialPost>("/social-posts", body),
   update: (id: string, body: SocialPostBody) => http.patch<SocialPost>(`/social-posts/${id}`, body),

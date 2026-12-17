@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Services\Phone;
+
+use App\Exceptions\WhatsAppException;
+use App\Models\PhoneCall;
+use App\Models\PhoneLine;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Http;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+/**
+ * What people do with calls from here: listen to and delete recordings, end a call that is going on,
+ * and count the minutes. Twilio addresses and keys never leave the server.
+ */
+class PhoneCallControlService
+{
+    private const API = 'https://api.twilio.com/2010-04-01/Accounts/';
+
+    /** Calls still "going on" after this long lost their last report from Twilio and are not shown as live. */
+    public const LIVE_HOURS = 3;
+
+    /** The recording as an MP3, fetched from Twilio with the number's own keys and passed on as it arrives. */
+    public function recording(PhoneCall $call, bool $download): StreamedResponse
+    {
+        $line = $this->lineWithKeys($call, 'play');
+        $res = $this->send(fn (PendingRequest $h) => $h->withOptions(['stream' => true])->timeout(60)
+            ->get(self::API.$line->secret('account_sid').'/Recordings/'.$call->recording_sid.'.mp3'), $line);
+        if ($res->status() === 404) {
+            $call->update(['recording_status' => 'deleted', 'recording_sid' => null]);
+            throw new WhatsAppException('The recording is no longer in your Twilio account.', null, 404);
+        }
+        if (! $res->successful()) {
+            throw new WhatsAppException('Twilio did not send the recording. Try again in a moment.', null, 502);
+        }
+        $body = $res->toPsrResponse()->getBody();
+        $headers = ['Content-Type' => 'audio/mpeg', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => ($download ? 'attachment' : 'inline').'; filename="call-'.$call->created_at?->format('Y-m-d-His').'.mp3"'];
+        if ($length = $res->header('Content-Length')) {
+            $headers['Content-Length'] = $length;
+        }
+
+        return new StreamedResponse(function () use ($body) {
+            while (! $body->eof()) {
+                echo $body->read(65536);
+                flush();
+            }
+        }, 200, $headers);
+    }
+
+    /** Deletes the recording at Twilio and here. */
+    public function deleteRecording(PhoneCall $call): void
+    {
+        $line = $this->lineWithKeys($call, 'delete');
+        $res = $this->send(fn (PendingRequest $h) => $h->timeout(20)->delete(self::API.$line->secret('account_sid').'/Recordings/'.$call->recording_sid.'.json'), $line);
+        // 404: somebody already deleted it in the Twilio console.
+        if (! $res->successful() && $res->status() !== 404) {
+            throw new WhatsAppException('Twilio: '.($res->json('message') ?: 'the recording could not be deleted.'), null, 502);
+        }
+        $call->update(['recording_status' => 'deleted', 'recording_sid' => null, 'recording_seconds' => null]);
+    }
+
+    /** Hangs up a call that is going on. Twilio then reports the end as usual. */
+    public function end(PhoneCall $call): void
+    {
+        if (! $call->isOpen()) {
+            throw new WhatsAppException('This call has already ended.', null, 409);
+        }
+        if (! $call->external_id) {
+            throw new WhatsAppException('The call is still being placed. Try again in a few seconds.', null, 409);
+        }
+        $line = $call->line;
+        if (! $line || $line->status !== PhoneLine::CONNECTED) {
+            throw new WhatsAppException('The phone number of this call is not connected any more.', null, 409);
+        }
+        $res = $this->send(fn (PendingRequest $h) => $h->asForm()->acceptJson()->timeout(20)
+            ->post(self::API.$line->secret('account_sid').'/Calls/'.$call->external_id.'.json', ['Status' => 'completed']), $line);
+        if (! $res->successful()) {
+            // Twilio refuses when the call is already over; its own report will follow.
+            throw new WhatsAppException('Twilio: '.($res->json('message') ?: 'the call could not be ended.'), null, $res->status() === 404 ? 409 : 502);
+        }
+        $call->update(['end_reason' => 'ended_here']);
+    }
+
+    /**
+     * Call minutes this month, counted like Twilio bills them: every call rounded up to the full minute.
+     * A colleague's leg of a transferred call is billed by Twilio on top and is not in here.
+     *
+     * @return array{month: string, minutes: int, inbound_minutes: int, outbound_minutes: int, calls: int, limit: null, lines: list<array>}
+     */
+    public function usage(): array
+    {
+        $totals = ['minutes' => 0, 'inbound_minutes' => 0, 'outbound_minutes' => 0, 'calls' => 0];
+        $lines = [];
+        PhoneCall::query()->toBase()->select(['phone_line_id', 'direction', 'duration_seconds'])
+            ->where('created_at', '>=', now()->startOfMonth())->where('duration_seconds', '>', 0)
+            ->orderBy('id')->lazy(2000)->each(function ($c) use (&$totals, &$lines) {
+                $minutes = (int) ceil($c->duration_seconds / 60);
+                $totals['minutes'] += $minutes;
+                $totals[$c->direction === 'inbound' ? 'inbound_minutes' : 'outbound_minutes'] += $minutes;
+                $totals['calls']++;
+                $key = (string) $c->phone_line_id;
+                $lines[$key] ??= ['inbound_minutes' => 0, 'outbound_minutes' => 0, 'minutes' => 0, 'calls' => 0];
+                $lines[$key]['minutes'] += $minutes;
+                $lines[$key][$c->direction === 'inbound' ? 'inbound_minutes' : 'outbound_minutes'] += $minutes;
+                $lines[$key]['calls']++;
+            });
+        $known = PhoneLine::whereIn('id', array_filter(array_keys($lines)))->get(['id', 'name', 'number'])->keyBy('id');
+
+        return ['month' => now()->format('Y-m'), ...$totals,
+            // No plan has a minutes limit: Twilio bills the calls to the workspace's own account.
+            'limit' => null,
+            'lines' => collect($lines)->map(fn ($v, $id) => ['id' => $id ?: null, 'name' => $known[$id]->name ?? null, 'number' => $known[$id]->number ?? null] + $v)
+                ->sortByDesc('minutes')->values()->all()];
+    }
+
+    private function lineWithKeys(PhoneCall $call, string $doing): PhoneLine
+    {
+        if (! $call->hasRecording()) {
+            throw new WhatsAppException('This call has no recording.', null, 404);
+        }
+        $line = $call->line;
+        if (! $line || $line->secret('account_sid') === '') {
+            throw new WhatsAppException($doing === 'delete'
+                ? 'Connect the phone number again to delete this recording in your Twilio account.'
+                : 'Connect the phone number again to play this recording.', null, 409);
+        }
+
+        return $line;
+    }
+
+    /** @param  callable(PendingRequest): Response  $request */
+    private function send(callable $request, PhoneLine $line): Response
+    {
+        try {
+            return $request(Http::withBasicAuth($line->secret('account_sid'), $line->secret('auth_token')));
+        } catch (ConnectionException) {
+            throw new WhatsAppException('Twilio could not be reached. Try again in a moment.', null, 502);
+        }
+    }
+}

@@ -9,6 +9,7 @@ use App\Models\Conversation;
 use App\Models\InboxSetting;
 use App\Models\StaffMember;
 use App\Models\Team;
+use App\Services\Inbox\ChannelAccess;
 use App\Services\Inbox\ConversationService;
 use App\Services\Rules\BuiltInRules;
 use App\Support\Tenant;
@@ -119,7 +120,7 @@ class InboxSettingsService
         }
 
         $teamId = $c->team_id ?: Team::query()->where('is_default', true)->value('id');
-        $userId = $this->pickAgent($c->business_id, $teamId, $rules);
+        $userId = $this->pickAgent($c->business_id, $teamId, $rules, $c);
         if (! $userId) {
             return null;
         }
@@ -136,7 +137,7 @@ class InboxSettingsService
     }
 
     /** Candidate = accepted, active member of the team (else of the business), under the open-chat cap. */
-    public function pickAgent(string $businessId, ?string $teamId, array $rules): ?string
+    public function pickAgent(string $businessId, ?string $teamId, array $rules, ?Conversation $for = null): ?string
     {
         $members = BusinessUser::query()->where('business_id', $businessId)->where('is_active', true)->whereNotNull('accepted_at');
         // Members marked inactive in the staff directory aren't handed chats; members without a staff profile still are.
@@ -150,6 +151,9 @@ class InboxSettingsService
             }
         }
         $memberIds = $memberIds->unique()->values();
+        if ($for) { // never hand a chat to someone limited to other channels
+            $memberIds = collect(app(ChannelAccess::class)->filterUsers($for, $memberIds->all()));
+        }
         if ($memberIds->isEmpty()) {
             return null;
         }

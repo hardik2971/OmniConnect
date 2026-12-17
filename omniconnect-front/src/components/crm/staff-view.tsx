@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Copy, Plus } from "lucide-react"
+import { CalendarCheck2, Copy, Plus } from "lucide-react"
 import { staffApi } from "@/api/crm.api"
 import { usersApi } from "@/api/settings.api"
 import { Badge } from "@/components/ui/badge"
@@ -14,15 +14,61 @@ import { CrudSection } from "@/components/shared/crud-page"
 import { PageHeader } from "@/components/shared/page-header"
 import { CalendarNav } from "@/components/crm/calendar-view"
 import { TintDot, TintPicker } from "@/components/crm/crm-shared"
+import { useConnectedAccount } from "@/hooks/use-connected-account"
 import { useMutate } from "@/hooks/use-mutate"
 import { useWorkspaceZone } from "@/hooks/use-workspace-zone"
 import { ApiError, errorMessage } from "@/lib/http"
+import { useT } from "@/lib/i18n"
 import { canAccess } from "@/lib/rbac"
 import { timezoneOptions } from "@/lib/timezones"
-import { humanize } from "@/lib/utils"
+import { cn, humanize } from "@/lib/utils"
 import { useRoles } from "@/store/auth-store"
-import type { StaffMember, Tint } from "@/types/crm"
+import type { CalendarCheck, StaffMember, Tint } from "@/types/crm"
 import type { BusinessHoursDay } from "@/types/models"
+
+/** Their own Google calendar: saved with the form, checked on demand against the workspace's Google connection. */
+function StaffCalendar({ staff, value, onChange, error }: { staff: StaffMember | null; value: string; onChange: (v: string) => void; error?: string }) {
+  const t = useT()
+  const google = useConnectedAccount("google_calendar").account
+  const [check, setCheck] = useState<CalendarCheck | null>(null)
+  const verify = useMutate((id: string) => staffApi.verifyCalendar(staff!.id, id), { onSuccess: (r) => setCheck(r), invalidate: [["staff"]] })
+  const saved = staff && value.trim() === (staff.google_calendar_id ?? "")
+  const role = check && check.calendar_id === value.trim() ? check.access_role : saved ? staff?.google_calendar_access : null
+  const account = google?.name ?? t("the connected Google account")
+  return (
+    <Field
+      label="Google calendar"
+      htmlFor="st-gcal"
+      error={error}
+      className="sm:col-span-2"
+      hint={
+        google?.connected
+          ? t("Share the calendar with {account} with permission to make changes to events. Appointments go into it and busy times there block bookings. Left empty, the workspace calendar is used.", { account })
+          : t("Connect Google Calendar on the Integrations page first. Until then this calendar is not used.")
+      }
+    >
+      <div className="flex flex-wrap gap-2">
+        <Input id="st-gcal" className="min-w-0 flex-1" value={value} maxLength={255} placeholder={t("primary or name@company.com")} onChange={(e) => onChange(e.target.value)} />
+        {staff && (
+          <Button variant="outline" disabled={!value.trim() || !google?.connected} loading={verify.isPending} onClick={() => verify.mutate(value.trim())}>
+            <CalendarCheck2 /> Verify access
+          </Button>
+        )}
+      </div>
+      {role && (
+        <p role="status" className={cn("mt-1.5 text-xs", role === "owner" || role === "writer" ? "text-success" : role === "none" ? "text-danger" : "text-warning")}>
+          {role === "owner" || role === "writer"
+            ? check?.name
+              ? t("Access confirmed for “{name}”.", { name: check.name })
+              : t("Access confirmed.")
+            : role === "none"
+              ? t("{account} can't see this calendar. Share it, then check again.", { account })
+              : t("{account} can see this calendar but not change it. Share it with permission to make changes to events.", { account })}
+        </p>
+      )}
+    </Field>
+  )
+}
 
 const DAYS: BusinessHoursDay["day"][] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 const defaultHours = (): BusinessHoursDay[] => DAYS.map((day) => ({ day, enabled: day !== "saturday" && day !== "sunday", start: "09:00", end: "18:00" }))
@@ -38,6 +84,7 @@ function StaffDialog({ staff, onClose }: { staff: StaffMember | null; onClose: (
   const [active, setActive] = useState(staff?.is_active ?? true)
   const [zone, setZone] = useState(staff?.timezone ?? "")
   const [hours, setHours] = useState<BusinessHoursDay[]>(staff?.working_hours?.length ? staff.working_hours : defaultHours())
+  const [calendarId, setCalendarId] = useState(staff?.google_calendar_id ?? "")
   const [errors, setErrors] = useState<Record<string, string>>({})
   const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names })
   const setDay = (i: number, patch: Partial<BusinessHoursDay>) => setHours((h) => h.map((d, j) => (j === i ? { ...d, ...patch } : d)))
@@ -54,7 +101,7 @@ function StaffDialog({ staff, onClose }: { staff: StaffMember | null; onClose: (
     save.mutate(
       {
         name: name.trim(), designation: designation.trim() || null, user_id: userId || null, email: email.trim() || null, phone: phone.trim() || null,
-        color, is_active: active, timezone: zone || null, working_hours: hours,
+        color, is_active: active, timezone: zone || null, working_hours: hours, google_calendar_id: calendarId.trim() || null,
       },
       {
         onError: (e) =>
@@ -134,6 +181,7 @@ function StaffDialog({ staff, onClose }: { staff: StaffMember | null; onClose: (
             ))}
           </Select>
         </Field>
+        <StaffCalendar staff={staff} value={calendarId} onChange={setCalendarId} error={errors.google_calendar_id} />
         <Field label="Working hours" error={errors.hours} hint="An end time before the start time means the shift ends the next day." className="sm:col-span-2">
           <ul className="divide-y divide-border rounded-xl border border-border">
             {hours.map((d, i) => (

@@ -14,8 +14,8 @@ import { PageHeader } from "@/components/shared/page-header"
 import { confirm } from "@/components/shared/confirm"
 import { CommerceNav } from "@/components/commerce/commerce-nav"
 import { discountEnded, discountLabel, money, useStoreCurrency } from "@/components/commerce/commerce-shared"
-import { DiscountForm } from "@/components/commerce/discount-form"
-import { discountsApi, wooApi } from "@/api/commerce.api"
+import { DiscountForm, DiscountStoreBadges } from "@/components/commerce/discount-form"
+import { discountsApi, shopifyApi, wooApi } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatDate, formatNumber } from "@/lib/utils"
@@ -33,6 +33,8 @@ export function DiscountsView() {
   const [state, setState] = useState<"" | "active" | "ended">("")
   const [creating, setCreating] = useState(false)
   const woo = useQuery({ queryKey: ["woocommerce", "status"], queryFn: wooApi.status, staleTime: 60_000 })
+  const shopify = useQuery({ queryKey: ["shopify", "status"], queryFn: shopifyApi.status, staleTime: 60_000 })
+  const stores = [woo.data?.connected && "WooCommerce", shopify.data?.connected && shopify.data.permissions?.discounts && "Shopify"].filter((s): s is string => !!s)
   const list = useList<DiscountCode>(["discount-codes"], (p) => discountsApi.list(p), { filters: { state: state || undefined } })
   const inv = { invalidate: [["discount-codes"]] }
   const toggle = useMutate((d: DiscountCode) => discountsApi.setActive(d.id, !d.is_active), inv)
@@ -47,7 +49,7 @@ export function DiscountsView() {
     <>
       <PageHeader
         title="Discounts"
-        description={`Promo codes for WhatsApp orders and orders you add yourself${woo.data?.connected ? ", and for checkout in your WooCommerce store" : ""}. A customer can type a code in the chat, or you can send it to them.`}
+        description={`Promo codes for WhatsApp orders and orders you add yourself${stores.length ? `, and for checkout in your ${stores.join(" and ")} store` : ""}. A customer can type a code in the chat, or you can send it to them.`}
       />
       <CommerceNav />
       <DataTable<DiscountCode>
@@ -118,12 +120,7 @@ export function DiscountsView() {
             cell: (d) => (
               <div className="flex flex-wrap items-center gap-1.5">
                 {discountEnded(d) ? <Badge dot>{d.is_active ? "Expired" : "Off"}</Badge> : <Badge tone="success" dot>Active</Badge>}
-                {d.woocommerce_coupon_id && <Badge tone="info">In WooCommerce</Badge>}
-                {d.store_error && (
-                  <span title={d.store_error}>
-                    <Badge tone="warning">Not in WooCommerce</Badge>
-                  </span>
-                )}
+                <DiscountStoreBadges d={d} />
               </div>
             ),
           },

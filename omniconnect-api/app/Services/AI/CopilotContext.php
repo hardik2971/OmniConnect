@@ -9,6 +9,7 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Deal;
 use App\Models\Order;
+use App\Models\User;
 use App\Services\Analytics\DashboardService;
 use App\Services\Campaigns\CampaignStatsService;
 use App\Services\Crm\PipelineService;
@@ -84,21 +85,22 @@ class CopilotContext
     }
 
     /** @return array<string, array> figures per area */
-    public function figures(array $roles): array
+    public function figures(array $roles, ?User $user = null): array
     {
         $out = [];
         foreach (['inbox', 'overview', 'campaigns', 'contacts', 'deals', 'orders'] as $area) {
             if (self::allows($roles, $area)) {
-                $out[$area] = $this->{$area}();
+                $out[$area] = $area === 'inbox' ? $this->inbox($user) : $this->{$area}();
             }
         }
 
         return $out;
     }
 
-    private function inbox(): array
+    /** Only chats on channels this person may open (see ChannelAccess). */
+    private function inbox(?User $user): array
     {
-        $unresolved = fn () => Conversation::query()->whereIn('status', ['open', 'pending'])->whereNotNull('last_message_at')
+        $unresolved = fn () => Conversation::query()->accessibleBy($user)->whereIn('status', ['open', 'pending'])->whereNotNull('last_message_at')
             ->whereHas('contact', fn ($c) => $c->where('is_blocked', false));
         $chats = $unresolved()->with(['contact:id,name', 'assignee:id,name'])
             ->orderByDesc('unread_count')->orderByDesc('last_message_at')->limit(self::MAX_CHATS)->get();

@@ -18,7 +18,26 @@ class ShopifyConfig
         'read_merchant_managed_fulfillment_orders',
         'read_third_party_fulfillment_orders',
         'read_products',
+        // Mark orders as fulfilled from our orders view (fulfillmentCreate).
+        'write_merchant_managed_fulfillment_orders',
+        // Copy discount codes into the store (discountCodeBasicCreate).
+        'write_discounts',
     ];
+
+    /** Scopes a feature needs (any one of them is enough). Stores connected earlier may lack them. */
+    public const FEATURE_SCOPES = [
+        'import_orders' => ['read_orders', 'write_orders'],
+        'fulfil_orders' => ['write_merchant_managed_fulfillment_orders', 'write_assigned_fulfillment_orders'],
+        'discounts' => ['write_discounts'],
+    ];
+
+    /** Whether a granted scope string (comma separated) allows a feature from FEATURE_SCOPES. */
+    public static function allows(?string $granted, string $feature): bool
+    {
+        $have = array_filter(array_map('trim', explode(',', (string) $granted)));
+
+        return (bool) array_intersect(self::FEATURE_SCOPES[$feature] ?? [], $have);
+    }
 
     public const STATE_PURPOSE = 'shopify';
 

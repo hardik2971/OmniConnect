@@ -36,11 +36,16 @@ class CrmSyncService
     /** Called for every saved contact (see Contact::booted). */
     public static function contactSaved(Contact $c): void
     {
-        if (self::$importing || ! ($c->wasRecentlyCreated || $c->wasChanged(['name', 'email', 'wa_id'])) || ! ($c->wa_id || $c->email)) {
+        $base = ['name', 'email', 'wa_id'];
+        if (self::$importing || ! ($c->wasRecentlyCreated || $c->wasChanged([...$base, ...CrmFieldMapping::EXTRA_CONTACT_COLUMNS])) || ! ($c->wa_id || $c->email)) {
             return;
         }
-        foreach (ConnectedAccount::withoutGlobalScopes()->where('business_id', $c->business_id)->whereIn('provider', array_keys(self::CLIENTS))->pluck('provider') as $provider) {
-            SyncCrmContact::dispatch($c->business_id, $provider, $c->id)->afterCommit();
+        $accounts = ConnectedAccount::withoutGlobalScopes()->where('business_id', $c->business_id)->whereIn('provider', array_keys(self::CLIENTS))->get(['provider', 'settings']);
+        foreach ($accounts as $a) {
+            // Other fields only matter to an account whose own mapping sends them.
+            if ($c->wasRecentlyCreated || $c->wasChanged($base) || ! empty($a->settings['field_map'])) {
+                SyncCrmContact::dispatch($c->business_id, $a->provider, $c->id)->afterCommit();
+            }
         }
     }
 
@@ -87,7 +92,7 @@ class CrmSyncService
                 $result = 'imported';
             }
             if (! $link) {
-                $this->link($a, $contact, $row['id'], $this->hash($contact));
+                $this->link($a, $contact, $row['id'], $this->hash($a, $contact));
             }
 
             return $result;
@@ -103,8 +108,8 @@ class CrmSyncService
             return 'skipped';
         }
         $client = self::client($a->provider);
-        $hash = $this->hash($c);
-        $fields = ['name' => (string) ($c->name ?: $c->label()), 'phone' => $c->plusNumber(), 'email' => $c->email];
+        $fields = CrmFieldMapping::record($a->provider, $c, CrmFieldMapping::current($a->provider, self::fieldMap($a)));
+        $hash = $this->hash($a, $c, $fields);
         $link = CrmContactLink::where('provider', $a->provider)->where('contact_id', $c->id)->first();
         if ($link) {
             if ($link->synced_hash === $hash) {
@@ -136,9 +141,22 @@ class CrmSyncService
         }
     }
 
-    private function hash(Contact $c): string
+    /** What was sent last. With the built-in mapping it stays the hash links were stored with before mappings existed. */
+    private function hash(ConnectedAccount $a, Contact $c, ?array $record = null): string
     {
-        return hash('sha256', json_encode([$c->name, $c->wa_id, $c->email]));
+        $map = self::fieldMap($a);
+        if (! $map) {
+            return hash('sha256', json_encode([$c->name, $c->wa_id, $c->email]));
+        }
+
+        return CrmFieldMapping::fingerprint($record ?? CrmFieldMapping::record($a->provider, $c, $map));
+    }
+
+    private static function fieldMap(ConnectedAccount $a): ?array
+    {
+        $map = $a->settings['field_map'] ?? null;
+
+        return is_array($map) && $map !== [] ? $map : null;
     }
 
     /** CRMs hold numbers as people typed them; without a country code the chosen one is used, or the row is left out. */

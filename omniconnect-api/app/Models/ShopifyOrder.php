@@ -11,6 +11,9 @@ class ShopifyOrder extends TenantModel
         return [
             'line_items' => 'array',
             'tracking' => 'array',
+            'details' => 'array',
+            'ordered_at' => 'datetime',
+            'cancelled_at' => 'datetime',
             'total_price' => 'decimal:2',
             'confirmation_sent_at' => 'datetime',
             'shipment_sent_at' => 'datetime',

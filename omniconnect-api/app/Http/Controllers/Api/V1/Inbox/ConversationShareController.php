@@ -29,7 +29,7 @@ class ConversationShareController extends Controller
     public function product(Request $request, string $id): JsonResponse
     {
         $data = $request->validate(['product_id' => 'required|uuid', 'note' => 'nullable|string|max:500']);
-        $c = Conversation::with('contact')->findOrFail($id);
+        $c = Conversation::with('contact')->accessibleBy($request->user())->findOrFail($id);
         $product = Product::where('is_active', true)->findOrFail($data['product_id']);
         $note = trim((string) ($data['note'] ?? ''));
         $catalogId = Business::find($c->business_id)?->catalog_id;
@@ -56,7 +56,7 @@ class ConversationShareController extends Controller
             'whatsapp_flow_id' => 'required|uuid', 'body' => 'required|string|max:1024',
             'button_text' => 'nullable|string|max:30', 'footer' => 'nullable|string|max:60',
         ]);
-        $c = Conversation::with('contact')->findOrFail($id);
+        $c = Conversation::with('contact')->accessibleBy($request->user())->findOrFail($id);
         $flow = WhatsappFlow::findOrFail($data['whatsapp_flow_id']);
         if ($flow->status !== WhatsappFlow::PUBLISHED || ! $flow->meta_flow_id) {
             throw ValidationException::withMessages(['whatsapp_flow_id' => 'Publish this form to WhatsApp before sending it.']);
@@ -69,7 +69,7 @@ class ConversationShareController extends Controller
     public function discount(Request $request, string $id, DiscountService $discounts): JsonResponse
     {
         $data = $request->validate(['discount_code_id' => 'required|uuid', 'note' => 'nullable|string|max:500']);
-        $c = Conversation::with('contact')->findOrFail($id);
+        $c = Conversation::with('contact')->accessibleBy($request->user())->findOrFail($id);
         $code = DiscountCode::findOrFail($data['discount_code_id']);
         if (! $code->is_active || $code->expires_at?->isPast()) {
             throw ValidationException::withMessages(['discount_code_id' => 'This code has ended. Pick another one.']);
@@ -101,7 +101,7 @@ class ConversationShareController extends Controller
             'header' => 'nullable|string|max:60',
             'product_ids' => 'nullable|array|max:30', 'product_ids.*' => 'uuid',
         ]);
-        $c = Conversation::with('contact')->findOrFail($id);
+        $c = Conversation::with('contact')->accessibleBy($request->user())->findOrFail($id);
         $catalogId = Business::find($c->business_id)?->catalog_id;
         if ($c->channel !== 'whatsapp') {
             throw ValidationException::withMessages(['body' => 'The catalog can only be sent in a WhatsApp chat.']);

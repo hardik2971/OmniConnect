@@ -103,6 +103,44 @@ class MetaAdsService
         ];
     }
 
+    /** Every ad set of the account, across its campaigns, with figures for the last $days days. */
+    public function adSets(MetaAdAccount $a, int $days, bool $fresh = false): array
+    {
+        return $this->cached($a, "adsets:$days", $fresh, function () use ($a, $days) {
+            $rows = $this->all($a->external_id.'/adsets', ['fields' => 'id,name,status,effective_status,daily_budget,lifetime_budget,campaign{id,name}', 'limit' => 100]);
+            $figures = $this->levelFigures($a, $days, 'adset');
+
+            return array_map(fn ($s) => $this->object($a, $s) + [
+                'campaign' => isset($s['campaign']['id']) ? ['id' => $s['campaign']['id'], 'name' => $s['campaign']['name'] ?? ''] : null,
+                'daily_budget' => $a->fromMinor($s['daily_budget'] ?? 0), 'lifetime_budget' => $a->fromMinor($s['lifetime_budget'] ?? 0),
+                'figures' => $this->figures($figures[$s['id']] ?? []),
+            ], $rows);
+        });
+    }
+
+    /** Every ad of the account, across its campaigns and ad sets. */
+    public function ads(MetaAdAccount $a, int $days, bool $fresh = false): array
+    {
+        return $this->cached($a, "ads:$days", $fresh, function () use ($a, $days) {
+            $rows = $this->all($a->external_id.'/ads', ['fields' => 'id,name,status,effective_status,campaign{id,name},adset{id,name},creative{thumbnail_url,title,body}', 'limit' => 100]);
+            $figures = $this->levelFigures($a, $days, 'ad');
+
+            return array_map(fn ($ad) => $this->object($a, $ad) + [
+                'campaign' => isset($ad['campaign']['id']) ? ['id' => $ad['campaign']['id'], 'name' => $ad['campaign']['name'] ?? ''] : null,
+                'ad_set' => isset($ad['adset']['id']) ? ['id' => $ad['adset']['id'], 'name' => $ad['adset']['name'] ?? ''] : null,
+                'thumbnail_url' => $ad['creative']['thumbnail_url'] ?? null, 'title' => $ad['creative']['title'] ?? null, 'body' => $ad['creative']['body'] ?? null,
+                'figures' => $this->figures($figures[$ad['id']] ?? []),
+            ], $rows);
+        });
+    }
+
+    /** Insights of every ad set or ad of the account in one request, keyed by its id. */
+    private function levelFigures(MetaAdAccount $a, int $days, string $level): array
+    {
+        return collect($this->all($a->external_id.'/insights', ['level' => $level, 'fields' => $level.'_id,'.self::INSIGHTS, 'time_range' => json_encode($this->range($a, $days)), 'limit' => 200]))
+            ->keyBy($level.'_id')->all();
+    }
+
     public function analytics(MetaAdAccount $a, int $days, bool $fresh = false): array
     {
         $range = $this->range($a, $days);

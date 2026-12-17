@@ -1,6 +1,6 @@
 import {
   Archive, Ban, Bell, BookMarked, Building2, CalendarClock, Clock, FileBarChart, Globe, Inbox, MessageSquareQuote, Shield,
-  RadioTower, Smartphone, Tags, User, Users, UsersRound, Waypoints, type LucideIcon,
+  RadioTower, Smartphone, Sparkles, Tags, User, Users, UsersRound, Waypoints, type LucideIcon,
 } from "lucide-react"
 import type { AppModule } from "@/lib/rbac"
 
@@ -25,6 +25,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { href: "/settings/channel", label: "WhatsApp channel", description: "Connect your number and edit the business profile.", icon: Smartphone, module: "settings", group: "Workspace" },
   { href: "/settings/website-chat", label: "Website chat", description: "Add a chat button to your website.", icon: Globe, module: "settings", group: "Workspace" },
   { href: "/settings/business-hours", label: "Business hours", description: "When you're open, and the away message.", icon: Clock, module: "settings", group: "Workspace" },
+  { href: "/settings/ai-providers", label: "AI providers", description: "Your own AI keys, models and token usage.", icon: Sparkles, module: "settings", group: "Workspace" },
   { href: "/settings/inbox", label: "Inbox & chatbot", description: "Assignment, auto-replies and bot behaviour.", icon: Inbox, module: "settings", group: "Inbox" },
   { href: "/settings/canned-responses", label: "Canned responses", description: "Saved replies agents insert with a shortcut.", icon: MessageSquareQuote, module: "settings", group: "Inbox" },
   { href: "/settings/tags", label: "Tags", description: "Labels for contacts and conversations.", icon: Tags, module: "settings", group: "Inbox" },

@@ -49,6 +49,8 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:contac
         });
     }
 
+    Route::post('staff/{id}/google-calendar/verify', [StaffController::class, 'verifyCalendar'])->whereUuid('id')->middleware(['role:administrator', 'throttle:20,1']);
+
     Route::prefix('appointments')->group(function () {
         Route::get('/', [AppointmentController::class, 'index']);
         Route::post('/', [AppointmentController::class, 'store']);

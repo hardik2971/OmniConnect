@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
-import { ArrowDownLeft, ArrowUpRight, Bot, CheckCheck, Clock, Inbox, Megaphone, MessageCircleReply, MessagesSquare, Plus, RefreshCw, Send, Users } from "lucide-react"
+import { ArrowDownLeft, ArrowUpRight, Bot, CalendarDays, CheckCheck, Clock, Inbox, Megaphone, MessageCircleReply, MessagesSquare, Plus, RefreshCw, Send, Users } from "lucide-react"
 import { dashboardApi } from "@/api/dashboard.api"
 import { PageHeader } from "@/components/shared/page-header"
 import { pctChange, StatCard } from "@/components/shared/stat-card"
@@ -23,7 +23,11 @@ import { FunnelBars } from "@/components/campaigns/campaign-stats"
 import { activityText } from "@/lib/activity"
 import { T, useT } from "@/lib/i18n"
 import { cn, formatDuration, formatNumber, formatPercent, timeAgo } from "@/lib/utils"
-import { useAuthStore } from "@/store/auth-store"
+import { appointmentsApi } from "@/api/crm.api"
+import { useWorkspaceZone } from "@/hooks/use-workspace-zone"
+import { canAccess } from "@/lib/rbac"
+import { dateIn, formatDay, formatTimeIn } from "@/lib/zoned"
+import { useAuthStore, useRoles } from "@/store/auth-store"
 
 function greeting() {
   const h = new Date().getHours()
@@ -91,6 +95,7 @@ export function DashboardView() {
   const days = range === "7d" ? 7 : range === "30d" ? 30 : 90
   const funnel = d?.campaign_funnel
   const automated = d?.conversations_in_range ? ((d.automated_conversations ?? 0) / d.conversations_in_range) * 100 : 0
+  const showBookings = canAccess(useRoles(), "crm")
 
   return (
     <>
@@ -279,52 +284,106 @@ export function DashboardView() {
             </Card>
           </div>
 
-          <Card>
-            <CardHeader
-              title="Campaign performance"
-              description="Your most recent broadcasts"
-              action={
-                <Link href="/campaigns" className="text-[13px] font-medium text-primary hover:underline"><T>All campaigns</T></Link>
-              }
-            />
-            <CardBody>
-              {loading ? (
-                <SkeletonRows rows={3} />
-              ) : !d?.campaigns?.length ? (
-                <EmptyState
-                  compact
-                  icon={<Megaphone />}
-                  title="No campaigns yet"
-                  description="Send an approved template to a segment to start a conversation at scale."
-                  action={
-                    <Link href="/campaigns/new" className={buttonClass("primary", "sm")}>
-                      <T>Create a campaign</T>
-                    </Link>
-                  }
-                />
-              ) : (
-                <div className="divide-y divide-border">
-                  {d.campaigns.map((c) => (
-                    <Link key={c.id} href={`/campaigns/details?id=${c.id}`} className="grid grid-cols-1 items-center gap-3 py-3 sm:grid-cols-[1.4fr_1fr_repeat(3,90px)]">
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{c.name}</span>
-                        <StatusBadge status={c.status} className="mt-1" />
-                      </span>
-                      <Progress value={c.progress_percent ?? 0} />
-                      <Metric label="Sent" value={c.sent} />
-                      <Metric label="Opened" value={c.open_rate} pct />
-                      <Metric label="Replied" value={c.reply_rate} pct />
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </CardBody>
-          </Card>
+          <div className={cn("grid grid-cols-1 gap-6", showBookings && "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]")}>
+            <Card>
+              <CardHeader
+                title="Campaign performance"
+                description="Your most recent broadcasts"
+                action={
+                  <Link href="/campaigns" className="text-[13px] font-medium text-primary hover:underline"><T>All campaigns</T></Link>
+                }
+              />
+              <CardBody>
+                {loading ? (
+                  <SkeletonRows rows={3} />
+                ) : !d?.campaigns?.length ? (
+                  <EmptyState
+                    compact
+                    icon={<Megaphone />}
+                    title="No campaigns yet"
+                    description="Send an approved template to a segment to start a conversation at scale."
+                    action={
+                      <Link href="/campaigns/new" className={buttonClass("primary", "sm")}>
+                        <T>Create a campaign</T>
+                      </Link>
+                    }
+                  />
+                ) : (
+                  <div className="divide-y divide-border">
+                    {d.campaigns.map((c) => (
+                      <Link key={c.id} href={`/campaigns/details?id=${c.id}`} className="grid grid-cols-1 items-center gap-3 py-3 sm:grid-cols-[1.4fr_1fr_repeat(3,90px)]">
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{c.name}</span>
+                          <StatusBadge status={c.status} className="mt-1" />
+                        </span>
+                        <Progress value={c.progress_percent ?? 0} />
+                        <Metric label="Sent" value={c.sent} />
+                        <Metric label="Opened" value={c.open_rate} pct />
+                        <Metric label="Replied" value={c.reply_rate} pct />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+            {showBookings && <UpcomingBookings />}
+          </div>
 
           <QuickStart />
         </div>
       )}
     </>
+  )
+}
+
+/** The next few scheduled appointments, soonest first. */
+function UpcomingBookings() {
+  const t = useT()
+  const zone = useWorkspaceZone()
+  const today = dateIn(new Date(), zone)
+  const q = useQuery({
+    queryKey: ["appointments", "upcoming", today],
+    // Today's list starts at midnight; drop the ones already over.
+    queryFn: async () => (await appointmentsApi.list({ from: today, status: "scheduled", order: "asc", per_page: 10 })).items.filter((a) => new Date(a.ends_at).getTime() > Date.now()).slice(0, 5),
+  })
+  const rows = q.data ?? []
+  return (
+    <Card>
+      <CardHeader
+        title="Upcoming bookings"
+        description="The next appointments on your calendar"
+        action={
+          <Link href="/calendar" className="text-[13px] font-medium text-primary hover:underline"><T>Calendar</T></Link>
+        }
+      />
+      <CardBody className="pt-3">
+        {q.isLoading ? (
+          <SkeletonRows rows={4} />
+        ) : q.error ? (
+          <ErrorState error={q.error} onRetry={() => q.refetch()} />
+        ) : !rows.length ? (
+          <EmptyState compact icon={<CalendarDays />} title="Nothing booked" description="New appointments will show up here." />
+        ) : (
+          <ul className="-mx-2">
+            {rows.map((a) => (
+              <li key={a.id}>
+                <Link href="/calendar" className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2">
+                  <Avatar name={a.contact_name ?? undefined} size={34} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{a.contact_name ?? t("Deleted contact")}</span>
+                    <span className="block truncate text-xs text-muted">{[a.service_name, a.staff_name].filter(Boolean).join(" · ") || a.contact_phone}</span>
+                  </span>
+                  <span className="text-right text-xs">
+                    <span className="block font-medium">{formatDay(dateIn(a.starts_at, zone), { weekday: "short", month: "short", day: "numeric" })}</span>
+                    <span className="block tabular-nums text-muted">{formatTimeIn(a.starts_at, zone)}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardBody>
+    </Card>
   )
 }
 

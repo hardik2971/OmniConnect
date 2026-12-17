@@ -36,6 +36,8 @@ export interface User {
   is_owner?: boolean
   teams?: { id: string; name: string }[]
   invitation_expires_at?: string | null
+  /** Channel keys the member is limited to; null = every channel (always for owners and administrators). */
+  channel_access?: string[] | null
 }
 
 export interface Business {
@@ -246,6 +248,8 @@ export interface Message {
   location?: { latitude: number; longitude: number; name?: string | null; address?: string | null } | null
   /** `[{emoji, by: "contact"|"business", user_id?, at}]` from the API. */
   reactions?: MessageReaction[] | Record<string, string> | null
+  /** Email chats: the headers. has_html: the layout can be shown (GET /email/messages/{id}/html). */
+  email?: { subject?: string; from?: string; from_name?: string; to?: string[]; cc?: string[]; automated?: string; attachment?: boolean; has_html: boolean } | null
   reply_to_id?: string | null
   reply_to?: { id: string; text: string | null; type: MessageType } | null
   sender?: { id: string; name: string; type: "agent" | "bot" | "customer" }
@@ -317,6 +321,14 @@ export interface Campaign {
   skipped_count?: number
   /** Clicks on tracked links in the campaign's template. */
   website_clicks?: number
+  channel_connection_id?: string | null
+  fallback_channels?: string[] | null
+  fallback_after_minutes?: number | null
+  media_upload_id?: string | null
+  /** The channels in the order they are tried. */
+  channels?: CampaignChannelRef[]
+  /** Detail only: recipients per channel that took (or last tried) their message. */
+  channel_stats?: { channels: CampaignChannelStat[]; via_fallback: number }
   published_at?: string | null
   created_at: string
 }
@@ -339,6 +351,58 @@ export interface CampaignRecipient {
   error_message?: string | null
   /** Drip campaigns: the step the row belongs to. */
   step?: number | null
+  /** "whatsapp" or the channel connection that took (or last tried) the message. */
+  channel?: string | null
+  channel_type?: string | null
+  /** Every channel tried, in order. */
+  attempts?: CampaignAttempt[]
+}
+
+export interface CampaignChannelRef {
+  key: string
+  /** Null when the connection was removed. */
+  channel: string | null
+  name: string | null
+  is_fallback: boolean
+  available: boolean
+  reason: string | null
+}
+
+export interface CampaignChannelStat {
+  key: string
+  sent: number
+  delivered: number
+  read: number
+  failed: number
+  skipped: number
+  pending: number
+}
+
+export interface CampaignAttempt {
+  channel?: string
+  channel_type?: string
+  outcome: "sent" | "failed" | "skipped" | "not_delivered"
+  reason?: string
+  error_code?: string
+  error_message?: string
+  at: string
+}
+
+/** `GET /campaigns/channels` row. */
+export interface CampaignChannelOption {
+  key: string
+  channel: string
+  name: string
+  connection_id: string | null
+  /** any_number / any_address: anyone with a number (address); existing_contacts: only people who wrote to it. */
+  reach: "any_number" | "any_address" | "existing_contacts"
+  /** always: only within 24 hours of the customer's last message; written_only: templates reach anyone. */
+  window: "always" | "written_only" | "none"
+  supports_media: boolean
+  supports_templates: boolean
+  rate_per_second: number
+  can_send: boolean
+  reason: string | null
 }
 
 /** `GET /campaigns/overview/stats` → message-ledger counters. */
@@ -372,6 +436,10 @@ export interface CampaignAudienceCounts {
   invalid_number_count: number
   /** Of the eligible contacts: wrote in the last 24 hours, so a message that is not a template can reach them. */
   window_open_count: number
+  /** Asked with channels: who allows campaigns, who any channel reaches now, and each channel's reach. */
+  consented_count?: number
+  reachable_count?: number
+  channels?: { key: string; channel: string | null; name: string | null; reachable_count: number; new_count: number; reason: string | null }[]
 }
 
 export type TemplateCategory = "MARKETING" | "UTILITY" | "AUTHENTICATION"
@@ -673,6 +741,10 @@ export interface DiscountCode {
   woocommerce_coupon_id: string | null
   /** Why the code is not in the connected store. */
   store_error: string | null
+  /** Set once the code was copied into the connected Shopify store. */
+  shopify_discount_id?: string | null
+  /** Why the code is not in the Shopify store (e.g. reconnect to allow discounts). */
+  shopify_error?: string | null
   uses_count?: number
   created_at: string
 }

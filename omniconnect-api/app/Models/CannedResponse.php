@@ -5,6 +5,9 @@ namespace App\Models;
 /** A saved reply. With auto_reply on, a customer message matching its keywords is answered with it. */
 class CannedResponse extends TenantModel
 {
+    /** Placeholders a saved reply may use; the platform composer fills the same ones. */
+    public const VARIABLES = ['name', 'first_name', 'phone', 'email', 'business_name'];
+
     protected $attributes = ['match_type' => 'contains', 'auto_reply' => false, 'is_active' => true, 'usage_count' => 0];
 
     protected function casts(): array
@@ -13,5 +16,23 @@ class CannedResponse extends TenantModel
             'trigger_keywords' => 'array', 'auto_reply' => 'boolean', 'is_active' => 'boolean',
             'usage_count' => 'integer', 'last_used_at' => 'datetime',
         ];
+    }
+
+    /** Fills {{name}}, {{first_name}}, {{phone}}, {{email}} and {{business_name}}; other {{…}} stay as written. */
+    public static function render(string $body, ?Contact $contact, ?string $businessName): string
+    {
+        if (! str_contains($body, '{{')) {
+            return $body;
+        }
+        $name = trim((string) $contact?->name);
+        $values = [
+            'name' => $name,
+            'first_name' => $name === '' ? '' : explode(' ', $name)[0],
+            'phone' => (string) $contact?->plusNumber(),
+            'email' => (string) $contact?->email,
+            'business_name' => (string) $businessName,
+        ];
+
+        return (string) preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/i', fn ($m) => $values[strtolower($m[1])] ?? $m[0], $body);
     }
 }

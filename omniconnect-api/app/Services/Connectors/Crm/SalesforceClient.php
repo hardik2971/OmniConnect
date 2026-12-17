@@ -8,7 +8,9 @@ use Illuminate\Http\Client\Response;
 
 class SalesforceClient extends CrmClient
 {
-    private const API = '/services/data/v62.0';
+    public const VERSION = 'v62.0';
+
+    private const API = '/services/data/'.self::VERSION;
 
     public function page(ConnectedAccount $a, ?string $cursor): array
     {
@@ -36,25 +38,18 @@ class SalesforceClient extends CrmClient
 
     public function create(ConnectedAccount $a, array $fields): string
     {
-        return (string) $this->ok($this->call($a, 'POST', self::API.'/sobjects/Contact', ['json' => $this->record($fields)]))['id'];
+        return (string) $this->ok($this->call($a, 'POST', self::API.'/sobjects/Contact', ['json' => $fields]))['id'];
     }
 
     public function update(ConnectedAccount $a, string $id, array $fields): bool
     {
-        $res = $this->call($a, 'PATCH', self::API.'/sobjects/Contact/'.rawurlencode($id), ['json' => $this->record($fields)]);
+        $res = $this->call($a, 'PATCH', self::API.'/sobjects/Contact/'.rawurlencode($id), ['json' => $fields]);
         if ($res->status() === 404) {
             return false;
         }
         $this->ok($res);
 
         return true;
-    }
-
-    private function record(array $f): array
-    {
-        [$first, $last] = self::names($f['name']);
-
-        return array_filter(['FirstName' => $first, 'LastName' => $last, 'MobilePhone' => $f['phone'], 'Email' => $f['email']], fn ($v) => $v !== null && $v !== '');
     }
 
     private function ok(Response $res): array

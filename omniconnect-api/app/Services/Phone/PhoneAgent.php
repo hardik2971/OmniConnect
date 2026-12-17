@@ -4,6 +4,7 @@ namespace App\Services\Phone;
 
 use App\Models\PhoneCall;
 use App\Services\AI\AiAgentService;
+use App\Services\AI\AiProviderResolver;
 use App\Services\AI\ClaudeClient;
 use App\Services\Subscriptions\EntitlementService;
 
@@ -39,7 +40,11 @@ TXT;
 
     public function isAllowed(string $businessId): bool
     {
-        return AiAgentService::isConfigured() && app(EntitlementService::class)->checkLimit($businessId, 'ai_replies_per_month')['allowed'];
+        // A voice bot on the workspace's own AI key isn't capped by the plan's AI replies.
+        $target = app(AiProviderResolver::class)->resolve('voice_bot', $businessId);
+
+        return $target !== null
+            && ($target->ownKey || app(EntitlementService::class)->checkLimit($businessId, 'ai_replies_per_month')['allowed']);
     }
 
     /** @return array{text: string, action: ?string} action: transfer | stop | end */
@@ -66,9 +71,9 @@ TXT;
             .($opening ? "\n\nYou already opened the call with: \"$opening\"" : '')
             ."\n\nBUSINESS INFORMATION\n\"\"\"\n".($this->knowledge->knowledgeContext($heard, $bot->aiChatbot) ?? 'None.')."\n\"\"\"";
 
-        $client = app(ClaudeClient::class);
+        $client = app(ClaudeClient::class)->for('voice_bot');
         $client->timeout = self::SECONDS;
-        $raw = $client->complete($system, $messages, self::MAX_TOKENS);
+        $raw = $client->complete($system, $messages, self::MAX_TOKENS, (float) $bot->temperature);
 
         $action = match (true) {
             str_contains($raw, '[STOP]') => 'stop',

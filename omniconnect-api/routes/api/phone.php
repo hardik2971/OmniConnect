@@ -29,9 +29,15 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('ph
         Route::delete('voice-bots/{id}', [VoiceBotController::class, 'destroy'])->whereUuid('id');
         Route::post('calls', [PhoneCallController::class, 'store'])->middleware([$write, 'throttle:5,1']);
     });
+    Route::post('calls/{id}/end', [PhoneCallController::class, 'end'])->whereUuid('id')->middleware(['role:automation_manager,broadcast_manager', 'throttle:30,1']);
+    Route::delete('calls/{id}/recording', [PhoneCallController::class, 'deleteRecording'])->whereUuid('id')->middleware('role:administrator');
 
     Route::middleware('role:operator,dashboard_viewer,automation_manager,broadcast_manager')->group(function () {
         Route::get('calls', [PhoneCallController::class, 'index']);
+        Route::get('calls/export', [PhoneCallController::class, 'export'])->middleware('throttle:20,1');
+        Route::get('calls/live', [PhoneCallController::class, 'live']);
+        Route::get('usage', [PhoneCallController::class, 'usage']);
+        Route::get('calls/{id}/recording', [PhoneCallController::class, 'recording'])->whereUuid('id')->middleware('throttle:60,1');
         Route::get('calls/{id}', [PhoneCallController::class, 'show'])->whereUuid('id');
     });
 
@@ -51,5 +57,5 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('ph
 Route::prefix('webhooks/phone/{line}')->whereUuid('line')->group(function () {
     Route::post('answer', [PhoneWebhookController::class, 'answer']);
     Route::post('status', [PhoneWebhookController::class, 'status']);
-    Route::post('calls/{call}/{step}', [PhoneWebhookController::class, 'call'])->whereUuid('call')->whereIn('step', ['start', 'turn', 'transferred', 'status']);
+    Route::post('calls/{call}/{step}', [PhoneWebhookController::class, 'call'])->whereUuid('call')->whereIn('step', ['start', 'turn', 'transferred', 'status', 'recording']);
 });

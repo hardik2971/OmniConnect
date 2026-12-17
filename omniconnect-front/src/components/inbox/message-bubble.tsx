@@ -4,6 +4,7 @@
 import { motion } from "framer-motion"
 import { AlertCircle, Bot, Check, CheckCheck, ClipboardList, Clock, FileText, MapPin, Megaphone, Package, Pin, RotateCw, SmilePlus } from "lucide-react"
 import { WaText } from "@/components/templates/whatsapp-preview"
+import { EmailHeader } from "@/components/inbox/email-message"
 import { activityText } from "@/lib/activity"
 import { answerText } from "@/lib/flow-answers"
 import { cn, formatTime, humanize } from "@/lib/utils"
@@ -95,6 +96,7 @@ export function MessageBubble({
             {m.reply_to.text ?? "Media"}
           </div>
         )}
+        {m.email && <EmailHeader m={m} />}
         {m.pin && (
           <p className="mb-1 flex items-center gap-1 text-[11px] text-muted">
             <Pin className="size-3" /> Pinned

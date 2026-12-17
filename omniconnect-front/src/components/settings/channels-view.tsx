@@ -3,8 +3,9 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
-import { ExternalLink, MoreHorizontal, Pencil, Plus, Settings2, Unplug } from "lucide-react"
-import { channelsApi, accountsApi, type ChannelConnection, type ConnectChannelBody, type OutsideChannel } from "@/api/channels.api"
+import { ExternalLink, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, Unplug } from "lucide-react"
+import { channelsApi, accountsApi, type ChannelConnection, type ConnectChannelBody, type OutsideChannel, type UpdateChannelBody } from "@/api/channels.api"
+import { emailChannelApi } from "@/api/email.api"
 import { Badge, StatusBadge } from "@/components/ui/badge"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -12,8 +13,11 @@ import { Dialog } from "@/components/ui/dialog"
 import { Field, Input, Select } from "@/components/ui/input"
 import { Menu } from "@/components/ui/menu"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
 import { MetaAccountCard } from "@/components/connectors/meta-account"
+import { EmailConnectDialog, EmailEditDialog } from "@/components/settings/email-channel-dialog"
 import { confirm } from "@/components/shared/confirm"
+import { CopyButton } from "@/components/shared/copy-button"
 import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
 import { useConnectedAccount } from "@/hooks/use-connected-account"
@@ -27,6 +31,7 @@ const OUTSIDE: { type: OutsideChannel; description: string }[] = [
   { type: "sms", description: "Text messages to and from your Twilio number." },
   { type: "messenger", description: "Messages sent to your Facebook Page." },
   { type: "instagram", description: "Direct messages to your Instagram business account." },
+  { type: "email", description: "Email to your support address, with answers in the same thread." },
 ]
 
 function Tile({ type }: { type: keyof typeof CHANNELS }) {
@@ -62,7 +67,7 @@ function ConnectDialog({ type, onClose }: { type: OutsideChannel; onClose: () =>
       />
     </Field>
   )
-  const needed = { telegram: ["bot_token"], sms: ["account_sid", "auth_token", "phone_number"], messenger: ["page_id"], instagram: ["page_id"] }[type]
+  const needed = { telegram: ["bot_token"], sms: ["account_sid", "auth_token", "phone_number"], messenger: ["page_id"], instagram: ["page_id"], email: [] as string[] }[type]
   const ready = needed.every((k) => v[k]?.trim())
   return (
     <Dialog open onClose={onClose} title={t("Connect {channel}", { channel: CHANNELS[type].label })}>
@@ -141,27 +146,114 @@ function ConnectDialog({ type, onClose }: { type: OutsideChannel; onClose: () =>
   )
 }
 
+/** Keys a saved channel can replace; empty fields keep the saved value. */
+const KEYS: Partial<Record<OutsideChannel, { key: "bot_token" | "account_sid" | "auth_token"; label: string; secret?: boolean }[]>> = {
+  telegram: [{ key: "bot_token", label: "New bot token", secret: true }],
+  sms: [
+    { key: "account_sid", label: "Account SID" },
+    { key: "auth_token", label: "New auth token", secret: true },
+  ],
+}
+
+function EditDialog({ c, onClose }: { c: ChannelConnection; onClose: () => void }) {
+  const [v, setV] = useState<Record<string, string>>({ name: c.name })
+  const save = useMutate((body: UpdateChannelBody) => channelsApi.update(c.id, body), { success: "Saved", invalidate: [["channels"], ["inbox-summary"]], onSuccess: onClose })
+  const keys = KEYS[c.type] ?? []
+  return (
+    <Dialog open onClose={onClose} title="Edit channel">
+      <form
+        className="space-y-4"
+        autoComplete="off"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!v.name?.trim()) return
+          save.mutate({ name: v.name.trim(), ...Object.fromEntries(keys.filter((k) => v[k.key]?.trim()).map((k) => [k.key, v[k.key].trim()])) })
+        }}
+      >
+        <Field label="Name in this workspace" htmlFor="ed-name" required>
+          <Input id="ed-name" maxLength={100} value={v.name ?? ""} onChange={(e) => setV({ ...v, name: e.target.value })} data-autofocus />
+        </Field>
+        {c.webhook_url && (
+          <Field label="Webhook URL" htmlFor="ed-hook" hint="We register this address for you. Shown here for checking.">
+            <div className="flex gap-2">
+              <Input id="ed-hook" readOnly value={c.webhook_url} className="font-mono text-xs" />
+              <CopyButton value={c.webhook_url} />
+            </div>
+          </Field>
+        )}
+        {keys.length > 0 && (
+          <div className="space-y-3 rounded-xl border border-border p-3">
+            <p className="text-sm text-muted">Replace the keys only if they changed. They are checked and the webhook is registered again.</p>
+            {keys.map((k) => (
+              <Field key={k.key} label={k.label} htmlFor={`ed-${k.key}`}>
+                <Input
+                  id={`ed-${k.key}`}
+                  type={k.secret ? "password" : "text"}
+                  autoComplete={k.secret ? "new-password" : "off"}
+                  spellCheck={false}
+                  placeholder={c.credentials?.[k.key] ?? undefined}
+                  value={v[k.key] ?? ""}
+                  onChange={(e) => setV({ ...v, [k.key]: e.target.value })}
+                />
+              </Field>
+            ))}
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={save.isPending} disabled={!v.name?.trim()}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
 function ConnectionRow({ c }: { c: ChannelConnection }) {
   const t = useT()
-  const [name, setName] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
   const inv = { invalidate: [["channels"], ["inbox-summary"]] }
-  const rename = useMutate((n: string) => channelsApi.rename(c.id, n), { success: "Saved", ...inv, onSuccess: () => setName(null) })
+  const toggle = useMutate((on: boolean) => channelsApi.update(c.id, { is_enabled: on }), { success: (r) => (r.is_enabled ? "Channel switched on" : "Channel switched off"), ...inv })
   const remove = useMutate(() => channelsApi.remove(c.id), { success: "Channel disconnected", ...inv })
-  const handle = c.details.username ? `@${c.details.username}` : (c.details.phone_number ?? c.details.page_name)
+  const handle = c.details.username ? `@${c.details.username}` : (c.details.phone_number ?? c.details.page_name ?? c.details.email)
+  const enabled = c.is_enabled !== false
+  const isEmail = c.type === "email"
+  const checkMail = useMutate(() => emailChannelApi.sync(c.id), { success: (r) => (r.stored ? t("{count} new emails", { count: r.stored }) : t("No new email")), ...inv })
   return (
     <li className="flex items-center gap-3 py-3">
       <div className="min-w-0 flex-1 text-sm">
         <p className="truncate font-medium">
           {c.name}
           {handle && handle !== c.name && <span className="ml-2 font-normal text-muted">{handle}</span>}
+          {!enabled && (
+            <Badge tone="warning" className="ml-2">
+              Off
+            </Badge>
+          )}
         </p>
-        <p className={c.last_error ? "text-danger" : "text-muted"}>{c.last_error ? t(c.last_error) : c.last_inbound_at ? t("Last message {time}", { time: timeAgo(c.last_inbound_at) }) : t("No messages yet")}</p>
+        <p className={c.last_error ? "text-danger" : "text-muted"}>
+          {c.last_error
+            ? t(c.last_error)
+            : !enabled
+              ? isEmail
+                ? t("The mailbox isn't read and nothing is sent. Email waiting on the server comes in when you switch it on.")
+                : t("Messages still arrive, but nothing is sent and no automation answers.")
+              : isEmail && c.last_checked_at
+                ? t("Mailbox checked {time}", { time: timeAgo(c.last_checked_at) })
+                : c.last_inbound_at
+                ? t("Last message {time}", { time: timeAgo(c.last_inbound_at) })
+                : t("No messages yet")}
+        </p>
       </div>
       {c.details.link && (
         <a href={c.details.link} target="_blank" rel="noreferrer" className={buttonClass("ghost", "icon-sm")} aria-label={t("Open {name}", { name: c.name })}>
           <ExternalLink />
         </a>
       )}
+      <Switch label={enabled ? t("Switch off {name}", { name: c.name }) : t("Switch on {name}", { name: c.name })} checked={enabled} disabled={toggle.isPending} onCheckedChange={(on) => toggle.mutate(on)} />
       <Menu
         portal
         trigger={(p) => (
@@ -170,7 +262,8 @@ function ConnectionRow({ c }: { c: ChannelConnection }) {
           </Button>
         )}
         items={[
-          { label: "Rename", icon: <Pencil />, onSelect: () => setName(c.name) },
+          { label: "Edit", icon: <Pencil />, onSelect: () => setEditing(true) },
+          { label: "Check for new email", icon: <RefreshCw />, hidden: !isEmail || !enabled, onSelect: () => checkMail.mutate(undefined) },
           {
             label: "Disconnect",
             icon: <Unplug />,
@@ -181,22 +274,7 @@ function ConnectionRow({ c }: { c: ChannelConnection }) {
           },
         ]}
       />
-      <Dialog open={name !== null} onClose={() => setName(null)} title="Rename channel" size="sm">
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (name?.trim()) rename.mutate(name.trim())
-          }}
-        >
-          <Input aria-label="Name" value={name ?? ""} maxLength={100} onChange={(e) => setName(e.target.value)} data-autofocus />
-          <div className="flex justify-end">
-            <Button type="submit" loading={rename.isPending} disabled={!name?.trim()}>
-              Save
-            </Button>
-          </div>
-        </form>
-      </Dialog>
+      {editing && (isEmail ? <EmailEditDialog c={c} onClose={() => setEditing(false)} /> : <EditDialog c={c} onClose={() => setEditing(false)} />)}
     </li>
   )
 }
@@ -270,7 +348,7 @@ export function ChannelsView() {
           })}
         </div>
       )}
-      {adding && <ConnectDialog type={adding} onClose={() => setAdding(null)} />}
+      {adding && (adding === "email" ? <EmailConnectDialog onClose={() => setAdding(null)} /> : <ConnectDialog type={adding} onClose={() => setAdding(null)} />)}
     </>
   )
 }

@@ -11,12 +11,19 @@ use Illuminate\Support\Facades\Log;
 class AiCopywriterService
 {
     public const MAX_BODY_CHARS = 1024;
+
     public const MAX_INPUT_CHARS = 4000;
+
     public const MAX_FOOTER_CHARS = 60;
+
     public const MAX_COMPLIANCE_ISSUES = 6;
+
     public const DEFAULT_LANGUAGE = 'en_US';
+
     public const CATEGORIES = ['MARKETING', 'UTILITY', 'AUTHENTICATION'];
+
     public const TONES = ['friendly', 'professional', 'urgent', 'playful'];
+
     public const SEVERITIES = ['high', 'medium', 'low'];
 
     public const COPY_SYSTEM_PROMPT = <<<'TXT'
@@ -48,7 +55,7 @@ TXT;
 
     public static function isConfigured(): bool
     {
-        return app(ClaudeClient::class)->isConfigured();
+        return app(ClaudeClient::class)->for('copywriter')->isConfigured();
     }
 
     /** @return array{available: true, body: string, footer: string} */
@@ -60,7 +67,7 @@ TXT;
         $language = $language ?: self::DEFAULT_LANGUAGE;
 
         $prompt = "Campaign brief: {$brief}\nTemplate category: {$category}\nTone: {$tone}\nLanguage code: {$language} (write the copy in this language).";
-        $raw = app(ClaudeClient::class)->complete(self::COPY_SYSTEM_PROMPT, [['role' => 'user', 'content' => $prompt]], 800);
+        $raw = app(ClaudeClient::class)->for('copywriter')->complete(self::COPY_SYSTEM_PROMPT, [['role' => 'user', 'content' => $prompt]], 800);
         $obj = AiJson::parseObject($raw);
 
         $body = is_string($obj['body'] ?? null) ? trim($obj['body']) : '';
@@ -83,7 +90,7 @@ TXT;
             return ['available' => true, 'compliant' => true, 'issues' => []];
         }
         $category = $category ?: 'MARKETING';
-        $raw = app(ClaudeClient::class)->complete(
+        $raw = app(ClaudeClient::class)->for('copywriter')->complete(
             self::COMPLIANCE_SYSTEM_PROMPT,
             [['role' => 'user', 'content' => "Template category: {$category}\n\nTemplate body:\n\"\"\"\n{$text}\n\"\"\""]],
             700,

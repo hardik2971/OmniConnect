@@ -9,6 +9,8 @@ use App\Models\MediaUpload;
 use App\Models\MessageTemplate;
 use App\Models\TemplateCatalog;
 use App\Models\User;
+use App\Services\Inbox\TemplateParams;
+use App\Support\Phone;
 use App\Support\SafeUrlFetcher;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
@@ -30,6 +32,27 @@ class TemplateService
     public const CATEGORIES = ['MARKETING', 'UTILITY', 'AUTHENTICATION'];
 
     public function __construct(private WhatsAppCloudService $cloud) {}
+
+    /**
+     * Sends an approved template to any number to see how it looks. Nothing is saved to the inbox. Empty
+     * variables take the template's own sample values (see TemplateComponentBuilder).
+     *
+     * @return array{wamid: ?string, to: string}
+     */
+    public function testSend(Business $business, MessageTemplate $template, string $phone, array $variables = []): array
+    {
+        if (! $template->isApproved()) {
+            throw ValidationException::withMessages(['template' => 'Only approved templates can be sent (this one is '.$template->status.').']);
+        }
+        $to = Phone::digits($phone);
+        if (strlen($to) < 8 || strlen($to) > 15) {
+            throw ValidationException::withMessages(['phone' => 'Enter the number with its country code, for example +91 98765 43210.']);
+        }
+        $components = app(TemplateParams::class)->build($template, $variables);
+        $sent = $this->cloud->sendTemplate($business, $to, $template->name, $template->language, $components);
+
+        return ['wamid' => $sent['wamid'] ?? null, 'to' => '+'.$to];
+    }
 
     public function format(MessageTemplate $t): array
     {

@@ -72,9 +72,10 @@ function parseExport(json: unknown, fallbackName: string): { fields: BotFlowFiel
 export function ChatbotsView() {
   const router = useRouter()
   const [live, setLiveFilter] = useState("")
-  const list = useList<BotFlow>(["bot-flows"], (p) => botApi.list(p), { perPage: 24, filters: { is_active: live || undefined } })
+  const [trigger, setTrigger] = useState("")
+  const list = useList<BotFlow>(["bot-flows"], (p) => botApi.list(p), { perPage: 24, filters: { is_active: live || undefined, trigger_type: trigger || undefined } })
   const [runsOf, setRunsOf] = useState<BotFlow | null>(null)
-  const filtered = !!list.search || !!live
+  const filtered = !!list.search || !!live || !!trigger
   const pages = list.pagination?.total_pages ?? 1
   const [creating, setCreating] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
@@ -212,6 +213,14 @@ export function ChatbotsView() {
             <option value="true">Live</option>
             <option value="false">Draft</option>
           </Select>
+          <Select aria-label="Starts on" value={trigger} onChange={(e) => setTrigger(e.target.value)} className="h-9 w-56">
+            <option value="">Any trigger</option>
+            {(Object.keys(TRIGGERS) as BotTrigger[]).map((t) => (
+              <option key={t} value={t}>
+                {TRIGGERS[t].label}
+              </option>
+            ))}
+          </Select>
         </div>
       )}
 
@@ -224,7 +233,7 @@ export function ChatbotsView() {
       ) : list.error ? (
         <ErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : list.items.length === 0 && filtered ? (
-        <EmptyState icon={<Bot />} title="No chatbots match" description="Try another word or status." />
+        <EmptyState icon={<Bot />} title="No chatbots match" description="Try another word, status or trigger." />
       ) : list.items.length === 0 ? (
         <EmptyState
           icon={<Bot />}

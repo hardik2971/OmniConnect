@@ -4,6 +4,9 @@ import type { ListParams } from "@/types/api"
 /** Invoice address (PUT /billing/details body and `billing_info` on GET). */
 export interface BillingInfo {
   company_name: string
+  /** Invoices are emailed here; the account owner when empty. */
+  billing_email?: string | null
+  billing_phone?: string | null
   address_line1: string
   address_line2?: string | null
   address_line3?: string | null
@@ -81,6 +84,17 @@ export interface SubscriptionPaymentRow {
   created_at: string
 }
 
+/** GET /subscriptions/payments/{id}/invoice. Amounts in major units (rupees / dollars). */
+export interface InvoiceData {
+  invoice_number: string
+  invoice_date: string
+  status: string
+  currency: string
+  customer: { name: string; email?: string | null; phone?: string | null; address_lines: string[]; city: string; state: string; zip: string; country: string; gstin?: string | null }
+  items: { description: string; quantity: number; unit_amount: number; amount: number }[]
+  totals: { sub_total: number; gst_applicable: boolean; gst_rate: number; gst_total: number; total: number; amount_paid: number }
+}
+
 export interface CurrentSubscription {
   id: string
   plan_name: string
@@ -155,7 +169,7 @@ export const subscriptionsApi = {
   current: () => http.get<CurrentSubscription | null>("/subscriptions/current"),
   usage: () => http.get<Record<string, { used: number; limit: number | null }>>("/subscriptions/usage"),
   paymentMethod: () => http.get<PaymentMethod | null>("/subscriptions/payment-method"),
-  payments: (params?: ListParams) => http.list<SubscriptionPaymentRow>("/subscriptions/payments", params),
+  payments: (params?: ListParams & { status?: "paid" | "failed" | "refunded" }) => http.list<SubscriptionPaymentRow>("/subscriptions/payments", params),
   subscribe: (body: PlanChoiceBody) => http.post<CheckoutResult>("/subscriptions", body),
   change: (body: PlanChoiceBody) => http.post<CheckoutResult>("/subscriptions/change", body),
   cancelChange: () => http.post("/subscriptions/change/cancel"),
@@ -163,6 +177,10 @@ export const subscriptionsApi = {
   portal: () => http.get<{ url: string }>("/subscriptions/creem-portal"),
   invoiceUrl: (paymentId: string) => http.get<{ url: string }>(`/subscriptions/payments/${paymentId}/invoice-url`),
   /** Our own invoice rendered as HTML (works for every provider). */
+  /** Our invoice data (GET …/invoice without format=html). */
+  invoice: (paymentId: string) => http.get<InvoiceData>(`/subscriptions/payments/${paymentId}/invoice`),
+  /** Emails the invoice again (billing email, else the account owner). At most 3 an hour per invoice. */
+  emailInvoice: (paymentId: string) => http.post<{ sent_to: string }>(`/subscriptions/payments/${paymentId}/invoice/email`),
   invoiceHtml: (paymentId: string) => http.blob(`/subscriptions/payments/${paymentId}/invoice`, { format: "html" }),
   verifyPayment: (body: Record<string, string>) => http.post<{ verified: boolean; starts_at: string | null }>("/subscriptions/verify-payment", body),
   verifyCreem: (body: Record<string, string>) => http.post<{ verified: boolean }>("/subscriptions/verify-creem-payment", body),

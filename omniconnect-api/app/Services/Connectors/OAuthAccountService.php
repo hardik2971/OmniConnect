@@ -28,12 +28,14 @@ class OAuthAccountService
         self::META => ['label' => 'Facebook', 'config' => 'services.meta', 'id' => 'app_id', 'secret' => 'app_secret', 'scopes' => [
             'pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_ads', 'business_management',
             'instagram_basic', 'instagram_manage_messages', 'instagram_content_publish', 'ads_read', 'ads_management',
+            // Comment to DM: read and answer comments, like them on Facebook.
+            'pages_read_user_content', 'pages_manage_engagement', 'instagram_manage_comments',
         ]],
         self::GOOGLE_CALENDAR => ['label' => 'Google Calendar', 'config' => 'services.google', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => [
             'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.freebusy', 'https://www.googleapis.com/auth/userinfo.email',
         ]],
         self::SALESFORCE => ['label' => 'Salesforce', 'config' => 'services.salesforce', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => ['api', 'refresh_token']],
-        self::ZOHO => ['label' => 'Zoho CRM', 'config' => 'services.zoho', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => ['ZohoCRM.modules.contacts.ALL', 'ZohoCRM.org.READ', 'ZohoSearch.securesearch.READ']],
+        self::ZOHO => ['label' => 'Zoho CRM', 'config' => 'services.zoho', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => ['ZohoCRM.modules.contacts.ALL', 'ZohoCRM.org.READ', 'ZohoSearch.securesearch.READ', 'ZohoCRM.settings.fields.READ']],
     ];
 
     public function isConfigured(string $provider): bool

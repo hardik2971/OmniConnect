@@ -28,6 +28,9 @@ class ChannelSender
         if (! $connection || $connection->status !== ChannelConnection::CONNECTED) {
             throw new WhatsAppException((Conversation::CHANNELS[$c->channel] ?? 'This channel').' is not connected any more. Connect it again in Settings, Channels.', null, 409);
         }
+        if (! $connection->isEnabled()) {
+            throw new WhatsAppException((Conversation::CHANNELS[$c->channel] ?? 'This channel').' is switched off. Turn it on in Settings, Channels to send.', null, 409);
+        }
         try {
             $id = Channels::driver($connection->type)->send($connection, $identity->external_id, $this->message($connection, $identity, $m, $sender));
         } catch (WhatsAppException $e) {
@@ -76,6 +79,9 @@ class ChannelSender
             ] : null,
             'location' => $p['location'] ?? null,
             'reply_to' => $m->reply_to_wamid && str_starts_with($m->reply_to_wamid, $prefix) ? substr($m->reply_to_wamid, strlen($prefix)) : null,
+            // Email: subject / html chosen by the sender, and the saved message itself (the driver stores the mail headers on it).
+            'email' => $p['email'] ?? null,
+            'record' => $m,
         ];
     }
 }

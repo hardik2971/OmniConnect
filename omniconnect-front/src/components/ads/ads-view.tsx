@@ -4,8 +4,8 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { MessagesSquare, MousePointerClick, Plus, RefreshCw, Settings2, Users, Wallet } from "lucide-react"
-import { adsApi, type AdAccount, type AdCampaign } from "@/api/ads.api"
+import { Image as ImageIcon, MessagesSquare, MousePointerClick, Pencil, Plus, RefreshCw, Settings2, Trash2, Users, Wallet } from "lucide-react"
+import { adDraftsApi, adsApi, type AdAccount, type AdCampaign, type AdFigures, type AdRow, type AdSetRow } from "@/api/ads.api"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
@@ -17,15 +17,15 @@ import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
 import { MetaAccountCard } from "@/components/connectors/meta-account"
 import { ChartCard } from "@/components/shared/charts"
 import { confirm } from "@/components/shared/confirm"
-import { DataTable } from "@/components/shared/data-table"
+import { DataTable, type Column } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
 import { StatCard } from "@/components/shared/stat-card"
 import { EmptyState, ErrorState } from "@/components/shared/states"
-import { budgetText, DAYS, DeliveryBadge, OnOffSwitch, useCanSpend } from "@/components/ads/ads-shared"
+import { budgetText, DAYS, DeliveryBadge, deliveryLabel, objectiveLabel, OnOffSwitch, useCanSpend } from "@/components/ads/ads-shared"
 import { useConnectedAccount } from "@/hooks/use-connected-account"
 import { useMutate } from "@/hooks/use-mutate"
 import { T, useI18n, useT } from "@/lib/i18n"
-import { formatCurrency, formatNumber } from "@/lib/utils"
+import { formatCurrency, formatDate, formatNumber, formatPercent } from "@/lib/utils"
 
 function AccountsDialog({ accounts, onClose }: { accounts: AdAccount[]; onClose: () => void }) {
   const t = useT()
@@ -87,9 +87,12 @@ function AccountsDialog({ accounts, onClose }: { accounts: AdAccount[]; onClose:
   )
 }
 
+type ChartView = "spend" | "reach" | "cost"
+
 function Results({ accountId, days }: { accountId: string; days: number }) {
   const t = useT()
   const language = useI18n((s) => s.language)
+  const [view, setView] = useState<ChartView>("spend")
   const q = useQuery({ queryKey: ["ads", "analytics", accountId, days], queryFn: () => adsApi.analytics({ account_id: accountId, days }) })
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   const d = q.data
@@ -106,7 +109,26 @@ function Results({ accountId, days }: { accountId: string; days: number }) {
         <StatCard label="People reached" value={d?.totals.reach} loading={q.isLoading} icon={<Users />} tone="warning" />
       </div>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <ChartCard title="Spending by day" data={byDay} series={[{ key: "spend", label: t("Spent") }]} loading={q.isLoading} />
+        <ChartCard
+          title={view === "spend" ? "Spending by day" : view === "reach" ? "Clicks and reach by day" : "Cost per chat by day"}
+          data={byDay}
+          series={
+            view === "spend"
+              ? [{ key: "spend", label: t("Spent") }]
+              : view === "reach"
+                ? [{ key: "reach", label: t("People reached"), color: "var(--warning)" }, { key: "link_clicks", label: t("Clicks"), color: "var(--info)" }]
+                : [{ key: "cost_per_conversation", label: t("Per chat"), color: "var(--accent)" }]
+          }
+          loading={q.isLoading}
+          action={
+            <Tabs<ChartView>
+              size="sm"
+              value={view}
+              onChange={setView}
+              items={[{ value: "spend", label: "Spending" }, { value: "reach", label: "Clicks and reach" }, { value: "cost", label: "Cost per chat" }]}
+            />
+          }
+        />
         <ChartCard title="Chats by day" data={byDay} series={[{ key: "conversations", label: t("Chats"), color: "var(--accent)" }]} kind="bar" loading={q.isLoading} />
       </div>
       <Card>
@@ -133,12 +155,55 @@ function Results({ accountId, days }: { accountId: string; days: number }) {
   )
 }
 
+/** Statuses that appear in the rows, for the filter. */
+function StatusFilter({ statuses, value, onChange }: { statuses: string[]; value: string; onChange: (v: string) => void }) {
+  const t = useT()
+  return (
+    <Select aria-label="Status" className="h-9 w-44" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Any status</option>
+      {[...new Set(statuses)].sort().map((s) => (
+        <option key={s} value={s}>
+          {t(deliveryLabel(s))}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+/** Figure columns shared by campaigns, ad sets and ads. */
+function figureColumns<T extends { figures: AdFigures }>(currency: string): Column<T>[] {
+  return [
+    { key: "spend", header: "Spent", cell: (r) => <span className="tabular-nums">{formatCurrency(r.figures.spend, currency)}</span> },
+    { key: "chats", header: "Chats", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{formatNumber(r.figures.conversations)}</span> },
+    { key: "per", header: "Per chat", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{r.figures.cost_per_conversation === null ? "—" : formatCurrency(r.figures.cost_per_conversation, currency)}</span> },
+    { key: "clicks", header: "Clicks", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{formatNumber(r.figures.link_clicks)}</span> },
+    { key: "ctr", header: "CTR", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{formatPercent(r.figures.ctr, 2)}</span> },
+  ]
+}
+
+function onOffColumn<T extends { id: string; name: string; is_on: boolean }>(budget: (r: T) => string | null): Column<T> {
+  return {
+    key: "on",
+    header: "On",
+    cell: (r) => (
+      <span onClick={(e) => e.stopPropagation()}>
+        <OnOffSwitch id={r.id} name={r.name} isOn={r.is_on} budget={budget(r)} />
+      </span>
+    ),
+  }
+}
+
+const matches = (r: { name: string; status: string }, search: string, status: string) => r.name.toLowerCase().includes(search.trim().toLowerCase()) && (!status || r.status === status)
+
 function Campaigns({ account, days, canSpend }: { account: AdAccount; days: number; canSpend: boolean }) {
   const t = useT()
   const router = useRouter()
   const [search, setSearch] = useState("")
+  const [status, setStatus] = useState("")
   const q = useQuery({ queryKey: ["ads", "campaigns", account.id, days], queryFn: () => adsApi.campaigns({ account_id: account.id, days }) })
-  const rows = (q.data?.campaigns ?? []).filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()))
+  const all = q.data?.campaigns ?? []
+  const rows = all.filter((c) => matches(c, search, status))
+  const budget = (c: AdCampaign) => budgetText(c.daily_budget, c.lifetime_budget, account.currency, t)
   return (
     <DataTable<AdCampaign>
       rows={rows}
@@ -150,8 +215,9 @@ function Campaigns({ account, days, canSpend }: { account: AdAccount; days: numb
       search={search}
       onSearch={setSearch}
       searchPlaceholder="Search campaigns"
+      toolbar={<StatusFilter statuses={all.map((c) => c.status)} value={status} onChange={setStatus} />}
       onRowClick={(c) => router.push(`/campaigns/ads/details?id=${c.id}`)}
-      empty={{ title: "No ad campaigns yet", description: "Campaigns made here or in Meta Ads Manager show up in this list." }}
+      empty={status || search ? { title: "No campaigns match" } : { title: "No ad campaigns yet", description: "Campaigns made here or in Meta Ads Manager show up in this list." }}
       columns={[
         {
           key: "name",
@@ -161,35 +227,160 @@ function Campaigns({ account, days, canSpend }: { account: AdAccount; days: numb
               <Link href={`/campaigns/ads/details?id=${c.id}`} onClick={(e) => e.stopPropagation()} className="block truncate font-medium hover:underline">
                 {c.name}
               </Link>
-              <p className="truncate text-xs text-muted">{budgetText(c.daily_budget, c.lifetime_budget, account.currency, t) ?? t("No budget set")}</p>
+              <p className="truncate text-xs text-muted">{t("{count} ad sets", { count: c.ad_sets })}</p>
             </div>
           ),
         },
         { key: "status", header: "Status", hideOnMobile: true, cell: (c) => <DeliveryBadge status={c.status} /> },
-        { key: "spend", header: "Spent", cell: (c) => <span className="tabular-nums">{formatCurrency(c.figures.spend, account.currency)}</span> },
-        { key: "chats", header: "Chats", hideOnMobile: true, cell: (c) => <span className="tabular-nums">{formatNumber(c.figures.conversations)}</span> },
-        { key: "per", header: "Per chat", hideOnMobile: true, cell: (c) => <span className="tabular-nums">{c.figures.cost_per_conversation === null ? "—" : formatCurrency(c.figures.cost_per_conversation, account.currency)}</span> },
-        ...(canSpend
-          ? [{
-              key: "on",
-              header: "On",
-              cell: (c: AdCampaign) => (
-                <span onClick={(e) => e.stopPropagation()}>
-                  <OnOffSwitch id={c.id} name={c.name} isOn={c.is_on} budget={budgetText(c.daily_budget, c.lifetime_budget, account.currency, t)} />
-                </span>
-              ),
-            }]
-          : []),
+        { key: "objective", header: "Objective", hideOnMobile: true, cell: (c) => (objectiveLabel(c.objective) ? t(objectiveLabel(c.objective)!) : <span className="text-muted">—</span>) },
+        { key: "budget", header: "Budget", hideOnMobile: true, cell: (c) => budget(c) ?? <span className="text-muted">—</span> },
+        ...figureColumns<AdCampaign>(account.currency),
+        ...(canSpend ? [onOffColumn<AdCampaign>(budget)] : []),
       ]}
     />
   )
 }
 
+/** Every ad set of the account, across campaigns. */
+function AdSets({ account, days, canSpend }: { account: AdAccount; days: number; canSpend: boolean }) {
+  const t = useT()
+  const router = useRouter()
+  const [search, setSearch] = useState("")
+  const [status, setStatus] = useState("")
+  const q = useQuery({ queryKey: ["ads", "ad-sets", account.id, days], queryFn: () => adsApi.adSets({ account_id: account.id, days }) })
+  const all = q.data?.ad_sets ?? []
+  const budget = (s: AdSetRow) => budgetText(s.daily_budget, s.lifetime_budget, account.currency, t)
+  return (
+    <DataTable<AdSetRow>
+      rows={all.filter((s) => matches(s, search, status))}
+      rowKey={(s) => s.id}
+      loading={q.isLoading}
+      fetching={q.isFetching}
+      error={q.error}
+      onRetry={() => q.refetch()}
+      search={search}
+      onSearch={setSearch}
+      searchPlaceholder="Search ad sets"
+      toolbar={<StatusFilter statuses={all.map((s) => s.status)} value={status} onChange={setStatus} />}
+      onRowClick={(s) => s.campaign && router.push(`/campaigns/ads/details?id=${s.campaign.id}`)}
+      empty={status || search ? { title: "No ad sets match" } : { title: "No ad sets yet", description: "Each campaign has one or more ad sets: who sees the ads, and the budget." }}
+      columns={[
+        {
+          key: "name",
+          header: "Ad set",
+          cell: (s) => (
+            <div className="min-w-0">
+              <p className="truncate font-medium">{s.name}</p>
+              <p className="truncate text-xs text-muted">{s.campaign?.name ?? "—"}</p>
+            </div>
+          ),
+        },
+        { key: "status", header: "Status", hideOnMobile: true, cell: (s) => <DeliveryBadge status={s.status} /> },
+        { key: "budget", header: "Budget", hideOnMobile: true, cell: (s) => budget(s) ?? <span className="text-muted">{t("Set on the campaign")}</span> },
+        ...figureColumns<AdSetRow>(account.currency),
+        ...(canSpend ? [onOffColumn<AdSetRow>(budget)] : []),
+      ]}
+    />
+  )
+}
+
+/** Every ad of the account, across campaigns and ad sets. */
+function Ads({ account, days, canSpend }: { account: AdAccount; days: number; canSpend: boolean }) {
+  const router = useRouter()
+  const [search, setSearch] = useState("")
+  const [status, setStatus] = useState("")
+  const q = useQuery({ queryKey: ["ads", "ads", account.id, days], queryFn: () => adsApi.ads({ account_id: account.id, days }) })
+  const all = q.data?.ads ?? []
+  return (
+    <DataTable<AdRow>
+      rows={all.filter((a) => matches(a, search, status))}
+      rowKey={(a) => a.id}
+      loading={q.isLoading}
+      fetching={q.isFetching}
+      error={q.error}
+      onRetry={() => q.refetch()}
+      search={search}
+      onSearch={setSearch}
+      searchPlaceholder="Search ads"
+      toolbar={<StatusFilter statuses={all.map((a) => a.status)} value={status} onChange={setStatus} />}
+      onRowClick={(a) => a.campaign && router.push(`/campaigns/ads/details?id=${a.campaign.id}`)}
+      empty={status || search ? { title: "No ads match" } : { title: "No ads yet" }}
+      columns={[
+        {
+          key: "name",
+          header: "Ad",
+          cell: (a) => (
+            <div className="flex min-w-0 items-center gap-3">
+              {a.thumbnail_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={a.thumbnail_url} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
+              ) : (
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted">
+                  <ImageIcon className="size-4" />
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="truncate font-medium">{a.name}</p>
+                <p className="truncate text-xs text-muted">{[a.campaign?.name, a.ad_set?.name].filter(Boolean).join(" · ")}</p>
+              </div>
+            </div>
+          ),
+        },
+        { key: "status", header: "Status", hideOnMobile: true, cell: (a) => <DeliveryBadge status={a.status} /> },
+        ...figureColumns<AdRow>(account.currency),
+        ...(canSpend ? [onOffColumn<AdRow>(() => null)] : []),
+      ]}
+    />
+  )
+}
+
+/** New ads that were saved before they were finished. Nothing of these is at Meta yet. */
+function Drafts() {
+  const t = useT()
+  const q = useQuery({ queryKey: ["ads", "drafts"], queryFn: adDraftsApi.list })
+  const remove = useMutate((id: string) => adDraftsApi.remove(id), { success: "Draft deleted", invalidate: [["ads", "drafts"]] })
+  const drafts = q.data?.items ?? []
+  if (!drafts.length) return null
+  return (
+    <Card className="mb-4">
+      <CardHeader title="Drafts" description="Saved here only. Meta sees nothing until you create the campaign." />
+      <CardBody>
+        <ul className="divide-y divide-border">
+          {drafts.map((d) => (
+            <li key={d.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{d.name || t("Untitled draft")}</p>
+                <p className="truncate text-xs text-muted">{t("Saved {time}", { time: formatDate(d.updated_at, true) })}</p>
+              </div>
+              <Link href={`/campaigns/ads/new?draft=${d.id}`} className={buttonClass("outline", "sm")}>
+                <Pencil /> <T>Go on</T>
+              </Link>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t("Delete {name}", { name: d.name || t("Untitled draft") })}
+                loading={remove.isPending && remove.variables === d.id}
+                onClick={async () => {
+                  if (await confirm({ title: "Delete this draft?", description: "This can't be undone.", danger: true, confirmLabel: "Delete" })) remove.mutate(d.id)
+                }}
+              >
+                {!(remove.isPending && remove.variables === d.id) && <Trash2 />}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </CardBody>
+    </Card>
+  )
+}
+
+type Tab = "campaigns" | "ad-sets" | "ads" | "results"
+
 export function AdsView() {
   const t = useT()
   const qc = useQueryClient()
   const canSpend = useCanSpend()
-  const [tab, setTab] = useState<"campaigns" | "results">("campaigns")
+  const [tab, setTab] = useState<Tab>("campaigns")
   const [days, setDays] = useState(30)
   const [picked, setPicked] = useState("")
   const [choosing, setChoosing] = useState(false)
@@ -198,7 +389,7 @@ export function AdsView() {
   const refresh = useMutate(
     async () => {
       const p = { account_id: account!.id, days, fresh: 1 as const }
-      await Promise.all([adsApi.campaigns(p), adsApi.analytics(p)])
+      await Promise.all([adsApi.campaigns(p), adsApi.adSets(p), adsApi.ads(p), adsApi.analytics(p)])
     },
     { invalidate: [["ads"]] },
   )
@@ -239,7 +430,16 @@ export function AdsView() {
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            <Tabs<"campaigns" | "results"> value={tab} onChange={setTab} items={[{ value: "campaigns", label: "Campaigns" }, { value: "results", label: "Results" }]} />
+            <Tabs<Tab>
+              value={tab}
+              onChange={setTab}
+              items={[
+                { value: "campaigns", label: "Campaigns" },
+                { value: "ad-sets", label: "Ad sets" },
+                { value: "ads", label: "Ads" },
+                { value: "results", label: "Results" },
+              ]}
+            />
             <div className="ml-auto flex flex-wrap items-center gap-2">
               {accounts.data!.length > 1 && (
                 <div className="w-48">
@@ -271,7 +471,15 @@ export function AdsView() {
               )}
             </div>
           </div>
-          {tab === "campaigns" ? <Campaigns account={account} days={days} canSpend={canSpend} /> : <Results accountId={account.id} days={days} />}
+          {tab === "campaigns" && (
+            <>
+              {canSpend && <Drafts />}
+              <Campaigns account={account} days={days} canSpend={canSpend} />
+            </>
+          )}
+          {tab === "ad-sets" && <AdSets account={account} days={days} canSpend={canSpend} />}
+          {tab === "ads" && <Ads account={account} days={days} canSpend={canSpend} />}
+          {tab === "results" && <Results accountId={account.id} days={days} />}
         </>
       )}
       {choosing && (

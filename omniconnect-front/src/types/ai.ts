@@ -13,6 +13,8 @@ export interface AiBot {
   is_active: boolean
   is_default: boolean
   replies_count: number
+  /** Where it is chosen by name: rules, chatbots with an AI agent step, phone agents. */
+  used_in?: { rules: number; flows: number; voice_bots: number }
   last_used_at?: string | null
   created_at: string
 }
