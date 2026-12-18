@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { phoneLinesApi, voiceBotsApi, voiceCampaignsApi, type VoiceCampaign, type VoiceCampaignBody } from "@/api/phone.api"
+import { phoneLinesApi, twilioLines, voiceBotsApi, voiceCampaignsApi, type VoiceCampaign, type VoiceCampaignBody } from "@/api/phone.api"
 import { AudienceFields, type AudienceDraft } from "@/components/campaigns/audience-fields"
 import { PageHeader } from "@/components/shared/page-header"
 import { EmptyState, ErrorState } from "@/components/shared/states"
@@ -53,7 +53,7 @@ export function NewVoiceCampaignView() {
   const from = useSearchParams().get("from") ?? ""
   const source = useQuery({ queryKey: ["voice-campaigns", from], queryFn: () => voiceCampaignsApi.get(from), enabled: !!from })
   const bots = useQuery({ queryKey: ["voice-bots", "names"], queryFn: voiceBotsApi.names })
-  const lines = useQuery({ queryKey: ["phone", "lines"], queryFn: phoneLinesApi.list })
+  const lines = useQuery({ queryKey: ["phone", "lines"], queryFn: phoneLinesApi.list, select: twilioLines })
   const [who, setWho] = useState<AudienceDraft>({ audience_type: "segment", segment_id: "", tag_ids: [], contact_ids: [] })
   const [v, setV] = useState({ name: "", bot: "", line: "", opening: "", goal: "", voicemail: "", at: "", speed: "5", tries: "2", wait: "60", from: "09:00", to: "18:00" })
   const [days, setDays] = useState([1, 2, 3, 4, 5])

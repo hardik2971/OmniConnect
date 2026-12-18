@@ -8,6 +8,7 @@ use App\Models\ChannelConnection;
 use App\Models\ChatWidget;
 use App\Models\Conversation;
 use App\Models\User;
+use App\Services\Channels\Sms\ExotelSms;
 use App\Services\Subscriptions\EntitlementService;
 use App\Support\Tenant;
 use Illuminate\Support\Facades\Log;
@@ -58,8 +59,13 @@ class ChannelConnectionService
             'details' => (object) ($c->details ?? []), 'last_error' => $c->last_error,
             'last_inbound_at' => $c->last_inbound_at?->toIso8601String(), 'created_at' => $c->created_at?->toIso8601String(),
             'is_enabled' => $c->isEnabled(), 'credentials' => $this->masked($c),
-            // Messenger and Instagram arrive at the one address of our Meta app; Telegram and Twilio have one per connection.
-            'webhook_url' => in_array($c->type, [Conversation::TELEGRAM, Conversation::SMS], true) ? ChannelDriver::webhookUrl($c) : null,
+            // Messenger and Instagram arrive at the one address of our Meta app; Telegram and SMS have one per connection
+            // (Exotel's holds a token, as Exotel doesn't sign its requests).
+            'webhook_url' => match ($c->type) {
+                Conversation::TELEGRAM => ChannelDriver::webhookUrl($c),
+                Conversation::SMS => app(SmsDriver::class)->inboundUrl($c),
+                default => null,
+            },
             // Email: when the mailbox was last read.
             'last_checked_at' => $c->sync_state['last_polled_at'] ?? null];
     }
@@ -76,7 +82,14 @@ class ChannelConnectionService
         if (array_key_exists('is_enabled', $input)) {
             $c->is_enabled = (bool) $input['is_enabled'];
         }
-        $keys = array_filter(array_intersect_key($input, array_flip(self::EDITABLE_KEYS[$c->type] ?? [])), fn ($v) => is_string($v) && trim($v) !== '');
+        if ($c->type === Conversation::SMS && SmsDriver::providerOf($c) === 'exotel') {
+            // DLT entity ID, default template ID and sender ID: saved as given (empty clears), no new check of the keys.
+            $given = array_intersect_key($input, array_flip(self::EXOTEL_SETTINGS));
+            if ($given) {
+                $c->details = ExotelSms::settings($given) + array_diff_key($c->details ?? [], $given);
+            }
+        }
+        $keys = array_filter(array_intersect_key($input, array_flip(self::editableKeys($c))), fn ($v) => is_string($v) && trim($v) !== '');
         if (! $keys) {
             $c->save();
 
@@ -115,14 +128,25 @@ class ChannelConnectionService
             'imap_host', 'imap_port', 'imap_encryption', 'imap_username', 'imap_password'],
     ];
 
-    /** Saved settings that are not secret and are shown whole (email servers, ports, user names). */
-    public const VISIBLE_KEYS = ['from_name', 'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_username', 'imap_host', 'imap_port', 'imap_encryption', 'imap_username'];
+    /** An Exotel number's keys (the SMS row above is Twilio's). */
+    public const EXOTEL_KEYS = ['api_key', 'api_token', 'account_sid', 'subdomain'];
+
+    /** An Exotel number's DLT settings, kept in details (not secret, changed without checking the keys again). */
+    public const EXOTEL_SETTINGS = ['dlt_entity_id', 'dlt_template_id', 'sender_id'];
+
+    public static function editableKeys(ChannelConnection $c): array
+    {
+        return $c->type === Conversation::SMS && SmsDriver::providerOf($c) === 'exotel' ? self::EXOTEL_KEYS : (self::EDITABLE_KEYS[$c->type] ?? []);
+    }
+
+    /** Saved settings that are not secret and are shown whole (email servers, ports, user names, Exotel's region). */
+    public const VISIBLE_KEYS = ['from_name', 'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_username', 'imap_host', 'imap_port', 'imap_encryption', 'imap_username', 'subdomain'];
 
     /** Saved keys with all but the last four characters hidden. Secrets never go to the browser. */
     private function masked(ChannelConnection $c): array
     {
         $out = [];
-        foreach (self::EDITABLE_KEYS[$c->type] ?? [] as $key) {
+        foreach (self::editableKeys($c) as $key) {
             $v = $c->secret($key);
             $out[$key] = $v === '' ? null : (in_array($key, self::VISIBLE_KEYS, true) ? $v : str_repeat('•', 8).substr($v, -4));
         }

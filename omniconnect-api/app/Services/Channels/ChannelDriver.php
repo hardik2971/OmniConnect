@@ -39,6 +39,12 @@ abstract class ChannelDriver
         return null;
     }
 
+    /** Campaign messages per second through this connection (a provider may be slower than the channel's default). */
+    public function campaignRate(ChannelConnection $c): int
+    {
+        return static::CAMPAIGN_RATE;
+    }
+
     /** @return array{external_id: string, name: string, credentials: array, details: array} */
     abstract public function check(array $input): array;
 

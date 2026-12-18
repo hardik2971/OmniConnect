@@ -79,7 +79,7 @@ export function LiveCallsView() {
             ),
           },
           { key: "line", header: "Your number", hideOnMobile: true, cell: (c) => (c.line ? <span title={c.line.number}>{c.line.name}</span> : <span className="text-muted">—</span>) },
-          { key: "bot", header: "Voice bot", hideOnMobile: true, cell: (c) => c.voice_bot?.name ?? <span className="text-muted">—</span> },
+          { key: "bot", header: "Voice bot or teammate", hideOnMobile: true, cell: (c) => c.voice_bot?.name ?? c.agent?.name ?? <span className="text-muted">—</span> },
           { key: "status", header: "Status", cell: (c) => <StatusBadge status={c.status} /> },
           {
             key: "length",
@@ -96,19 +96,23 @@ export function LiveCallsView() {
                   key: "actions",
                   header: <span className="sr-only">Actions</span>,
                   className: "text-right",
-                  cell: (c: PhoneCall) => (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      loading={end.isPending && end.variables === c.id}
-                      onClick={async (e) => {
-                        e.stopPropagation()
-                        if (await confirm({ title: t("End this call?"), description: "The call is hung up for the caller and the bot right away.", danger: true, confirmLabel: "End call" })) end.mutate(c.id)
-                      }}
-                    >
-                      <PhoneOff /> End call
-                    </Button>
-                  ),
+                  cell: (c: PhoneCall) =>
+                    // Exotel has no way to hang up a call from here.
+                    c.provider === "exotel" ? (
+                      <span className="text-xs text-muted">{t("Hang up on the phone")}</span>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={end.isPending && end.variables === c.id}
+                        onClick={async (e) => {
+                          e.stopPropagation()
+                          if (await confirm({ title: t("End this call?"), description: "The call is hung up for the caller and the bot right away.", danger: true, confirmLabel: "End call" })) end.mutate(c.id)
+                        }}
+                      >
+                        <PhoneOff /> End call
+                      </Button>
+                    ),
                 },
               ]
             : []),

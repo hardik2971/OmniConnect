@@ -17,8 +17,11 @@ class PhoneCall extends TenantModel
     protected function casts(): array
     {
         return ['answered_at' => 'datetime', 'ended_at' => 'datetime', 'duration_seconds' => 'integer', 'silences' => 'integer', 'recording_seconds' => 'integer',
-            'flow_state' => 'array', 'voicemail_seconds' => 'integer'];
+            'flow_state' => 'array', 'voicemail_seconds' => 'integer', 'recording_url' => 'encrypted'];
     }
+
+    /** Exotel's address of the recording: only the server fetches it. */
+    protected $hidden = ['recording_url'];
 
     /** A recording that can be played: Twilio finished it and nobody deleted it. */
     public function hasRecording(): bool
@@ -55,6 +58,12 @@ class PhoneCall extends TenantModel
     public function campaignContact(): BelongsTo
     {
         return $this->belongsTo(VoiceCampaignContact::class, 'voice_campaign_contact_id');
+    }
+
+    /** Who started a test call or a click-to-call. */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 
     public function contact(): BelongsTo

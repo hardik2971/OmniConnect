@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\Phone\PhoneCallController;
 use App\Http\Controllers\Api\V1\Phone\PhoneLineController;
 use App\Http\Controllers\Api\V1\Phone\VoiceBotController;
 use App\Http\Controllers\Api\V1\Phone\VoiceCampaignController;
+use App\Http\Controllers\Api\V1\Webhooks\ExotelPhoneWebhookController;
 use App\Http\Controllers\Api\V1\Webhooks\PhoneWebhookController;
 use App\Http\Middleware\EnsureEntitlement;
 use Illuminate\Support\Facades\Route;
@@ -13,7 +14,8 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('ph
     $write = EnsureEntitlement::class.':voice'; // phone calls and voice bots are a plan feature
     $minutes = EnsureEntitlement::class.':voice_minutes_per_month';
 
-    Route::get('lines', [PhoneLineController::class, 'index'])->middleware('role:automation_manager,broadcast_manager');
+    // Operators too: they pick the Exotel number to call from.
+    Route::get('lines', [PhoneLineController::class, 'index'])->middleware('role:operator,automation_manager,broadcast_manager');
     Route::middleware('role:administrator')->group(function () use ($write) {
         Route::post('lines', [PhoneLineController::class, 'store'])->middleware([$write, EnsureEntitlement::class.':phone_lines_max', 'throttle:20,1']);
         Route::patch('lines/{id}', [PhoneLineController::class, 'update'])->whereUuid('id')->middleware($write);
@@ -30,6 +32,8 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('ph
         Route::delete('voice-bots/{id}', [VoiceBotController::class, 'destroy'])->whereUuid('id');
         Route::post('calls', [PhoneCallController::class, 'store'])->middleware([$write, $minutes, 'throttle:5,1']);
     });
+    // Click-to-call through an Exotel number: Exotel rings the teammate's own phone, then the customer.
+    Route::post('calls/connect', [PhoneCallController::class, 'connect'])->middleware(['role:operator,automation_manager,broadcast_manager', $write, $minutes, 'throttle:10,1']);
     Route::post('calls/{id}/end', [PhoneCallController::class, 'end'])->whereUuid('id')->middleware(['role:automation_manager,broadcast_manager', 'throttle:30,1']);
     Route::delete('calls/{id}/recording', [PhoneCallController::class, 'deleteRecording'])->whereUuid('id')->middleware('role:administrator');
     Route::delete('calls/{id}/voicemail', [PhoneCallController::class, 'deleteVoicemail'])->whereUuid('id')->middleware('role:administrator');
@@ -63,3 +67,7 @@ Route::prefix('webhooks/phone/{line}')->whereUuid('line')->group(function () {
     Route::post('calls/{call}/{step}', [PhoneWebhookController::class, 'call'])->whereUuid('call')->whereIn('step', ['start', 'turn', 'transferred', 'status', 'recording', 'flow', 'voicemail']);
     Route::get('audio/{media}', [PhoneWebhookController::class, 'audio'])->whereUuid('media')->name('phone.audio');
 });
+
+/* Exotel (public; Exotel signs nothing, so every address holds the line's own secret token). */
+Route::match(['get', 'post'], 'webhooks/exotel/{line}/{token}/{step}', [ExotelPhoneWebhookController::class, 'handle'])
+    ->whereUuid('line')->where('token', '[A-Za-z0-9]{48}')->whereIn('step', ['passthru', 'connect', 'status'])->middleware('throttle:240,1');

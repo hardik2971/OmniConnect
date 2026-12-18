@@ -12,4 +12,7 @@ Route::prefix('webhooks')->group(function () {
     Route::get('meta', [WhatsAppWebhookController::class, 'verify']);
     Route::post('meta', [ChannelWebhookController::class, 'meta']);
     Route::post('channels/{id}', [ChannelWebhookController::class, 'receive'])->whereUuid('id');
+    // Exotel SMS: incoming SMS (GET, after a HEAD check) and delivery reports (POST). No signature: the token is the key.
+    Route::match(['GET', 'HEAD', 'POST'], 'channels/{id}/exotel/{token}', [ChannelWebhookController::class, 'exotel'])
+        ->whereUuid('id')->where('token', '[A-Za-z0-9]{20,100}')->middleware('throttle:600,1');
 });

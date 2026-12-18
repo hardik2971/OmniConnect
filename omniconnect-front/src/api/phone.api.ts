@@ -3,10 +3,27 @@ import { crud } from "@/api/crud"
 import type { AudienceSpec } from "@/api/campaigns.api"
 import type { ListParams } from "@/types/api"
 
+export type PhoneProvider = "twilio" | "exotel"
+
+/** Who an Exotel number rings for incoming calls. */
+export interface ExotelRingSettings {
+  forward_numbers: string[]
+  /** Teammates rung on the phone number in their own profile. */
+  forward_user_ids: string[]
+  /** Outside the workspace's working hours nobody is rung. */
+  business_hours_only: boolean
+}
+
 export interface PhoneLine {
   id: string
   number: string
   name: string
+  /** Exotel numbers ring the team's phones; voice bots, voice flows and voice campaigns need Twilio. */
+  provider: PhoneProvider
+  /** Exotel numbers only. */
+  settings?: ExotelRingSettings
+  /** Exotel numbers, administrators only: the addresses to paste in the Exotel App Bazaar flow. */
+  exotel?: { account_sid: string; subdomain: string; passthru_url: string; connect_url: string }
   voice_bot_id: string | null
   voice_bot_name: string | null
   /** A voice flow answering the number instead of a voice bot. */
@@ -57,7 +74,10 @@ export interface PhoneCall {
   end_reason: string | null
   error: string | null
   number: string
-  line: { id: string; number: string; name: string } | null
+  line: { id: string; number: string; name: string; provider: PhoneProvider } | null
+  provider: PhoneProvider
+  /** Exotel click-to-call: the teammate whose phone rang first. */
+  agent: { id: string; name: string } | null
   contact: { id: string; name: string } | null
   voice_bot: { id: string; name: string } | null
   campaign: { id: string; name: string } | null
@@ -141,7 +161,10 @@ export type VoiceCampaignBody = AudienceSpec &
 export const phoneLinesApi = {
   list: () => http.get<PhoneLine[]>("/phone/lines"),
   connect: (body: { account_sid: string; auth_token: string; number: string; name?: string; voice_bot_id?: string | null; record_calls?: boolean }) => http.post<PhoneLine>("/phone/lines", body),
-  update: (id: string, body: { name?: string; voice_bot_id?: string | null; bot_flow_id?: string | null; record_calls?: boolean }) => http.patch<PhoneLine>(`/phone/lines/${id}`, body),
+  /** An ExoPhone with the workspace's own Exotel keys. */
+  connectExotel: (body: { api_key: string; api_token: string; account_sid: string; subdomain: string; number: string; name?: string; record_calls?: boolean } & Partial<ExotelRingSettings>) =>
+    http.post<PhoneLine>("/phone/lines", { ...body, provider: "exotel" }),
+  update: (id: string, body: { name?: string; voice_bot_id?: string | null; bot_flow_id?: string | null; record_calls?: boolean } & Partial<ExotelRingSettings>) => http.patch<PhoneLine>(`/phone/lines/${id}`, body),
   disconnect: (id: string) => http.delete(`/phone/lines/${id}`),
 }
 
@@ -169,6 +192,8 @@ export const phoneCallsApi = {
   voicemail: (id: string, download = false) => http.blob(`/phone/calls/${id}/voicemail`, download ? { download: 1 } : undefined),
   deleteVoicemail: (id: string) => http.delete(`/phone/calls/${id}/voicemail`),
   usage: () => http.get<PhoneUsage>("/phone/usage"),
+  /** Exotel click-to-call: your own phone rings first, then the customer. */
+  connect: (body: { phone_line_id: string; contact_id?: string; conversation_id?: string; to?: string }) => http.post<PhoneCall>("/phone/calls/connect", body),
   /** The bot calls this number now. */
   test: (body: { phone_line_id: string; voice_bot_id: string; to: string }) => http.post<PhoneCall>("/phone/calls", body),
 }
@@ -181,3 +206,6 @@ export const voiceCampaignsApi = {
   move: (id: string, to: "pause" | "resume" | "cancel") => http.post<VoiceCampaign>(`/phone/campaigns/${id}/${to}`),
   remove: (id: string) => http.delete(`/phone/campaigns/${id}`),
 }
+
+/** Numbers that voice bots, voice flows and voice campaigns can use: Exotel can't run them. */
+export const twilioLines = (lines: PhoneLine[]) => lines.filter((l) => l.provider !== "exotel")

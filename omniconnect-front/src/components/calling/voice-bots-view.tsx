@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { PhoneOutgoing } from "lucide-react"
 import { aiChatbotsApi } from "@/api/ai-chatbots.api"
-import { phoneCallsApi, phoneLinesApi, voiceBotsApi, type VoiceBot } from "@/api/phone.api"
+import { phoneCallsApi, phoneLinesApi, twilioLines, voiceBotsApi, type VoiceBot } from "@/api/phone.api"
 import { CallsNav } from "@/components/calling/calls-nav"
 import { PhoneCallDialog } from "@/components/calling/phone-calls-view"
 import { CrudSection } from "@/components/shared/crud-page"
@@ -33,7 +33,7 @@ export function VoiceBotsView() {
   const t = useT()
   const voices = useQuery({ queryKey: ["phone", "voices"], queryFn: voiceBotsApi.voices, staleTime: Infinity })
   const ais = useQuery({ queryKey: ["ai-chatbots", "names"], queryFn: aiChatbotsApi.names })
-  const lines = useQuery({ queryKey: ["phone", "lines"], queryFn: phoneLinesApi.list })
+  const lines = useQuery({ queryKey: ["phone", "lines"], queryFn: phoneLinesApi.list, select: twilioLines })
   const [testing, setTesting] = useState<VoiceBot | null>(null)
   const [call, setCall] = useState<string | null>(null)
   const [status, setStatus] = useState("")

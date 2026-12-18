@@ -45,9 +45,10 @@ class CampaignDispatcher
         }
         $size = self::chunkSize();
         foreach ($campaign->cascade() as $key) {
-            $type = $key === Campaign::CHANNEL_WHATSAPP ? $key : ChannelConnection::query()->whereKey($key)->value('type');
-            if ($type) {
-                $size = min($size, CampaignChannels::rate($type));
+            if ($key === Campaign::CHANNEL_WHATSAPP) {
+                $size = min($size, CampaignChannels::rate($key));
+            } elseif ($c = ChannelConnection::query()->find($key)) {
+                $size = min($size, CampaignChannels::rateFor($c)); // per connection: an Exotel SMS number is slower
             }
         }
 

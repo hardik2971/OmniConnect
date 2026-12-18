@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Download, Mic, PhoneIncoming, PhoneOutgoing, Play, Trash2 } from "lucide-react"
+import { Download, Mic, PhoneCall as PhoneCallIcon, PhoneIncoming, PhoneOutgoing, Play, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { phoneCallsApi, type PhoneCall } from "@/api/phone.api"
 import { CallsNav } from "@/components/calling/calls-nav"
+import { ClickToCallDialog, useCanPhoneCall } from "@/components/calling/click-to-call-dialog"
 import { Transcript } from "@/components/calling/transcript"
 import { DataTable } from "@/components/shared/data-table"
 import { ExportButton } from "@/components/shared/export-button"
@@ -138,7 +139,7 @@ function CallRecording({ call, voicemail = false }: { call: PhoneCall; voicemail
                 size="sm"
                 loading={remove.isPending}
                 onClick={async () => {
-                  if (await confirm({ title: t(voicemail ? "Delete this voicemail?" : "Delete this recording?"), description: "It is deleted here and in your Twilio account. This can't be undone.", danger: true, confirmLabel: "Delete" })) remove.mutate()
+                  if (await confirm({ title: t(voicemail ? "Delete this voicemail?" : "Delete this recording?"), description: call.provider === "exotel" ? "It is deleted here. Exotel has no way to delete it from here: remove it in the Exotel dashboard if needed. This can't be undone." : "It is deleted here and in your Twilio account. This can't be undone.", danger: true, confirmLabel: "Delete" })) remove.mutate()
                 }}
               >
                 {!remove.isPending && <Trash2 />} {voicemail ? "Delete voicemail" : "Delete recording"}
@@ -159,7 +160,7 @@ export function PhoneCallDialog({ id, onClose }: { id: string; onClose: () => vo
         ["Direction", <T key="d">{c.direction === "inbound" ? "Incoming" : "Outgoing"}</T>],
         ["Status", <StatusBadge key="s" status={c.status} />],
         ...(c.flow ? [["Voice flow", c.flow.name] as [string, React.ReactNode]] : []),
-        ["Voice bot", c.voice_bot?.name ?? "—"],
+        ...(c.agent ? [["Teammate", c.agent.name] as [string, React.ReactNode]] : c.provider === "exotel" ? [] : [["Voice bot", c.voice_bot?.name ?? "—"] as [string, React.ReactNode]]),
         ...(c.campaign ? [["Voice campaign", c.campaign.name] as [string, React.ReactNode]] : []),
         ["Your number", c.line ? `${c.line.name} (${c.line.number})` : "—"],
         ["Started", formatDate(c.created_at, true)],
@@ -273,7 +274,7 @@ export function PhoneCallsTable({ campaignId }: { campaignId?: string }) {
             ),
           },
           { key: "status", header: "Status", cell: (c) => <StatusBadge status={c.status} /> },
-          { key: "bot", header: "Voice bot", hideOnMobile: true, cell: (c) => c.voice_bot?.name ?? <span className="text-muted">—</span> },
+          { key: "bot", header: "Voice bot or teammate", hideOnMobile: true, cell: (c) => c.voice_bot?.name ?? c.agent?.name ?? <span className="text-muted">—</span> },
           { key: "length", header: "Length", hideOnMobile: true, cell: (c) => <span className="tabular-nums">{c.duration_seconds ? formatDuration(c.duration_seconds) : "—"}</span> },
           { key: "at", header: "When", hideOnMobile: true, cell: (c) => <span className="text-muted">{formatDate(c.created_at, true)}</span> },
         ]}
@@ -284,9 +285,22 @@ export function PhoneCallsTable({ campaignId }: { campaignId?: string }) {
 }
 
 export function PhoneCallsView() {
+  const canCall = useCanPhoneCall()
+  const [calling, setCalling] = useState(false)
   return (
     <>
-      <PageHeader title="Phone calls" description="Normal phone calls that your voice bots took or made, with what was said." />
+      <PageHeader
+        title="Phone calls"
+        description="Normal phone calls that your voice bots took or made, with what was said."
+        actions={
+          canCall ? (
+            <Button onClick={() => setCalling(true)}>
+              <PhoneCallIcon /> Call from your phone
+            </Button>
+          ) : undefined
+        }
+      />
+      {calling && <ClickToCallDialog onClose={() => setCalling(false)} />}
       <CallsNav />
       <PhoneCallsTable />
     </>

@@ -72,6 +72,12 @@ class CampaignChannels
         return max(1, (int) (self::supports($type) ? (Channels::DRIVERS[$type])::CAMPAIGN_RATE : 1));
     }
 
+    /** Messages per second one connection takes from a campaign: its provider can be slower (an Exotel SMS number). */
+    public static function rateFor(ChannelConnection $c): int
+    {
+        return self::supports($c->type) ? max(1, min(self::rate($c->type), Channels::driver($c->type)->campaignRate($c))) : 1;
+    }
+
     /** Meta only allows messages within 24 hours of the customer's last one on these channels. */
     public static function windowChannel(string $type): bool
     {
@@ -179,7 +185,7 @@ class CampaignChannels
                 'reach' => self::reachesAnyone($c->type) ? ($c->type === Conversation::SMS ? 'any_number' : 'any_address') : 'existing_contacts',
                 'window' => self::windowChannel($c->type) ? 'always' : 'none',
                 'supports_media' => self::supportsMedia($c->type), 'supports_templates' => false,
-                'rate_per_second' => self::rate($c->type), 'can_send' => $off === null, 'reason' => $off,
+                'rate_per_second' => self::rateFor($c), 'can_send' => $off === null, 'reason' => $off,
             ];
         }
 

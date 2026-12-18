@@ -281,8 +281,10 @@ class BotController extends Controller
         $flow = BotFlow::findOrFail($flowId);
         $data = $request->validate([
             'phone_line_ids' => 'present|array|max:100',
-            'phone_line_ids.*' => ['uuid', Rule::exists('phone_lines', 'id')->where('business_id', Tenant::idOrFail())->where('status', PhoneLine::CONNECTED)],
-        ]);
+            'phone_line_ids.*' => ['uuid', Rule::exists('phone_lines', 'id')->where('business_id', Tenant::idOrFail())->where('status', PhoneLine::CONNECTED),
+                // Exotel can't run voice flows.
+                Rule::exists('phone_lines', 'id')->where('provider', PhoneLine::TWILIO)],
+        ], ['phone_line_ids.*.exists' => 'Choose connected Twilio numbers. '.PhoneLine::EXOTEL_ONLY_CALLS]);
 
         try {
             return ApiResponse::success($this->bots->linkPhoneLines($flow, array_values(array_unique($data['phone_line_ids']))), 'Phone numbers saved');

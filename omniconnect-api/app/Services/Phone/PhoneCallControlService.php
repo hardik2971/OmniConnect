@@ -30,6 +30,13 @@ class PhoneCallControlService
      */
     public function recording(PhoneCall $call, bool $download, bool $voicemail = false): StreamedResponse
     {
+        if (! $voicemail && $call->line?->isExotel()) {
+            if (! $call->hasRecording()) {
+                throw new WhatsAppException('This call has no recording.', null, 404);
+            }
+
+            return app(ExotelLineService::class)->recording($call, $download);
+        }
         $line = $this->lineWithKeys($call, 'play', $voicemail);
         $sid = $voicemail ? $call->voicemail_sid : $call->recording_sid;
         $res = $this->send(fn (PendingRequest $h) => $h->withOptions(['stream' => true])->timeout(60)
@@ -59,6 +66,14 @@ class PhoneCallControlService
     /** Deletes the recording (or the voicemail) at Twilio and here. */
     public function deleteRecording(PhoneCall $call, bool $voicemail = false): void
     {
+        if (! $voicemail && $call->line?->isExotel()) {
+            if (! $call->hasRecording()) {
+                throw new WhatsAppException('This call has no recording.', null, 404);
+            }
+            app(ExotelLineService::class)->forgetRecording($call);
+
+            return;
+        }
         $line = $this->lineWithKeys($call, 'delete', $voicemail);
         $sid = $voicemail ? $call->voicemail_sid : $call->recording_sid;
         $res = $this->send(fn (PendingRequest $h) => $h->timeout(20)->delete(self::API.$line->secret('account_sid').'/Recordings/'.$sid.'.json'), $line);
@@ -73,6 +88,9 @@ class PhoneCallControlService
     /** Hangs up a call that is going on. Twilio then reports the end as usual. */
     public function end(PhoneCall $call): void
     {
+        if ($call->line?->isExotel()) {
+            throw new WhatsAppException('Exotel calls can\'t be ended from here: hang up on the phone.', null, 422);
+        }
         if (! $call->isOpen()) {
             throw new WhatsAppException('This call has already ended.', null, 409);
         }

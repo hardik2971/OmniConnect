@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { MetaAccountCard } from "@/components/connectors/meta-account"
 import { EmailConnectDialog, EmailEditDialog } from "@/components/settings/email-channel-dialog"
+import { EXOTEL_REGIONS, EXOTEL_SETTINGS, ExotelConnectFields, ExotelDltFields, ExotelRegion, ExotelSetup } from "@/components/settings/exotel-sms"
 import { confirm } from "@/components/shared/confirm"
 import { CopyButton } from "@/components/shared/copy-button"
 import { PageHeader } from "@/components/shared/page-header"
@@ -28,7 +29,7 @@ import { timeAgo } from "@/lib/utils"
 
 const OUTSIDE: { type: OutsideChannel; description: string }[] = [
   { type: "telegram", description: "Customers write to your Telegram bot." },
-  { type: "sms", description: "Text messages to and from your Twilio number." },
+  { type: "sms", description: "Text messages to and from your Twilio or Exotel number." },
   { type: "messenger", description: "Messages sent to your Facebook Page." },
   { type: "instagram", description: "Direct messages to your Instagram business account." },
   { type: "email", description: "Email to your support address, with answers in the same thread." },
@@ -49,11 +50,28 @@ function ConnectDialog({ type, onClose }: { type: OutsideChannel; onClose: () =>
   const [v, setV] = useState<Record<string, string>>({})
   const pages = useQuery({ queryKey: ["connected-accounts", "meta-pages"], queryFn: accountsApi.metaPages, enabled: meta })
   const usable = (pages.data ?? []).filter((p) => type === "messenger" || p.instagram)
+  const exotel = type === "sms" && v.provider === "exotel"
+  // Exotel can't be told our address: after connecting, the dialog shows where to paste it.
+  const [connected, setConnected] = useState<ChannelConnection | null>(null)
   const connect = useMutate((body: ConnectChannelBody) => channelsApi.connect(body), {
     success: "Channel connected. New messages arrive in the inbox.",
     invalidate: [["channels"], ["inbox-summary"]],
-    onSuccess: onClose,
+    onSuccess: (c) => (c.details.provider === "exotel" ? setConnected(c) : onClose()),
   })
+  if (connected)
+    return (
+      <Dialog open onClose={onClose} title={t("Connect {channel}", { channel: CHANNELS[type].label })}>
+        <div className="space-y-4">
+          <p className="text-sm text-muted">
+            <T>Your ExoPhone is connected and can send SMS now. One step is left to receive SMS.</T>
+          </p>
+          <ExotelSetup c={connected} />
+          <div className="flex justify-end">
+            <Button onClick={onClose}>Done</Button>
+          </div>
+        </div>
+      </Dialog>
+    )
   const field = (key: string, label: string, props: { hint?: string; placeholder?: string; secret?: boolean } = {}) => (
     <Field label={label} htmlFor={`ch-${key}`} hint={props.hint} required>
       <Input
@@ -67,8 +85,17 @@ function ConnectDialog({ type, onClose }: { type: OutsideChannel; onClose: () =>
       />
     </Field>
   )
-  const needed = { telegram: ["bot_token"], sms: ["account_sid", "auth_token", "phone_number"], messenger: ["page_id"], instagram: ["page_id"], email: [] as string[] }[type]
+  const needed = {
+    telegram: ["bot_token"],
+    sms: exotel ? ["api_key", "api_token", "account_sid", "phone_number"] : ["account_sid", "auth_token", "phone_number"],
+    messenger: ["page_id"],
+    instagram: ["page_id"],
+    email: [] as string[],
+  }[type]
   const ready = needed.every((k) => v[k]?.trim())
+  const extra = exotel
+    ? { provider: "exotel" as const, subdomain: v.subdomain || EXOTEL_REGIONS[0].value, ...Object.fromEntries(EXOTEL_SETTINGS.filter((k) => v[k]?.trim()).map((k) => [k, v[k].trim()])) }
+    : {}
   return (
     <Dialog open onClose={onClose} title={t("Connect {channel}", { channel: CHANNELS[type].label })}>
       <form
@@ -76,7 +103,7 @@ function ConnectDialog({ type, onClose }: { type: OutsideChannel; onClose: () =>
         autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault()
-          if (ready) connect.mutate({ type, name: v.name?.trim() || undefined, ...Object.fromEntries(needed.map((k) => [k, v[k].trim()])) })
+          if (ready) connect.mutate({ type, name: v.name?.trim() || undefined, ...Object.fromEntries(needed.map((k) => [k, v[k].trim()])), ...extra })
         }}
       >
         {type === "telegram" && (
@@ -96,6 +123,15 @@ function ConnectDialog({ type, onClose }: { type: OutsideChannel; onClose: () =>
           </>
         )}
         {type === "sms" && (
+          <Field label="Provider" htmlFor="ch-provider" hint="The company your SMS number is with.">
+            <Select id="ch-provider" value={v.provider ?? "twilio"} onChange={(e) => setV({ ...v, provider: e.target.value })}>
+              <option value="twilio">Twilio</option>
+              <option value="exotel">Exotel</option>
+            </Select>
+          </Field>
+        )}
+        {exotel && <ExotelConnectFields v={v} set={(key, value) => setV({ ...v, [key]: value })} />}
+        {type === "sms" && !exotel && (
           <>
             <p className="text-sm text-muted">
               <T>You need your own Twilio account with a number that can send SMS. Twilio bills you for every message. You find the account SID and the auth token on the first page of the Twilio console.</T>
@@ -147,7 +183,9 @@ function ConnectDialog({ type, onClose }: { type: OutsideChannel; onClose: () =>
 }
 
 /** Keys a saved channel can replace; empty fields keep the saved value. */
-const KEYS: Partial<Record<OutsideChannel, { key: "bot_token" | "account_sid" | "auth_token"; label: string; secret?: boolean }[]>> = {
+type KeyField = { key: "bot_token" | "account_sid" | "auth_token" | "api_key" | "api_token"; label: string; secret?: boolean }
+
+const KEYS: Partial<Record<OutsideChannel, KeyField[]>> = {
   telegram: [{ key: "bot_token", label: "New bot token", secret: true }],
   sms: [
     { key: "account_sid", label: "Account SID" },
@@ -155,10 +193,24 @@ const KEYS: Partial<Record<OutsideChannel, { key: "bot_token" | "account_sid" | 
   ],
 }
 
+const EXOTEL_KEYS: KeyField[] = [
+  { key: "api_key", label: "New API key" },
+  { key: "api_token", label: "New API token", secret: true },
+  { key: "account_sid", label: "Account SID" },
+]
+
 function EditDialog({ c, onClose }: { c: ChannelConnection; onClose: () => void }) {
-  const [v, setV] = useState<Record<string, string>>({ name: c.name })
+  const exotel = c.type === "sms" && c.details.provider === "exotel"
+  const [v, setV] = useState<Record<string, string>>(() => ({
+    name: c.name,
+    ...(exotel ? { subdomain: c.credentials.subdomain ?? EXOTEL_REGIONS[0].value, ...Object.fromEntries(EXOTEL_SETTINGS.map((k) => [k, c.details[k] ?? ""])) } : {}),
+  }))
   const save = useMutate((body: UpdateChannelBody) => channelsApi.update(c.id, body), { success: "Saved", invalidate: [["channels"], ["inbox-summary"]], onSuccess: onClose })
-  const keys = KEYS[c.type] ?? []
+  const keys = exotel ? EXOTEL_KEYS : (KEYS[c.type] ?? [])
+  // Exotel: the region is sent when changed (it is checked like a key); the DLT settings always (empty clears).
+  const exotelBody = exotel
+    ? { ...(v.subdomain !== c.credentials.subdomain ? { subdomain: v.subdomain } : {}), ...Object.fromEntries(EXOTEL_SETTINGS.map((k) => [k, v[k]?.trim() ?? ""])) }
+    : {}
   return (
     <Dialog open onClose={onClose} title="Edit channel">
       <form
@@ -167,13 +219,14 @@ function EditDialog({ c, onClose }: { c: ChannelConnection; onClose: () => void 
         onSubmit={(e) => {
           e.preventDefault()
           if (!v.name?.trim()) return
-          save.mutate({ name: v.name.trim(), ...Object.fromEntries(keys.filter((k) => v[k.key]?.trim()).map((k) => [k.key, v[k.key].trim()])) })
+          save.mutate({ name: v.name.trim(), ...Object.fromEntries(keys.filter((k) => v[k.key]?.trim()).map((k) => [k.key, v[k.key].trim()])), ...exotelBody })
         }}
       >
         <Field label="Name in this workspace" htmlFor="ed-name" required>
           <Input id="ed-name" maxLength={100} value={v.name ?? ""} onChange={(e) => setV({ ...v, name: e.target.value })} data-autofocus />
         </Field>
-        {c.webhook_url && (
+        {exotel && <ExotelSetup c={c} />}
+        {c.webhook_url && !exotel && (
           <Field label="Webhook URL" htmlFor="ed-hook" hint="We register this address for you. Shown here for checking.">
             <div className="flex gap-2">
               <Input id="ed-hook" readOnly value={c.webhook_url} className="font-mono text-xs" />
@@ -197,8 +250,10 @@ function EditDialog({ c, onClose }: { c: ChannelConnection; onClose: () => void 
                 />
               </Field>
             ))}
+            {exotel && <ExotelRegion id="ed-subdomain" value={v.subdomain ?? EXOTEL_REGIONS[0].value} onChange={(x) => setV({ ...v, subdomain: x })} />}
           </div>
         )}
+        {exotel && <ExotelDltFields prefix="ed" v={v} set={(key, value) => setV({ ...v, [key]: value })} />}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -228,6 +283,7 @@ function ConnectionRow({ c }: { c: ChannelConnection }) {
         <p className="truncate font-medium">
           {c.name}
           {handle && handle !== c.name && <span className="ml-2 font-normal text-muted">{handle}</span>}
+          {c.details.provider === "exotel" && <span className="ml-2 font-normal text-muted">Exotel</span>}
           {!enabled && (
             <Badge tone="warning" className="ml-2">
               Off

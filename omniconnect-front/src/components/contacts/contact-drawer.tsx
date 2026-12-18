@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
-import { MessageSquarePlus, Pencil, Plus, Trash2, X } from "lucide-react"
+import { MessageSquarePlus, Pencil, PhoneOutgoing, Plus, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { attributeKeysApi, contactsApi } from "@/api/contacts.api"
 import { conversationsApi } from "@/api/inbox.api"
@@ -16,6 +16,7 @@ import { Input, Select } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorState } from "@/components/shared/states"
 import { confirm } from "@/components/shared/confirm"
+import { ClickToCallDialog, useCanPhoneCall } from "@/components/calling/click-to-call-dialog"
 import { ContactFormDialog } from "@/components/contacts/contact-form"
 import { LifecycleBadge } from "@/components/contacts/lifecycle"
 import { useMutate } from "@/hooks/use-mutate"
@@ -31,6 +32,9 @@ export function ContactDrawer({ id, onClose }: { id: string | null; onClose: () 
   const q = useQuery({ queryKey: ["contact", id], queryFn: () => contactsApi.get(id!), enabled: !!id })
   const keys = useQuery({ queryKey: ["attribute-keys", "names"], queryFn: attributeKeysApi.names, enabled: !!id })
   const [editing, setEditing] = useState(false)
+  // Exotel click-to-call: the member's own phone rings, then the contact's.
+  const canPhoneCall = useCanPhoneCall()
+  const [phoneCalling, setPhoneCalling] = useState(false)
   const [newKey, setNewKey] = useState("")
   const [newVal, setNewVal] = useState("")
   const c = q.data
@@ -78,6 +82,11 @@ export function ContactDrawer({ id, onClose }: { id: string | null; onClose: () 
               {canChat && (
                 <Button size="sm" onClick={startChat}>
                   <MessageSquarePlus /> Message
+                </Button>
+              )}
+              {canPhoneCall && !!contactPhone(c) && !c.is_blocked && (
+                <Button size="sm" variant="outline" onClick={() => setPhoneCalling(true)}>
+                  <PhoneOutgoing /> Call
                 </Button>
               )}
               <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
@@ -156,6 +165,7 @@ export function ContactDrawer({ id, onClose }: { id: string | null; onClose: () 
               </Button>
             </form>
           </div>
+          {phoneCalling && <ClickToCallDialog onClose={() => setPhoneCalling(false)} contactId={c.id} name={c.name} />}
           <ContactFormDialog open={editing} onClose={() => setEditing(false)} contact={c} onSubmit={(b) => update.mutateAsync(b)} />
         </div>
       ) : null}

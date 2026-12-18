@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
 import {
-  ArrowLeft, Ban, Bot, CheckCircle2, Download, Mail, MoreVertical, PanelRight, Phone, Pin, PinOff, Star, Trash2,
+  ArrowLeft, Ban, Bot, CheckCircle2, Download, Mail, MoreVertical, PanelRight, Phone, PhoneOutgoing, Pin, PinOff, Star, Trash2,
 } from "lucide-react"
 import { toast } from "sonner"
 import { conversationsApi, messagesApi, uploadsApi, type SendMessageBody } from "@/api/inbox.api"
@@ -16,6 +16,7 @@ import { SkeletonRows } from "@/components/ui/skeleton"
 import { confirm } from "@/components/shared/confirm"
 import { ErrorState } from "@/components/shared/states"
 import { useCallManager } from "@/components/calling/call-provider"
+import { ClickToCallDialog, useCanPhoneCall } from "@/components/calling/click-to-call-dialog"
 import { MessageBubble } from "@/components/inbox/message-bubble"
 import { Composer, type ShareKind } from "@/components/inbox/composer"
 import { SendCatalogDialog, SendDiscountDialog, SendFormDialog, SendProductDialog } from "@/components/inbox/share-dialogs"
@@ -243,6 +244,9 @@ export function ChatThread({
     onSuccess: onBack,
   })
   const calls = useCallManager()
+  // Exotel click-to-call: the member's own phone rings, then the customer's.
+  const canPhoneCall = useCanPhoneCall() && !!contactPhone(conversation)
+  const [phoneCalling, setPhoneCalling] = useState(false)
   const pin = useMutate((m: Message) => (m.pin ? messagesApi.unpin(id, m.id) : messagesApi.pin(id, m.id)), {
     success: "Pin updated",
     invalidate: [["messages", id]],
@@ -291,6 +295,11 @@ export function ChatThread({
           <option value="pending">Pending</option>
           <option value="solved">Solved</option>
         </Select>
+        {canPhoneCall && (
+          <Button variant="ghost" size="icon-sm" aria-label="Call from your phone" title="Call from your phone" onClick={() => setPhoneCalling(true)}>
+            <PhoneOutgoing />
+          </Button>
+        )}
         <Button
           variant={conversation.is_bot_active ? "secondary" : "ghost"}
           size="icon-sm"
@@ -388,6 +397,7 @@ export function ChatThread({
           <PanelRight />
         </Button>
       </header>
+      {phoneCalling && <ClickToCallDialog onClose={() => setPhoneCalling(false)} conversationId={id} name={contactName(conversation)} />}
 
       <div
         ref={scroller}

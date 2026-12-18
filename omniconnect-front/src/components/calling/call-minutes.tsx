@@ -42,7 +42,7 @@ export function CallMinutes({ className }: { className?: string }) {
         </ul>
       )}
       <p className="text-xs text-muted">
-        <T>Each call counts in whole minutes, rounded up, the way Twilio bills it. Twilio sends the bill for the calls.</T>
+        <T>Each call counts in whole minutes, rounded up. Your phone provider, Twilio or Exotel, bills you for the calls.</T>
       </p>
     </div>
   )

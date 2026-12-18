@@ -40,6 +40,7 @@ class PhoneLineService
         $line = PhoneLine::firstOrNew(['number' => $number]);
         $ours = str_contains((string) ($found['voice_url'] ?? ''), '/webhooks/phone/');
         $line->fill([
+            'provider' => PhoneLine::TWILIO,
             'name' => mb_substr(trim((string) ($input['name'] ?? '')) ?: ($line->exists ? $line->name : (($found['friendly_name'] ?? '') ?: $number)), 0, 100),
             'credentials' => ['account_sid' => $sid, 'auth_token' => $token, 'number_sid' => $found['sid'],
                 // Put back when the number is disconnected here.
@@ -76,6 +77,9 @@ class PhoneLineService
             if ($line->status !== PhoneLine::CONNECTED) {
                 throw new WhatsAppException('The phone number is not connected.', null, 409);
             }
+            if ($line->isExotel()) {
+                throw new WhatsAppException(PhoneLine::EXOTEL_ONLY_CALLS, null, 422);
+            }
             $sid = $this->twilio->api($line->secret('account_sid'), $line->secret('auth_token'), 'post', '/Calls.json', array_filter([
                 'To' => $call->to_number, 'From' => $line->number, 'Url' => self::url($line, "calls/{$call->id}/start"), 'Method' => 'POST',
                 'StatusCallback' => self::url($line, "calls/{$call->id}/status"), 'StatusCallbackMethod' => 'POST',
@@ -97,7 +101,7 @@ class PhoneLineService
 
     public function format(PhoneLine $l): array
     {
-        return ['id' => $l->id, 'number' => $l->number, 'name' => $l->name, 'voice_bot_id' => $l->voice_bot_id, 'voice_bot_name' => $l->bot?->name,
+        return ['id' => $l->id, 'number' => $l->number, 'name' => $l->name, 'provider' => (string) ($l->provider ?: PhoneLine::TWILIO), 'voice_bot_id' => $l->voice_bot_id, 'voice_bot_name' => $l->bot?->name,
             'bot_flow_id' => $l->bot_flow_id, 'bot_flow_name' => $l->bot_flow_id ? $l->flow?->name : null,
             'is_answering' => $l->bot_flow_id ? (bool) $l->flow?->is_active : (bool) $l->bot?->is_active,
             'record_calls' => (bool) $l->record_calls, 'created_at' => $l->created_at?->toIso8601String()];

@@ -69,6 +69,9 @@ class VoiceCampaignController extends Controller
             throw ValidationException::withMessages(['voice_bot_id' => 'This voice bot is switched off.']);
         }
         $line = PhoneLine::where('status', PhoneLine::CONNECTED)->findOrFail($data['phone_line_id']);
+        if ($line->isExotel()) {
+            throw ValidationException::withMessages(['phone_line_id' => PhoneLine::EXOTEL_ONLY_CALLS]);
+        }
         $spec = array_intersect_key($data, array_flip(['audience_type', 'segment_id', 'contact_ids', 'tag_ids']));
         if (! $audience->eligibleContactIds($spec)) {
             throw ValidationException::withMessages(['audience_type' => 'There is nobody to call: no contact in this audience accepts campaigns.']);

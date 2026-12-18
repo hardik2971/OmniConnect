@@ -8,21 +8,38 @@ export type EmailCredentialKey =
   | "from_name" | "smtp_host" | "smtp_port" | "smtp_encryption" | "smtp_username" | "smtp_password"
   | "imap_host" | "imap_port" | "imap_encryption" | "imap_username" | "imap_password"
 
+export type SmsProvider = "twilio" | "exotel"
+
+/** Exotel keys (API settings of the Exotel dashboard). subdomain is the region: api.exotel.com or api.in.exotel.com. */
+export type ExotelKey = "api_key" | "api_token" | "subdomain"
+
+/** Exotel DLT settings; on PATCH an empty value clears one. */
+export type ExotelSetting = "dlt_entity_id" | "dlt_template_id" | "sender_id"
+
 export interface ChannelConnection {
   id: string
   type: OutsideChannel
   type_label: string
   name: string
   external_id: string
-  details: { link?: string; username?: string; page_name?: string; phone_number?: string; email?: string; smtp_host?: string; imap_host?: string }
+  details: {
+    link?: string; username?: string; page_name?: string; phone_number?: string; email?: string; smtp_host?: string; imap_host?: string
+    /** SMS: who sends it. Missing on numbers saved before Exotel was added (those are Twilio). */
+    provider?: SmsProvider
+    /** Exotel (India, DLT): entity ID, default template ID and sender ID (header). */
+    dlt_entity_id?: string; dlt_template_id?: string; sender_id?: string
+  }
   last_error: string | null
   last_inbound_at: string | null
   created_at: string
   /** Off: messages still arrive, but nothing is sent and no automation answers. */
   is_enabled: boolean
   /** Saved keys, masked (last four characters only). */
-  credentials: Partial<Record<"bot_token" | "account_sid" | "auth_token" | EmailCredentialKey, string | null>>
-  /** Telegram and SMS: where the service sends messages. Null for Messenger and Instagram. */
+  credentials: Partial<Record<"bot_token" | "account_sid" | "auth_token" | ExotelKey | EmailCredentialKey, string | null>>
+  /**
+   * Telegram and SMS: where the service sends messages. Null for Messenger and Instagram. Twilio and Telegram are told
+   * it for you; an Exotel number's address holds a secret token and is pasted into the Exotel dashboard.
+   */
   webhook_url: string | null
   /** Email: when the mailbox was last read (it is read every two minutes). */
   last_checked_at?: string | null
@@ -44,10 +61,10 @@ export interface ChannelsOverview {
   available: Record<OutsideChannel, boolean>
 }
 
-export type ConnectChannelBody = { type: OutsideChannel; name?: string } & Partial<Record<"bot_token" | "account_sid" | "auth_token" | "phone_number" | "page_id", string>> & EmailSettings
+export type ConnectChannelBody = { type: OutsideChannel; name?: string; provider?: SmsProvider } & Partial<Record<"bot_token" | "account_sid" | "auth_token" | "phone_number" | "page_id" | ExotelKey | ExotelSetting, string>> & EmailSettings
 
 /** PATCH /channels/{id}. Key fields replace the saved ones (checked, webhook registered again). */
-export type UpdateChannelBody = { name?: string; is_enabled?: boolean } & Partial<Record<"bot_token" | "account_sid" | "auth_token", string>> & EmailSettings
+export type UpdateChannelBody = { name?: string; is_enabled?: boolean } & Partial<Record<"bot_token" | "account_sid" | "auth_token" | ExotelKey | ExotelSetting, string>> & EmailSettings
 
 export const channelsApi = {
   overview: () => http.get<ChannelsOverview>("/channels"),

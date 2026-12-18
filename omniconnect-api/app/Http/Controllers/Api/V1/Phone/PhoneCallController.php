@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Api\V1\Phone;
 
 use App\Http\Controllers\Controller;
+use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\PhoneCall;
 use App\Models\PhoneLine;
 use App\Models\VoiceBot;
 use App\Services\Analytics\AnalyticsSupport;
+use App\Services\Inbox\ChannelAccess;
 use App\Services\Inbox\ConversationService;
+use App\Services\Phone\ExotelLineService;
 use App\Services\Phone\PhoneAgent;
 use App\Services\Phone\PhoneCallControlService;
 use App\Services\Phone\PhoneLineService;
@@ -18,12 +22,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** /phone/calls — ordinary phone calls held by voice bots. */
 class PhoneCallController extends Controller
 {
-    private const WITH = ['contact:id,name', 'bot:id,name', 'campaign:id,name', 'line:id,name,number', 'flow:id,name'];
+    private const WITH = ['contact:id,name', 'bot:id,name', 'campaign:id,name', 'line:id,name,number,provider', 'flow:id,name', 'user:id,name'];
 
     public function index(Request $request): JsonResponse
     {
@@ -130,12 +135,50 @@ class PhoneCallController extends Controller
         return ApiResponse::success(null, 'Recording deleted');
     }
 
+    /**
+     * Click-to-call through an Exotel number: Exotel rings the teammate's own phone (their profile number), then the
+     * customer. From a chat, only teammates who may open that chat can call from it.
+     */
+    public function connect(Request $request, ExotelLineService $exotel): JsonResponse
+    {
+        $data = $request->validate([
+            'phone_line_id' => 'required|uuid', 'contact_id' => 'nullable|uuid', 'conversation_id' => 'nullable|uuid',
+            'to' => ['required_without_all:contact_id,conversation_id', 'nullable', 'string', 'regex:/^\+?[0-9 ()\-]{8,24}$/'],
+        ], ['to.regex' => 'Write the number with its country code, like +919812345678.', 'to.required_without_all' => 'Choose a contact or write a number to call.']);
+        $line = PhoneLine::where('status', PhoneLine::CONNECTED)->findOrFail($data['phone_line_id']);
+        if (! $line->isExotel()) {
+            return ApiResponse::error('Calling your own phone first works with Exotel numbers. Twilio numbers call through voice bots.', 422);
+        }
+        $contact = null;
+        if (! empty($data['conversation_id'])) {
+            $conversation = app(ChannelAccess::class)->ensure($request->user(), Conversation::findOrFail($data['conversation_id']));
+            $contact = Contact::findOrFail($conversation->contact_id);
+        } elseif (! empty($data['contact_id'])) {
+            $contact = Contact::findOrFail($data['contact_id']);
+        }
+        $to = $contact ? ExotelLineService::e164('+'.$contact->wa_id) : ExotelLineService::e164((string) $data['to']);
+        if (! $to) {
+            throw ValidationException::withMessages(['to' => 'This contact has no phone number that can be called.']);
+        }
+        $contact ??= Contact::where('wa_id', Phone::digits($to))->first();
+        if ($contact?->is_blocked) {
+            return ApiResponse::error('This contact is blocked.', 422);
+        }
+        $call = $exotel->clickToCall($line, $request->user(), $to, $contact);
+
+        return ApiResponse::created($this->format($call->fresh(self::WITH), app(ConversationService::class)->shouldMaskPhones($request->user())),
+            'Calling your phone. Pick up and Exotel connects you to the customer.');
+    }
+
     /** Lets a bot call one number, to try it out. */
     public function store(Request $request, PhoneLineService $lines, PhoneAgent $agent): JsonResponse
     {
         $data = $request->validate(['phone_line_id' => 'required|uuid', 'voice_bot_id' => 'required|uuid', 'to' => ['required', 'string', 'regex:/^\+[0-9 ()\-]{8,24}$/']],
             ['to.regex' => 'Write the number with its country code, like +14155550123.']);
         $line = PhoneLine::where('status', PhoneLine::CONNECTED)->findOrFail($data['phone_line_id']);
+        if ($line->isExotel()) {
+            return ApiResponse::error(PhoneLine::EXOTEL_ONLY_CALLS, 422);
+        }
         $bot = VoiceBot::findOrFail($data['voice_bot_id']);
         if (! $agent->isAllowed($bot->business_id)) {
             return ApiResponse::error('AI answers are not available: the plan\'s monthly AI replies are used up or the AI service is not set up.', 409);
@@ -152,9 +195,10 @@ class PhoneCallController extends Controller
         $number = $c->otherNumber();
 
         return ['id' => $c->id, 'direction' => $c->direction, 'status' => $c->status, 'end_reason' => $c->end_reason, 'error' => $c->error,
-            'number' => $mask ? Phone::mask($number) : $number, 'line' => $c->line ? ['id' => $c->line->id, 'name' => $c->line->name, 'number' => $c->line->number] : null,
+            'number' => $mask ? Phone::mask($number) : $number, 'line' => $c->line ? ['id' => $c->line->id, 'name' => $c->line->name, 'number' => $c->line->number, 'provider' => (string) ($c->line->provider ?: PhoneLine::TWILIO)] : null,
             'contact' => $c->contact ? ['id' => $c->contact->id, 'name' => $c->contact->name] : null, 'voice_bot' => $c->bot ? ['id' => $c->bot->id, 'name' => $c->bot->name] : null,
-            'campaign' => $c->campaign ? ['id' => $c->campaign->id, 'name' => $c->campaign->name] : null, 'is_test' => (bool) $c->user_id,
+            'campaign' => $c->campaign ? ['id' => $c->campaign->id, 'name' => $c->campaign->name] : null, 'is_test' => (bool) $c->user_id && ! $c->line?->isExotel(),
+            'provider' => (string) ($c->line?->provider ?: PhoneLine::TWILIO), 'agent' => $c->line?->isExotel() && $c->user ? ['id' => $c->user->id, 'name' => $c->user->name] : null,
             'recording' => $c->recording_status ? ['status' => $c->recording_status, 'seconds' => $c->recording_seconds] : null,
             'flow' => $c->flow ? ['id' => $c->flow->id, 'name' => $c->flow->name] : null,
             'voicemail' => $c->voicemail_status ? ['status' => $c->voicemail_status, 'seconds' => $c->voicemail_seconds] : null,

@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\ChannelConnection;
 use App\Services\Channels\ChannelConnectionService;
 use App\Services\Channels\Channels;
+use App\Services\Channels\SmsDriver;
 use App\Services\Connectors\ConnectorException;
 use App\Services\Connectors\MetaPagesService;
 use App\Services\Email\EmailAccount;
+use App\Services\Exotel\ExotelClient;
 use App\Services\Subscriptions\EntitlementService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
@@ -33,12 +35,22 @@ class ChannelController extends Controller
         if (is_string($type) && array_key_exists($type, Channels::DRIVERS)) {
             app(EntitlementService::class)->enforceFeature(Tenant::idOrFail(), 'channel:'.$type);
         }
+        $exotel = $type === 'sms' && $request->input('provider') === 'exotel';
         $data = $request->validate([
             'type' => ['required', Rule::in(array_keys(Channels::DRIVERS))],
             'name' => 'nullable|string|max:100',
             'bot_token' => 'required_if:type,telegram|nullable|string|max:200',
+            // SMS at Twilio (the default) or Exotel. Twilio: account SID and auth token. Exotel: API key and token,
+            // account SID, region (subdomain) and the DLT settings.
+            'provider' => 'nullable|string|in:'.implode(',', array_keys(SmsDriver::PROVIDERS)),
             'account_sid' => 'required_if:type,sms|nullable|string|max:64',
-            'auth_token' => 'required_if:type,sms|nullable|string|max:128',
+            'auth_token' => [Rule::requiredIf($type === 'sms' && ! $exotel), 'nullable', 'string', 'max:128'],
+            'api_key' => [Rule::requiredIf($exotel), 'nullable', 'string', 'max:128'],
+            'api_token' => [Rule::requiredIf($exotel), 'nullable', 'string', 'max:128'],
+            'subdomain' => ['nullable', Rule::in(ExotelClient::SUBDOMAINS)],
+            'dlt_entity_id' => 'nullable|string|max:40',
+            'dlt_template_id' => 'nullable|string|max:40',
+            'sender_id' => 'nullable|string|max:20',
             'phone_number' => 'required_if:type,sms|nullable|string|max:32',
             'page_id' => 'required_if:type,messenger,instagram|nullable|string|max:64',
         ] + EmailAccount::rules(true));
@@ -65,6 +77,13 @@ class ChannelController extends Controller
             'bot_token' => 'nullable|string|max:200',
             'account_sid' => 'nullable|string|max:64',
             'auth_token' => 'nullable|string|max:128',
+            // Exotel: keys (checked again when given) and DLT settings (saved as given; empty clears).
+            'api_key' => 'nullable|string|max:128',
+            'api_token' => 'nullable|string|max:128',
+            'subdomain' => ['nullable', Rule::in(ExotelClient::SUBDOMAINS)],
+            'dlt_entity_id' => 'nullable|string|max:40',
+            'dlt_template_id' => 'nullable|string|max:40',
+            'sender_id' => 'nullable|string|max:20',
         ] + EmailAccount::rules(false));
         $data = EmailAccount::stringPorts($data); // only text fields replace saved keys
 

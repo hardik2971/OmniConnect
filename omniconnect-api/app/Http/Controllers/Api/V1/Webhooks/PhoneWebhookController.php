@@ -67,7 +67,7 @@ class PhoneWebhookController extends Controller
     /** An audio file of a voice flow, fetched by Twilio with a short-lived signed address. */
     public function audio(Request $request, string $line, string $media): Response|StreamedResponse
     {
-        $l = PhoneLine::withoutGlobalScopes()->where('status', PhoneLine::CONNECTED)->find($line);
+        $l = PhoneLine::withoutGlobalScopes()->where('status', PhoneLine::CONNECTED)->where('provider', PhoneLine::TWILIO)->find($line);
         if (! $l || ! $request->hasValidRelativeSignature()) {
             return response('Not found.', 404);
         }
@@ -82,7 +82,8 @@ class PhoneWebhookController extends Controller
 
     private function run(Request $request, string $id, string $path, callable $do): Response
     {
-        $line = PhoneLine::withoutGlobalScopes()->where('status', PhoneLine::CONNECTED)->find($id);
+        // Twilio numbers only: an Exotel line has no auth token to check a signature with.
+        $line = PhoneLine::withoutGlobalScopes()->where('status', PhoneLine::CONNECTED)->where('provider', PhoneLine::TWILIO)->find($id);
         if (! $line) {
             return response('Unknown number.', 404);
         }

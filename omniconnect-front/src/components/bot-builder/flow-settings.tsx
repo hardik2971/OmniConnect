@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { botApi } from "@/api/automations.api"
-import { phoneLinesApi, voiceBotsApi } from "@/api/phone.api"
+import { phoneLinesApi, twilioLines, voiceBotsApi } from "@/api/phone.api"
 import { TRIGGERS } from "@/components/bot-builder/node-types"
 import { ChipInput } from "@/components/shared/chip-input"
 import { Button } from "@/components/ui/button"
@@ -40,7 +40,7 @@ export function FlowSettingsDialog({ flow, open, onClose, onSaved }: { flow: Bot
   const roles = useAuthStore((s) => s.roles)
   const isAdmin = roles.includes("owner") || roles.includes("administrator")
   const voices = useQuery({ queryKey: ["phone", "voices"], queryFn: voiceBotsApi.voices, enabled: open && isVoice, staleTime: Infinity })
-  const lines = useQuery({ queryKey: ["phone", "lines"], queryFn: phoneLinesApi.list, enabled: open && isVoice })
+  const lines = useQuery({ queryKey: ["phone", "lines"], queryFn: phoneLinesApi.list, select: twilioLines, enabled: open && isVoice })
   const linesChanged = [...lineIds].sort().join() !== (flow.phone_lines ?? []).map((l) => l.id).sort().join()
   const save = async () => {
     setBusy(true)

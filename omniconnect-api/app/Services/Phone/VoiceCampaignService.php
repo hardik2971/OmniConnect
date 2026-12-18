@@ -5,6 +5,7 @@ namespace App\Services\Phone;
 use App\Jobs\Phone\PlaceCampaignCall;
 use App\Models\Business;
 use App\Models\PhoneCall;
+use App\Models\PhoneLine;
 use App\Models\VoiceCampaign;
 use App\Models\VoiceCampaignContact;
 use App\Services\Campaigns\AudienceResolver;
@@ -69,6 +70,7 @@ class VoiceCampaignService
     {
         $problem = match (true) {
             $c->line?->status !== 'connected' => 'The phone number is not connected.',
+            (bool) $c->line?->isExotel() => PhoneLine::EXOTEL_ONLY_CALLS,
             ! $c->bot?->is_active => 'The voice bot is switched off or deleted.',
             ! app(PhoneAgent::class)->isAllowed($c->business_id) => 'AI answers are not available: the plan\'s monthly AI replies are used up or the AI service is not set up.',
             default => null,
