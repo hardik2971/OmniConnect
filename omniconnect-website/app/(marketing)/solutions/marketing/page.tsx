@@ -13,5 +13,5 @@ export const metadata: Metadata = buildMetadata({
 });
 
 export default function MarketingSolutionPage() {
-  return <SolutionPage solution={solution} visual={<FeatureVisualView visual="campaign" />} />;
+  return <SolutionPage solution={solution} visual={<FeatureVisualView visual="ads" />} />;
 }

@@ -167,13 +167,19 @@ export function Header() {
 }
 
 function MegaPanel({ item, onNavigate }: { item: NavItem; onNavigate: () => void }) {
+  const wide = item.columns!.length >= 4;
   return (
     <div className="mx-auto max-w-7xl px-5 sm:px-8">
-      <div className="mt-2 grid gap-8 rounded-[1.75rem] border border-line bg-white p-6 shadow-[0_30px_80px_-30px_rgb(5_43_38/0.45)] lg:grid-cols-[1fr_17rem]">
-        <div className={cn("grid gap-6", item.columns!.length >= 3 ? "grid-cols-3" : "grid-cols-2")}>
+      <div
+        className={cn(
+          "mt-2 grid rounded-[1.75rem] border border-line bg-white shadow-[0_30px_80px_-30px_rgb(5_43_38/0.45)]",
+          wide ? "gap-0" : "gap-8 p-6 lg:grid-cols-[1fr_17rem]",
+        )}
+      >
+        <div className={cn("grid", wide ? "grid-cols-4 gap-4 p-5" : item.columns!.length >= 3 ? "grid-cols-3 gap-6" : "grid-cols-2 gap-6")}>
           {item.columns!.map((col) => (
             <div key={col.heading}>
-              <p className="mb-3 px-3 text-sm font-semibold text-muted">{col.heading}</p>
+              <p className={cn("mb-2 px-3 text-sm font-semibold text-muted", wide && "mb-1")}>{col.heading}</p>
               <ul className="space-y-0.5">
                 {col.links.map((link) => {
                   const Icon = link.icon;
@@ -182,14 +188,14 @@ function MegaPanel({ item, onNavigate }: { item: NavItem; onNavigate: () => void
                       <Link
                         href={link.href}
                         onClick={onNavigate}
-                        className="group flex gap-3 rounded-2xl p-3 transition-colors hover:bg-brand-50"
+                        className={cn("group flex gap-3 rounded-2xl transition-colors hover:bg-brand-50", wide ? "p-2.5" : "p-3")}
                       >
                         {Icon && (
                           <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition-colors group-hover:bg-brand-500 group-hover:text-white">
                             <Icon className="size-[1.1rem]" aria-hidden />
                           </span>
                         )}
-                        <span>
+                        <span className="min-w-0">
                           <span className="block text-[0.95rem] font-semibold text-ink">{link.label}</span>
                           {link.description && <span className="mt-0.5 block text-sm leading-snug text-muted">{link.description}</span>}
                         </span>
@@ -201,7 +207,17 @@ function MegaPanel({ item, onNavigate }: { item: NavItem; onNavigate: () => void
             </div>
           ))}
         </div>
-        {item.promo ? (
+        {wide && item.promo ? (
+          <Link
+            href={item.promo.href}
+            onClick={onNavigate}
+            className="lagoon group flex flex-wrap items-center gap-x-6 gap-y-1 rounded-b-[1.75rem] px-8 py-4"
+          >
+            <span className="font-display text-lg font-semibold">{item.promo.title}</span>
+            <span className="text-sm text-white/75">{item.promo.body}</span>
+            <span className="ml-auto text-sm font-semibold text-brand-300 underline-offset-4 group-hover:underline">{item.promo.cta}</span>
+          </Link>
+        ) : item.promo ? (
           <Link
             href={item.promo.href}
             onClick={onNavigate}
@@ -300,6 +316,11 @@ function MobileNav({ open, onClose }: { open: boolean; onClose: () => void }) {
                                   </ul>
                                 </div>
                               ))}
+                              {item.promo && (
+                                <Link href={item.promo.href} onClick={onClose} className="mb-3 block rounded-xl bg-brand-50 px-2 py-2.5 font-semibold text-brand-600">
+                                  {item.promo.cta}
+                                </Link>
+                              )}
                             </motion.div>
                           )}
                         </AnimatePresence>

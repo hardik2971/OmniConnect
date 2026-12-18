@@ -49,16 +49,15 @@ export function SegmentExamples() {
 
 export function HandoffRules() {
   const rules = [
-    "The customer asks for a person, in any wording or language",
-    "Confidence falls below the threshold you set",
-    "The topic is on your escalation list, like refunds above ₹5,000",
-    "Sentiment turns negative across two messages",
-    "The contact is tagged VIP or has an open high-value deal",
+    "The customer asks to talk to a person",
+    "A rule routes the chat to a team or a teammate",
+    "Your instructions tell it which topics to leave to people",
+    "A teammate takes over the chat from the inbox",
   ];
   return (
     <Section tone="white">
       <div className="grid gap-12 lg:grid-cols-[1fr_1.2fr]">
-        <SectionHeader title="You decide when the AI steps aside" lead="Handoff triggers are rules you control. When one fires, the chat goes to the right team with a summary attached, so nobody asks the customer to repeat themselves." />
+        <SectionHeader title="You decide when the AI steps aside" lead="When the AI steps aside, the chat goes to your team inbox with the whole conversation, so nobody asks the customer to repeat themselves." />
         <ul className="divide-y divide-line border-y border-line">
           {rules.map((r) => (
             <li key={r} className="flex items-center gap-4 py-4 text-lg">

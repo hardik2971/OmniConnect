@@ -15,11 +15,11 @@ export function Footer() {
   return (
     <footer className="lagoon grain overflow-hidden">
       <div className="mx-auto max-w-7xl px-5 pt-20 pb-10 sm:px-8">
-        <div className="grid gap-12 lg:grid-cols-[1.2fr_2.8fr]">
+        <div className="grid gap-12 xl:grid-cols-[1fr_3.4fr]">
           <div className="max-w-sm">
             <Logo dark />
             <p className="mt-5 leading-relaxed text-white/70">
-              The WhatsApp Business platform for teams who sell, support and grow in conversation.
+              The omnichannel conversation platform for teams who sell, support and grow on WhatsApp, Instagram, Messenger, Telegram, SMS, email and voice.
             </p>
             <p className="mt-6 text-sm text-white/60">
               Built on the official WhatsApp Cloud API
@@ -40,7 +40,7 @@ export function Footer() {
               ))}
             </ul>
           </div>
-          <div className="grid grid-cols-2 gap-10 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 lg:grid-cols-5">
             {footerColumns.map((col) => (
               <nav key={col.heading} aria-label={col.heading}>
                 <p className="font-display font-semibold text-white">{col.heading}</p>

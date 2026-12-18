@@ -10,7 +10,7 @@ import { Reveal } from "@/components/ui/reveal";
 
 export const metadata: Metadata = buildMetadata({
   title: "About us",
-  description: "OmniConnect is the WhatsApp Business platform for teams who sell and support in conversation. Learn what we believe and what the platform is built around.",
+  description: "OmniConnect is the WhatsApp-first omnichannel platform for teams who sell and support in conversation. Learn what we believe and what the platform is built around.",
   path: "/about",
 });
 
@@ -20,7 +20,7 @@ export default function AboutPage() {
       <PageHero
         crumbs={[{ name: "About", path: "/about" }]}
         title="We think the best customer experience is a good conversation"
-        subtitle="OmniConnect is built around one idea: your whole team should be able to answer, sell and support on WhatsApp from one place, without passing a phone around."
+        subtitle="OmniConnect is built around one idea: your whole team should be able to answer, sell and support on WhatsApp and every other channel customers use, from one place, without passing a phone around."
         actions={
           <>
             <ButtonLink href="/book-a-demo" size="lg">

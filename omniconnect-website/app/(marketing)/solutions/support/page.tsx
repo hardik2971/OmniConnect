@@ -13,5 +13,5 @@ export const metadata: Metadata = buildMetadata({
 });
 
 export default function SupportSolutionPage() {
-  return <SolutionPage solution={solution} visual={<FeatureVisualView visual="ai-agent" />} />;
+  return <SolutionPage solution={solution} visual={<FeatureVisualView visual="omnichannel" />} />;
 }

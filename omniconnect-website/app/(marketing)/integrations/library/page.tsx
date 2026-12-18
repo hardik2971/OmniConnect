@@ -7,7 +7,7 @@ import { Section } from "@/components/ui/section";
 
 export const metadata: Metadata = buildMetadata({
   title: "Integration library",
-  description: "Search every OmniConnect integration by name or category: messaging, e-commerce, CRM, payments, productivity, AI and developer tools.",
+  description: "Search every OmniConnect integration by name or category: channels, voice and SMS, e-commerce, CRM, payments, advertising, productivity, AI and developer tools.",
   path: "/integrations/library",
 });
 
@@ -21,7 +21,7 @@ export default function IntegrationLibraryPage() {
           { name: "Library", path: "/integrations/library" },
         ]}
         title="Integration library"
-        subtitle="Filter by category or search by name. Every integration can be switched on from your OmniConnect settings."
+        subtitle="Filter by category or search by name. Every integration is switched on from your OmniConnect workspace."
       />
       <Section>
         <IntegrationsDirectory />

@@ -10,10 +10,10 @@ import { FeatureVisualView } from "@/components/visuals/feature-visuals";
 const visuals: Record<string, FeatureVisual> = {
   ecommerce: "commerce",
   education: "flow",
-  healthcare: "automation",
-  "real-estate": "ai-agent",
-  "financial-services": "analytics",
-  travel: "inbox",
+  healthcare: "bookings",
+  "real-estate": "crm",
+  "financial-services": "security",
+  travel: "omnichannel",
 };
 
 export function generateStaticParams() {

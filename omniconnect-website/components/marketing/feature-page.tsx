@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PlugZap } from "lucide-react";
 import type { ReactNode } from "react";
 import { getFeature, type FeatureDetail } from "@/content/features";
 import { getSignupUrl } from "@/lib/site";
@@ -75,6 +76,17 @@ export function FeaturePage({ feature, children }: { feature: FeatureDetail; chi
             </Reveal>
           ))}
         </div>
+        {feature.requires && (
+          <aside className="mt-10 flex max-w-4xl gap-4 rounded-3xl border border-dashed border-brand-300 bg-brand-50 p-6">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600">
+              <PlugZap className="size-5" aria-hidden />
+            </span>
+            <div>
+              <h3 className="font-semibold">What you need</h3>
+              <p className="mt-1 leading-relaxed text-muted">{feature.requires}</p>
+            </div>
+          </aside>
+        )}
       </Section>
 
       <Section tone="lagoon">

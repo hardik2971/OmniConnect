@@ -17,6 +17,7 @@ import { DoubleTick } from "@/components/ui/icons";
 import { HeroChat } from "@/components/visuals/hero-chat";
 import { FlowBuilder } from "@/components/visuals/flow-builder";
 import { LogoMarquee } from "@/components/visuals/logo-marquee";
+import { ChannelHub } from "@/components/visuals/channel-hub";
 import { PricingCards } from "@/components/marketing/pricing-cards";
 import { UseCases } from "@/components/marketing/use-cases";
 import { Faq } from "@/components/marketing/faq";
@@ -26,19 +27,22 @@ import { CheckList } from "@/components/ui/check-list";
 
 export const metadata: Metadata = {
   ...buildMetadata({ path: "/" }),
-  title: { absolute: "OmniConnect: WhatsApp Business platform for sales, marketing and support" },
+  title: { absolute: "OmniConnect: WhatsApp-first omnichannel platform for sales, marketing and support" },
 };
 
 const bento = [
-  { slug: "team-inbox", span: "lg:col-span-2 lg:row-span-2", feature: true },
-  { slug: "campaigns", span: "" },
+  { slug: "omnichannel-inbox", span: "sm:col-span-2 lg:row-span-2", feature: true },
   { slug: "whatsapp-chatbot", span: "" },
-  { slug: "whatsapp-business-calling", span: "" },
-  { slug: "no-code-chatbots", span: "" },
-  { slug: "analytics", span: "" },
+  { slug: "ai-copilot", span: "" },
+  { slug: "campaigns", span: "" },
+  { slug: "phone-voice", span: "" },
+  { slug: "comment-to-dm", span: "" },
+  { slug: "ads-lead-generation", span: "" },
   { slug: "commerce-payments", span: "" },
-  { slug: "whatsapp-business-api", span: "lg:col-span-2" },
   { slug: "automation", span: "" },
+  { slug: "crm-pipeline", span: "sm:col-span-2" },
+  { slug: "bookings-calendar", span: "" },
+  { slug: "analytics", span: "" },
 ];
 
 export default function HomePage() {
@@ -52,14 +56,14 @@ export default function HomePage() {
           <div>
             <p className="animate-page-in mb-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 py-1 pr-4 pl-1.5 text-sm text-white/80">
               <span className="rounded-full bg-volt-500 px-2 py-0.5 text-xs font-semibold text-white">New</span>
-              WhatsApp Business Calling is live
+              Instagram, Messenger, email and phone calls now share the inbox
             </p>
             <h1 className="animate-page-in text-[2.75rem] leading-[0.98] font-semibold tracking-[-0.035em] text-white [animation-delay:80ms] sm:text-7xl">
               Sell, support and grow in the chat your customers already open.
             </h1>
             <p className="animate-page-in mt-7 max-w-xl text-lg leading-relaxed text-white/75 [animation-delay:160ms] sm:text-xl">
-              OmniConnect brings your WhatsApp chats and voice calls into one shared inbox, then adds campaigns,
-              no-code chatbots, AI agents and in-chat payments on top.
+              OmniConnect puts WhatsApp, Instagram, Messenger, Telegram, SMS, email and phone calls in one shared
+              inbox, then adds campaigns, chatbots, AI agents, ads and in-chat payments on top.
             </p>
             <div className="animate-page-in mt-9 flex flex-wrap gap-3 [animation-delay:240ms]">
               <ButtonLink href={getSignupUrl({ ref: "home-hero" })} size="lg">
@@ -100,6 +104,17 @@ export default function HomePage() {
         </Container>
       </section>
 
+      {/* Channels */}
+      <Section tone="white" className="pt-4 sm:pt-8">
+        <div className="grid gap-12 lg:grid-cols-[0.8fr_1.4fr] lg:items-start">
+          <SectionHeader
+            title="WhatsApp first. Every other channel right beside it."
+            lead="Customers pick the app, your team keeps one way of working. Every channel shares the same inbox, contacts, quick replies, chatbots and AI agent."
+          />
+          <ChannelHub />
+        </div>
+      </Section>
+
       {/* Journey */}
       <Section>
         <SectionHeader
@@ -135,7 +150,7 @@ export default function HomePage() {
               title="Draw the conversation. OmniConnect runs it."
               lead="Drag blocks onto a canvas, connect them with conditions and API calls, and publish. Hand off to a person or the AI agent at any step."
             />
-            <CheckList className="mt-8" items={["Templates for leads, bookings and orders", "Native WhatsApp Flows forms", "Run counts for every chatbot"]} />
+            <CheckList className="mt-8" items={["Templates for leads, bookings and orders", "Native WhatsApp Flows forms", "Phone menus on the same canvas", "Describe a change and let AI edit the flow"]} />
             <ButtonLink href="/features/no-code-chatbots" variant="outline" className="mt-9">
               Explore the flow builder
             </ButtonLink>
@@ -149,12 +164,12 @@ export default function HomePage() {
       {/* Feature bento */}
       <Section>
         <div className="flex flex-wrap items-end justify-between gap-6">
-          <SectionHeader title="Everything a conversation needs, in one place" />
+          <SectionHeader title="Everything a conversation needs, in one place" lead="Inbox, AI, campaigns, ads, voice, commerce and CRM share one customer record, so nothing gets copied between tools." />
           <ButtonLink href="/features" variant="outline">
             See all features
           </ButtonLink>
         </div>
-        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:auto-rows-[minmax(13rem,auto)]">
+        <div className="mt-12 grid grid-flow-dense gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:auto-rows-[minmax(13rem,auto)]">
           {bento.map((b, i) => {
             const f = features.find((x) => x.slug === b.slug)!;
             return (
@@ -173,7 +188,7 @@ export default function HomePage() {
                   <div className={b.feature ? "mt-16" : "mt-auto pt-8"}>
                     <h3 className={b.feature ? "text-3xl font-semibold sm:text-4xl" : "text-xl font-semibold"}>{f.name}</h3>
                     <p className={b.feature ? "mt-3 max-w-md text-lg text-white/75" : "mt-2 text-[0.95rem] leading-relaxed text-muted"}>{f.blurb}</p>
-                    {b.feature && <p className="mt-6 text-sm font-semibold text-brand-300 underline-offset-4 group-hover:underline">Tour the inbox</p>}
+                    {b.feature && <p className="mt-6 text-sm font-semibold text-brand-300 underline-offset-4 group-hover:underline">Tour the omnichannel inbox</p>}
                   </div>
                 </Link>
               </Reveal>
@@ -221,7 +236,7 @@ export default function HomePage() {
 
       {/* Pricing */}
       <Section id="pricing" tone="white">
-        <SectionHeader align="center" title="One plan with every feature" lead="Start free for 14 days, no card required. Meta bills its messaging charges to you directly, with no markup." />
+        <SectionHeader align="center" title="One plan with every feature" lead="Start free for 14 days, no card required. Meta, Twilio and Exotel bill their own charges to you directly, with no markup." />
         <div className="mt-12">
           <PricingCards refName="home-pricing" />
         </div>
@@ -235,7 +250,7 @@ export default function HomePage() {
       {/* Integrations */}
       <Section tone="mint">
         <div className="flex flex-wrap items-end justify-between gap-6">
-          <SectionHeader title="Connects to the tools you already run on" lead="Shopify, HubSpot, Google Sheets, Razorpay, Creem and your choice of Gemini, OpenAI or Claude, plus a REST API and webhooks for everything else." />
+          <SectionHeader title="Connects to the tools you already run on" lead="Shopify, WooCommerce, HubSpot, Salesforce, Zoho CRM, Google Sheets and Calendar, Razorpay, Creem, Twilio, Exotel, Meta Ads and your own OpenAI, Claude or Gemini key, plus a REST API and webhooks." />
           <ButtonLink href="/integrations" variant="outline">
             Browse integrations
           </ButtonLink>

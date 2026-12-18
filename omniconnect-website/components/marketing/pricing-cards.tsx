@@ -123,12 +123,13 @@ export function PricingCards({ refName = "pricing" }: { refName?: string }) {
         </div>
 
         <div className="bubble flex flex-col border border-line bg-white p-7 sm:p-10">
-          <h3 className="text-2xl font-semibold">Talk to sales</h3>
+          <h3 className="text-2xl font-semibold">Enterprise</h3>
+          <p className="mt-1 font-display text-lg font-semibold text-brand-600">Talk to sales</p>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Rolling OmniConnect out across several teams, or moving from another WhatsApp provider? We&apos;ll walk you through it.
+            Rolling OmniConnect out across several teams, need higher monthly allowances, or moving from another provider? We&apos;ll work out the right setup with you.
           </p>
           <ul className="mt-6 space-y-2.5 text-sm">
-            {["A live walkthrough with your use cases", "Help moving your number to the Cloud API", "Answers on the API, security and billing"].map((f) => (
+            {["A live walkthrough with your use cases", "Higher allowances for AI, automation and API calls", "Help moving your number to the Cloud API", "Answers on security, roles and billing"].map((f) => (
               <li key={f} className="flex gap-2.5">
                 <DoubleTick className="mt-1 h-2.5 w-4 shrink-0 text-tick" />
                 <span className="text-ink/80">{f}</span>

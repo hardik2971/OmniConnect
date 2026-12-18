@@ -8,9 +8,9 @@ const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3001").rep
 export const site = {
   name: "OmniConnect",
   legalName: "OmniConnect Technologies Pvt. Ltd.",
-  tagline: "Every WhatsApp conversation, one connected workspace",
+  tagline: "Every customer conversation, one connected workspace",
   description:
-    "OmniConnect is the WhatsApp Business platform for growing teams: a shared inbox, WhatsApp calling, broadcast campaigns, no-code chatbots, AI agent replies, automation and in-chat payments on the official WhatsApp Cloud API.",
+    "OmniConnect is the WhatsApp-first omnichannel platform for growing teams: one inbox for WhatsApp, Instagram, Messenger, Telegram, SMS, email and voice, with campaigns, chatbots, AI agents, Meta ads, commerce and CRM on the official WhatsApp Cloud API.",
   url: SITE_URL,
   appUrl: APP_URL,
   app: {

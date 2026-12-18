@@ -33,7 +33,7 @@ export default function PricingPage() {
         compact
         crumbs={[{ name: "Pricing", path: "/pricing" }]}
         title="One plan. Every feature. No surprises."
-        subtitle="The official WhatsApp Cloud API, a shared inbox, calling, campaigns, chatbots and AI for your whole team. Try it free for 14 days, no card required."
+        subtitle="WhatsApp and every other channel in one inbox, plus calls, campaigns, chatbots, AI, ads, commerce and CRM for your whole team. Try it free for 14 days, no card required."
       />
       <section className="-mt-px bg-paper pt-16 pb-20 sm:pb-28">
         <Container>
@@ -42,7 +42,7 @@ export default function PricingPage() {
       </section>
 
       <Section id="compare" tone="white">
-        <SectionHeader title="Everything included" lead="An active subscription or trial unlocks every feature. Nothing is held back for a higher tier." />
+        <SectionHeader title="Everything included" lead="The Pro plan and every trial include every feature below. Phone, SMS, ad and AI-key charges are billed by those providers." />
         <div className="mt-12">
           <ComparisonTable />
         </div>

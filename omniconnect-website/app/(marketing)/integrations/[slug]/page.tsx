@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: PageProps<"/integrations/[slu
   const i = getIntegration(slug);
   if (!i) return buildMetadata({ title: "Integration not found", noindex: true });
   return buildMetadata({
-    title: `${i.name} + WhatsApp integration`,
+    title: i.headline ?? `${i.name} integration`,
     description: `${i.blurb} ${i.description}`.slice(0, 158),
     path: `/integrations/${slug}`,
   });
@@ -41,7 +41,7 @@ export default async function IntegrationPage({ params }: PageProps<"/integratio
           { name: integration.name, path: `/integrations/${slug}` },
         ]}
         kicker={integration.category}
-        title={`${integration.name} and WhatsApp, working together`}
+        title={integration.headline ?? `${integration.name} and OmniConnect, working together`}
         subtitle={integration.description}
         actions={
           <>
@@ -72,17 +72,27 @@ export default async function IntegrationPage({ params }: PageProps<"/integratio
       <Section>
         <div className="grid gap-12 lg:grid-cols-[1fr_1.2fr]">
           <SectionHeader title="What you can do" lead={integration.blurb} />
-          <CheckList items={integration.capabilities} className="text-lg" />
+          <div>
+            <CheckList items={integration.capabilities} className="text-lg" />
+            {integration.requires && (
+              <p className="mt-8 rounded-3xl border border-dashed border-brand-300 bg-brand-50 p-5 leading-relaxed text-muted">
+                <span className="font-semibold text-ink">What you need: </span>
+                {integration.requires}
+              </p>
+            )}
+          </div>
         </div>
       </Section>
       <Section tone="white">
         <SectionHeader title="Set up in three steps" />
         <ol className="mt-10 grid gap-4 md:grid-cols-3">
-          {[
-            ["Open Integrations", "In OmniConnect, go to Settings, then Integrations."],
-            [`Connect ${integration.name}`, "Sign in and approve access. It takes under a minute."],
-            ["Switch on recipes", "Enable the ready-made workflows you want, or build your own."],
-          ].map(([t, b], i) => (
+          {(
+            integration.setup ?? [
+              ["Open Integrations", "In OmniConnect, open Connectors, then Integrations."],
+              [`Connect ${integration.name}`, "Sign in or enter your account details and approve access."],
+              ["Put it to work", "Use it in the inbox, chatbots, rules and campaigns."],
+            ]
+          ).map(([t, b], i) => (
             <li key={t} className="bubble border border-line bg-paper p-6">
               <span className="font-display text-sm font-semibold text-brand-600">Step {i + 1}</span>
               <h3 className="mt-2 text-lg font-semibold">{t}</h3>

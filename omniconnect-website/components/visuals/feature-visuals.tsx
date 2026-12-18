@@ -15,26 +15,19 @@ import {
 } from "lucide-react";
 import type { FeatureVisual } from "@/content/features";
 import { FlowBuilder } from "./flow-builder";
+import { Frame } from "./frame";
+import {
+  OmnichannelVisual,
+  CopilotVisual,
+  CommentDmVisual,
+  AdsVisual,
+  VoiceVisual,
+  CrmVisual,
+  EmailVisual,
+  BookingsVisual,
+  SecurityVisual,
+} from "./more-visuals";
 import { cn } from "@/lib/utils";
-
-/** Device-ish frame shared by the mock UIs. */
-function Frame({ children, className, title }: { children: React.ReactNode; className?: string; title?: string }) {
-  return (
-    <div className={cn("glass rounded-[2rem] p-2 shadow-[0_40px_100px_-40px_rgb(0_0_0/0.7)]", className)}>
-      <div className="overflow-hidden rounded-[1.6rem] bg-white text-ink">
-        {title && (
-          <div className="flex items-center gap-1.5 border-b border-line px-4 py-2.5">
-            <span className="size-2.5 rounded-full bg-line" />
-            <span className="size-2.5 rounded-full bg-line" />
-            <span className="size-2.5 rounded-full bg-line" />
-            <span className="ml-2 text-xs font-semibold text-muted">{title}</span>
-          </div>
-        )}
-        {children}
-      </div>
-    </div>
-  );
-}
 
 function InboxVisual() {
   const rows = [
@@ -242,8 +235,8 @@ function AutomationVisual() {
         ))}
       </ol>
       <div className="flex items-center justify-between border-t border-line bg-brand-50 px-5 py-3 text-xs">
-        <span className="font-semibold text-brand-600">1,204 runs this week</span>
-        <span className="text-muted">Active</span>
+        <span className="font-semibold text-brand-600">Runs on every abandoned checkout</span>
+        <span className="text-muted">Sample workflow</span>
       </div>
     </Frame>
   );
@@ -338,6 +331,24 @@ export function FeatureVisualView({ visual }: { visual: FeatureVisual }) {
       return <CommerceVisual />;
     case "analytics":
       return <AnalyticsVisual />;
+    case "omnichannel":
+      return <OmnichannelVisual />;
+    case "copilot":
+      return <CopilotVisual />;
+    case "comment-dm":
+      return <CommentDmVisual />;
+    case "ads":
+      return <AdsVisual />;
+    case "voice":
+      return <VoiceVisual />;
+    case "crm":
+      return <CrmVisual />;
+    case "email":
+      return <EmailVisual />;
+    case "bookings":
+      return <BookingsVisual />;
+    case "security":
+      return <SecurityVisual />;
   }
 }
 

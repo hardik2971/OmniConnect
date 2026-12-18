@@ -24,10 +24,10 @@ const script: { step: Step; wait: number }[] = [
 ];
 
 const chats = [
-  { name: "Priya Sharma", preview: "Indigo please", time: "now", unread: 2, active: true, color: "bg-brand-400" },
-  { name: "Rahul K.", preview: "Is COD available?", time: "2m", unread: 1, color: "bg-volt-400" },
-  { name: "Meera J.", preview: "Price for the sand one?", time: "6m", color: "bg-[#f0a6ca]" },
-  { name: "Vikram S.", preview: "Thanks, received it!", time: "1h", color: "bg-tick" },
+  { name: "Priya Sharma", preview: "Indigo please", time: "now", unread: 2, active: true, color: "bg-brand-400", channel: "WhatsApp" },
+  { name: "Rahul K.", preview: "Is COD available?", time: "2m", unread: 1, color: "bg-volt-400", channel: "Instagram" },
+  { name: "Meera J.", preview: "Price for the sand one?", time: "6m", color: "bg-[#f0a6ca]", channel: "Messenger" },
+  { name: "Vikram S.", preview: "Re: Order 2291 delivered", time: "1h", color: "bg-tick", channel: "Email" },
 ];
 
 export function HeroChat() {
@@ -94,7 +94,9 @@ export function HeroChat() {
                       <span className="truncate">{c.name}</span>
                       <span className="ml-1 shrink-0 text-[10px] font-normal text-muted">{c.time}</span>
                     </span>
-                    <span className="block truncate text-xs text-muted">{c.preview}</span>
+                    <span className="block truncate text-xs text-muted">
+                      <span className="font-semibold text-ink/60">{c.channel}</span> {c.preview}
+                    </span>
                   </span>
                   {c.unread && (
                     <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-brand-500 text-[10px] font-bold text-white">

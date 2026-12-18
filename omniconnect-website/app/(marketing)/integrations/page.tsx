@@ -12,7 +12,7 @@ import { LogoMarquee } from "@/components/visuals/logo-marquee";
 export const metadata: Metadata = buildMetadata({
   title: "Integrations",
   description:
-    "Connect OmniConnect to Shopify, HubSpot, Google Sheets, Razorpay, Creem, Gemini, OpenAI and Claude, or build your own with the REST API and webhooks.",
+    "Connect OmniConnect to Instagram, Messenger, Telegram, email, Twilio, Exotel, Shopify, WooCommerce, HubSpot, Salesforce, Zoho CRM, Google, Meta Ads, Razorpay, Creem and your own AI keys, or build with the REST API.",
   path: "/integrations",
 });
 
@@ -22,8 +22,8 @@ export default function IntegrationsPage() {
     <>
       <PageHero
         crumbs={[{ name: "Integrations", path: "/integrations" }]}
-        title="WhatsApp, wired into the rest of your business"
-        subtitle="Native integrations for your store, CRM, payments, spreadsheets and AI models, plus a REST API and webhooks for everything else."
+        title="Your channels and tools, wired into one workspace"
+        subtitle="Connect the channels your customers use and the tools your team runs on: stores, CRMs, payments, ads, calendars, phone providers and AI models, plus a REST API for everything else."
         actions={
           <>
             <ButtonLink href="/integrations/library" size="lg">
@@ -63,7 +63,7 @@ export default function IntegrationsPage() {
       </Section>
       <Section tone="white">
         <SectionHeader title="By category" />
-        <ul className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <ul className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {cats.map((c) => {
             const items = integrations.filter((i) => i.category === c);
             return (
