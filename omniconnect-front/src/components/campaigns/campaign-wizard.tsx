@@ -12,6 +12,7 @@ import { uploadsApi } from "@/api/inbox.api"
 import { segmentsApi, tagsApi, attributeKeysApi } from "@/api/contacts.api"
 import { messageTemplatesApi } from "@/api/templates.api"
 import { dripsApi, aiApi, type AiComplianceResult } from "@/api/automations.api"
+import { emailTemplatesApi } from "@/api/email.api"
 import { AI_NOT_CONFIGURED, isAiUnavailable, useAiStatus } from "@/hooks/use-ai-status"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card, CardBody } from "@/components/ui/card"
@@ -71,6 +72,9 @@ interface Draft {
   /** WhatsApp template first: the text the other channels send (empty: the template's text). */
   other_text: string
   media: { id: string; url: string; name: string } | null
+  /** On an email channel: the mail's subject, and (one-time campaigns) an email template. */
+  email_subject: string
+  email_template_id: string
 }
 
 const initial: Draft = {
@@ -93,6 +97,8 @@ const initial: Draft = {
   fallback_after_minutes: null,
   other_text: "",
   media: null,
+  email_subject: "",
+  email_template_id: "",
 }
 
 /**
@@ -106,12 +112,16 @@ function draftFromQuery(q: URLSearchParams): Draft {
   return { ...initial, campaign_type: drip ? "drip" : "single_send", drip_id: drip ? dripId : "", segment_id: segmentId }
 }
 
-const onWhatsApp = (d: Draft) => d.campaign_type === "drip" || d.channel === "whatsapp"
-const fallbacksOf = (d: Draft) => (d.campaign_type === "drip" ? [] : d.fallbacks.filter((k) => k !== d.channel))
+const onWhatsApp = (d: Draft) => d.channel === "whatsapp"
+const fallbacksOf = (d: Draft) => d.fallbacks.filter((k) => k !== d.channel)
 /** A message written for this campaign: chosen on WhatsApp, and the only kind the other channels take. */
 const isWritten = (d: Draft) => d.campaign_type === "single_send" && (!onWhatsApp(d) || d.reach_method === "session_message")
 /** A WhatsApp template goes first and some other channel may follow: it needs text of its own. */
-const needsOtherText = (d: Draft) => onWhatsApp(d) && !isWritten(d) && fallbacksOf(d).some((k) => k !== "whatsapp")
+const needsOtherText = (d: Draft) => d.campaign_type === "single_send" && onWhatsApp(d) && !isWritten(d) && fallbacksOf(d).some((k) => k !== "whatsapp")
+/** Some channel of the campaign is a mailbox: the mail needs a subject. */
+const sendsEmail = (d: Draft, options: CampaignChannelOption[]) => [d.channel, ...fallbacksOf(d)].some((k) => options.find((o) => o.key === k)?.channel === "email")
+const emailReady = (d: Draft, options: CampaignChannelOption[]) =>
+  !sendsEmail(d, options) || !!d.email_subject.trim() || (d.campaign_type === "single_send" && !!d.email_template_id)
 
 function audienceOf(d: Draft): ReachSpec {
   const fallbacks = fallbacksOf(d)
@@ -122,7 +132,9 @@ function audienceOf(d: Draft): ReachSpec {
     contact_ids: d.audience_type === "contact_list" ? d.contact_ids : undefined,
     // Only a campaign on more than WhatsApp asks for counts per channel.
     ...(!onWhatsApp(d) || fallbacks.length
-      ? { channel_connection_id: onWhatsApp(d) ? null : d.channel, fallback_channels: fallbacks, reach_method: d.reach_method, message_template_id: isWritten(d) ? null : (d.template?.id ?? null) }
+      ? d.campaign_type === "drip"
+        ? { channel_connection_id: onWhatsApp(d) ? null : d.channel, fallback_channels: fallbacks, campaign_type: "drip" as const }
+        : { channel_connection_id: onWhatsApp(d) ? null : d.channel, fallback_channels: fallbacks, reach_method: d.reach_method, message_template_id: isWritten(d) ? null : (d.template?.id ?? null) }
       : {}),
   }
 }
@@ -137,7 +149,7 @@ function toBody(d: Draft): CampaignBody {
     channel: onWhatsApp(d) ? "whatsapp" : undefined,
     channel_connection_id: onWhatsApp(d) ? null : d.channel,
     fallback_channels: fallbacks,
-    fallback_after_minutes: onWhatsApp(d) && fallbacks.length ? d.fallback_after_minutes : null,
+    fallback_after_minutes: !drip && onWhatsApp(d) && fallbacks.length ? d.fallback_after_minutes : null,
     media_upload_id: written ? (d.media?.id ?? null) : null,
     campaign_type: d.campaign_type,
     drip_id: drip ? d.drip_id || null : null,
@@ -152,6 +164,8 @@ function toBody(d: Draft): CampaignBody {
     scheduled_at: d.schedule_type === "later" && d.scheduled_at ? new Date(d.scheduled_at).toISOString() : null,
     timezone: browserTimezone(),
     auto_retry_enabled: d.auto_retry_enabled,
+    email_subject: d.email_subject.trim() || null,
+    email_template_id: drip ? null : d.email_template_id || null,
   }
 }
 
@@ -261,6 +275,8 @@ export function CampaignWizard() {
   const drips = useQuery({ queryKey: ["drips", "names"], queryFn: dripsApi.names, enabled: d.campaign_type === "drip" })
   const templates = useQuery({ queryKey: ["templates", "approved"], queryFn: () => messageTemplatesApi.list({ status: "APPROVED", per_page: 100 }) })
   const attrs = useQuery({ queryKey: ["attribute-keys", "names"], queryFn: attributeKeysApi.names })
+  const email = sendsEmail(d, options)
+  const emailTemplates = useQuery({ queryKey: ["email-templates", "options"], queryFn: () => emailTemplatesApi.list({ per_page: 100 }), enabled: email && d.campaign_type === "single_send" })
   const [tplSearch, setTplSearch] = useState("")
 
   const [example, setExample] = useState(0)
@@ -273,12 +289,13 @@ export function CampaignWizard() {
   }, [d.template])
 
   const valid = [
-    d.name.trim().length > 1 && (d.campaign_type === "single_send" ? onWhatsApp(d) || !!primary : !!d.drip_id),
+    d.name.trim().length > 1 && ((onWhatsApp(d) || !!primary) && (d.campaign_type === "single_send" || !!d.drip_id)),
     audienceReady(d),
-    d.campaign_type === "drip" ||
+    emailReady(d, options) &&
+    (d.campaign_type === "drip" ||
       (written
         ? (!!d.message_body.trim() || !!d.media) && !contactTextProblem(d.message_body)
-        : !!d.template && valuesReady(d.template.components, d.values) && !contactTextProblem(d.other_text)),
+        : !!d.template && valuesReady(d.template.components, d.values) && !contactTextProblem(d.other_text))),
     d.schedule_type === "now" || !!d.scheduled_at,
     true,
   ]
@@ -426,11 +443,15 @@ export function CampaignWizard() {
                         </Select>
                       </Field>
                     )}
-                    {d.campaign_type === "single_send" && options.length > 1 && (
+                    {options.length > 1 && (
                       <>
                         <div>
                           <h3 className="font-medium">Send on</h3>
-                          <p className="text-[13px] text-muted">The channel tried first. Other channels send the message you write, without templates.</p>
+                          <p className="text-[13px] text-muted">
+                            {d.campaign_type === "drip"
+                              ? "The channel tried first. WhatsApp sends each step's template; other channels send the template's text."
+                              : "The channel tried first. Other channels send the message you write, without templates."}
+                          </p>
                         </div>
                         <ChannelPicker options={options} value={d.channel} written={isWritten(d)} onChange={(channel) => set({ channel, fallbacks: d.fallbacks.filter((k) => k !== channel) })} />
                         <div>
@@ -441,7 +462,7 @@ export function CampaignWizard() {
                           </p>
                         </div>
                         <FallbackList options={options} primary={d.channel} value={d.fallbacks} onChange={(fallbacks) => set({ fallbacks })} />
-                        {onWhatsApp(d) && fallbacksOf(d).length > 0 && (
+                        {d.campaign_type === "single_send" && onWhatsApp(d) && fallbacksOf(d).length > 0 && (
                           <Field label="Move on from WhatsApp" hint="WhatsApp reports when a message arrives. The other channels never wait.">
                             <Select value={d.fallback_after_minutes ?? ""} onChange={(e) => set({ fallback_after_minutes: e.target.value ? Number(e.target.value) : null })}>
                               <option value="">Only when WhatsApp can&apos;t deliver it</option>
@@ -473,6 +494,30 @@ export function CampaignWizard() {
                 {step === 2 && (
                   <>
                     <h2 className="text-xl font-semibold">Choose the message</h2>
+                    {email && (
+                      <div className="space-y-4 rounded-xl border border-border p-4">
+                        <Field
+                          label="Email subject"
+                          hint={d.campaign_type === "single_send" && d.email_template_id ? "Leave empty to use the email template's subject." : "Contact fields like {{contact.first_name}} work here."}
+                          required={!(d.campaign_type === "single_send" && d.email_template_id)}
+                        >
+                          <Input value={d.email_subject} maxLength={255} onChange={(e) => set({ email_subject: e.target.value })} placeholder="Our spring sale starts today" />
+                        </Field>
+                        {d.campaign_type === "single_send" && (
+                          <Field label="Email template" hint="Optional. Sends this designed email instead of the plain text on email channels.">
+                            <Select value={d.email_template_id} onChange={(e) => set({ email_template_id: e.target.value })}>
+                              <option value="">Plain email with the message text</option>
+                              {(emailTemplates.data?.items ?? []).map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.name}
+                                </option>
+                              ))}
+                            </Select>
+                          </Field>
+                        )}
+                        <p className="text-[13px] text-muted">Every campaign email ends with an unsubscribe link.</p>
+                      </div>
+                    )}
                     {d.campaign_type === "drip" ? (
                       <p className="text-sm text-muted">A drip sends the templates set on each of its steps, so there is nothing to pick here. Continue to schedule it.</p>
                     ) : (
@@ -643,8 +688,9 @@ export function CampaignWizard() {
                             : ["Template", `${d.template?.name} (${d.template?.language})`],
                         [
                           "Channels",
-                          [d.campaign_type === "drip" ? "WhatsApp" : (primary?.name ?? "WhatsApp"), ...fallbacksOf(d).map((k) => options.find((o) => o.key === k)?.name ?? "Removed channel")].join(", then "),
+                          [primary?.name ?? "WhatsApp", ...fallbacksOf(d).map((k) => options.find((o) => o.key === k)?.name ?? "Removed channel")].join(", then "),
                         ],
+                        ...(email ? [["Email subject", d.email_subject.trim() || "From the email template"]] : []),
                         ["Sends", d.schedule_type === "now" ? "Immediately" : new Date(d.scheduled_at).toLocaleString()],
                         ["Auto retry", d.auto_retry_enabled ? "On" : "Off"],
                       ].map(([k, v]) => (

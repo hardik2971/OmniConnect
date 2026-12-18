@@ -22,7 +22,11 @@ export function CallMinutes({ className }: { className?: string }) {
           value={u?.minutes}
           loading={q.isLoading}
           icon={<Clock />}
-          hint={u?.limit ? t("of {limit} in your plan", { limit: formatNumber(u.limit) }) : t("{count} calls", { count: formatNumber(u?.calls ?? 0) })}
+          hint={
+            u && u.limit !== null
+              ? t("{remaining} minutes left of {limit} in your plan", { remaining: formatNumber(u.remaining ?? Math.max(0, u.limit - u.minutes)), limit: formatNumber(u.limit) })
+              : t("{count} calls", { count: formatNumber(u?.calls ?? 0) })
+          }
         />
         <StatCard label="Incoming minutes" value={u?.inbound_minutes} loading={q.isLoading} icon={<PhoneIncoming />} tone="info" />
         <StatCard label="Outgoing minutes" value={u?.outbound_minutes} loading={q.isLoading} icon={<PhoneOutgoing />} tone="accent" />

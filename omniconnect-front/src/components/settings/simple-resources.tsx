@@ -9,6 +9,7 @@ import { cannedResponsesApi } from "@/api/inbox.api"
 import { contactSourcesApi, tagsApi } from "@/api/contacts.api"
 import { formatDate, formatNumber, hueFor } from "@/lib/utils"
 import { AttachmentChip } from "@/components/shared/media-field"
+import { CHANNELS, type Channel } from "@/lib/channels"
 import type { CannedResponse, Tag, UploadedMedia } from "@/types/models"
 
 export function CannedResponsesView() {
@@ -30,13 +31,21 @@ export function CannedResponsesView() {
           </Select>
         }
         formSize="lg"
-        toForm={(r) => ({ ...r, media_id: r.media ?? null })}
-        toBody={(v) => ({ ...v, media_id: (v.media_id as UploadedMedia | null)?.id ?? null })}
+        toForm={(r) => ({ ...r, media_id: r.media ?? null, channels: r.channels ?? [] })}
+        toBody={(v) => ({ ...v, media_id: (v.media_id as UploadedMedia | null)?.id ?? null, channels: (v.channels as string[] | undefined)?.length ? v.channels : null })}
         fields={[
           { name: "title", label: "Title", required: true },
           { name: "shortcut", label: "Shortcut", placeholder: "thanks", hint: "Letters, numbers and dashes." },
           { name: "body", label: "Message", type: "textarea", required: true, hint: "Fill in details with {{name}}, {{first_name}}, {{phone}}, {{email}} or {{business_name}}." },
           { name: "media_id", label: "File", type: "file", folder: "canned", full: true, hint: "Optional. Sent with the message: an image (JPG or PNG, up to 5 MB), a video (MP4, up to 16 MB) or a document such as a PDF." },
+          {
+            name: "channels",
+            label: "Channels",
+            type: "multiselect",
+            full: true,
+            hint: "Offered in chats on these channels only. Pick none to use it everywhere.",
+            options: (Object.keys(CHANNELS) as Channel[]).map((c) => ({ value: c, label: CHANNELS[c].label })),
+          },
           { name: "is_active", label: "Active", type: "switch", defaultValue: true },
           { name: "auto_reply", label: "Reply automatically", type: "switch", hint: "Only when no person, chatbot, AI agent or rule is handling the chat." },
           { name: "trigger_keywords", label: "Words that trigger it", type: "chips", placeholder: "opening hours, timings", showWhen: (v) => !!v.auto_reply },

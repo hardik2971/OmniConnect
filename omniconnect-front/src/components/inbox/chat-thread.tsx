@@ -79,30 +79,28 @@ export function ChatThread({
     }
   }, [lastId, id, conversation.unread_count, qc])
 
-  // Realtime: append new messages, update ticks, show typing.
+  // Realtime: refetch on new messages, update ticks, show typing. Events carry ids only (the workspace channel
+  // also reaches teammates limited to other channels), so the thread is reloaded through the API.
   useEffect(() => {
     const add = onRealtime("message.created", (p) => {
-      const m = (p as { message?: Message }).message ?? (p as Message)
-      if (m?.conversation_id !== id) return
-      qc.setQueryData<Pages>(["messages", id], (old) => {
-        if (!old) return old
-        const [first, ...rest] = old.pages
-        if (first.items.some((x) => x.id === m.id)) return old
-        return { ...old, pages: [{ ...first, items: [...first.items, m] }, ...rest] }
-      })
+      if ((p as { conversation_id?: string })?.conversation_id !== id) return
+      qc.invalidateQueries({ queryKey: ["messages", id] })
     })
     const status = onRealtime("message.status", (p) => {
-      const s = p as { id?: string; message_id?: string; conversation_id?: string; status?: Message["status"]; message?: Message }
-      if (s.conversation_id && s.conversation_id !== id) return
-      const mid = s.message_id ?? s.id
-      // Reaction / pin changes carry the whole formatted message; delivery ticks only the status.
+      const s = p as { message_id?: string; conversation_id?: string; status?: Message["status"] }
+      if (s.conversation_id !== id) return
+      // Delivery ticks carry the new status; reaction / pin changes carry none, so reload the thread.
+      if (!s.status) {
+        qc.invalidateQueries({ queryKey: ["messages", id] })
+        return
+      }
       qc.setQueryData<Pages>(["messages", id], (old) =>
         old
           ? {
               ...old,
               pages: old.pages.map((pg) => ({
                 ...pg,
-                items: pg.items.map((x) => (x.id === mid ? (s.message ? { ...x, ...s.message } : { ...x, status: s.status ?? x.status }) : x)),
+                items: pg.items.map((x) => (x.id === s.message_id ? { ...x, status: s.status ?? x.status } : x)),
               })),
             }
           : old,

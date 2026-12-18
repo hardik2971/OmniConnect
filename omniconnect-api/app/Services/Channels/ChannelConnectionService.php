@@ -136,11 +136,28 @@ class ChannelConnectionService
         $business = Business::findOrFail(Tenant::idOrFail());
 
         return [
-            'whatsapp' => ['connected' => (bool) $business->isChannelConnected(), 'phone_number' => $business->phone_number],
+            'whatsapp' => $this->whatsapp($business),
             'website' => ['active_widgets' => ChatWidget::where('is_active', true)->count()],
             'connections' => ChannelConnection::where('status', ChannelConnection::CONNECTED)->orderBy('created_at')->get()->map(fn ($c) => $this->format($c))->all(),
             'available' => collect(array_keys(Channels::DRIVERS))->mapWithKeys(fn ($t) => [$t => $this->isAvailable($t)])->all(),
         ];
+    }
+
+    /**
+     * Switches the main WhatsApp number on or off, like a connection's is_enabled: off, messages still arrive in the
+     * inbox, but nothing is sent on WhatsApp (inbox, campaigns, chatbots) and no automation answers.
+     */
+    public function setWhatsappEnabled(bool $on): array
+    {
+        $business = Business::findOrFail(Tenant::idOrFail());
+        $business->forceFill(['whatsapp_enabled' => $on])->save();
+
+        return $this->whatsapp($business);
+    }
+
+    private function whatsapp(Business $business): array
+    {
+        return ['connected' => (bool) $business->isChannelConnected(), 'phone_number' => $business->phone_number, 'is_enabled' => $business->isWhatsappEnabled()];
     }
 
     /** Messenger and Instagram run through our own Meta app, which must be set up on the server. */

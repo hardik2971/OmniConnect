@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
@@ -29,9 +30,21 @@ class CannedResponse extends TenantModel
     protected function casts(): array
     {
         return [
-            'trigger_keywords' => 'array', 'auto_reply' => 'boolean', 'is_active' => 'boolean',
+            'trigger_keywords' => 'array', 'channels' => 'array', 'auto_reply' => 'boolean', 'is_active' => 'boolean',
             'usage_count' => 'integer', 'last_used_at' => 'datetime',
         ];
+    }
+
+    /** Used on this channel (Conversation::CHANNELS key)? No channels set = every channel. */
+    public function appliesTo(?string $channel): bool
+    {
+        return ! $this->channels || in_array($channel ?: Conversation::WHATSAPP, $this->channels, true);
+    }
+
+    /** Replies used on this channel: those for every channel and those listing it. */
+    public function scopeForChannel(Builder $query, string $channel): Builder
+    {
+        return $query->where(fn ($q) => $q->whereNull('channels')->orWhereJsonContains('channels', $channel));
     }
 
     /** Fills {{name}}, {{first_name}}, {{phone}}, {{email}} and {{business_name}}; other {{…}} stay as written. */

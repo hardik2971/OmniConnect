@@ -110,7 +110,12 @@ export function Composer({
   }
 
   const slash = text.startsWith("/") ? text.slice(1).toLowerCase() : null
-  const canned = useQuery({ queryKey: ["canned-responses", "all"], queryFn: () => cannedResponsesApi.list({ per_page: 100, sort: "usage_count", order: "desc" }), enabled: slash !== null || quick })
+  // Only the responses kept for this chat's channel (and those for every channel).
+  const canned = useQuery({
+    queryKey: ["canned-responses", "all", channel],
+    queryFn: () => cannedResponsesApi.list({ per_page: 100, sort: "usage_count", order: "desc", channel }),
+    enabled: slash !== null || quick,
+  })
   const term = quick ? quickSearch.trim().toLowerCase() : slash
   const matches = useMemo(() => {
     if (term === null) return []

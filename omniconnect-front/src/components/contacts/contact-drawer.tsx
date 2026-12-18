@@ -22,9 +22,12 @@ import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { attributesToList, contactPhone } from "@/lib/phone"
 import { formatDate } from "@/lib/utils"
+import { canAccess } from "@/lib/rbac"
+import { useRoles } from "@/store/auth-store"
 
 export function ContactDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const router = useRouter()
+  const canChat = canAccess(useRoles(), "inbox") // starting a chat needs the operator role
   const q = useQuery({ queryKey: ["contact", id], queryFn: () => contactsApi.get(id!), enabled: !!id })
   const keys = useQuery({ queryKey: ["attribute-keys", "names"], queryFn: attributeKeysApi.names, enabled: !!id })
   const [editing, setEditing] = useState(false)
@@ -72,9 +75,11 @@ export function ContactDrawer({ id, onClose }: { id: string | null; onClose: () 
               {c.is_blocked && <Badge tone="danger">Blocked</Badge>}
             </div>
             <div className="mt-2 flex gap-2">
-              <Button size="sm" onClick={startChat}>
-                <MessageSquarePlus /> Message
-              </Button>
+              {canChat && (
+                <Button size="sm" onClick={startChat}>
+                  <MessageSquarePlus /> Message
+                </Button>
+              )}
               <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
                 <Pencil /> Edit
               </Button>

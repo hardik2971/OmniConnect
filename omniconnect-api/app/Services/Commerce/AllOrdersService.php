@@ -7,6 +7,8 @@ use App\Models\ShopifyOrder;
 use App\Models\WoocommerceOrder;
 use App\Services\Shopify\ShopifyConfig;
 use App\Services\Shopify\ShopifyOrderService;
+use App\Services\Shopify\ShopifyService;
+use App\Support\Tenant;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -32,6 +34,8 @@ class AllOrdersService
     public const FULFILLMENT = ['unfulfilled', 'partial', 'fulfilled'];
 
     public const STATUS = ['open', 'completed', 'cancelled'];
+
+    public function __construct(private ShopifyService $shopify) {}
 
     /**
      * @param  array{source?: ?string, payment_status?: ?string, fulfillment_status?: ?string, status?: ?string, search?: ?string, from?: ?\DateTimeInterface, to?: ?\DateTimeInterface}  $f
@@ -158,7 +162,10 @@ class AllOrdersService
         $shopify = ShopifyOrder::query()->whereIn('id', $ids('shopify'))->get()->keyBy('id');
         $woo = WoocommerceOrder::query()->whereIn('id', $ids('woocommerce'))->get()->keyBy('id');
 
-        return $rows->map(function ($r) use ($own, $shopify, $woo) {
+        // As on the order page: only orders of the store connected now can be fulfilled.
+        $store = $shopify->isNotEmpty() ? $this->shopify->connectionFor(Tenant::idOrFail())?->shop_domain : null;
+
+        return $rows->map(function ($r) use ($own, $shopify, $woo, $store) {
             $model = match ($r->source) {
                 'own' => $own->get($r->id),
                 'shopify' => $shopify->get($r->id),
@@ -167,7 +174,7 @@ class AllOrdersService
             [$number, $items, $raw, $extra] = match ($r->source) {
                 'own' => [$model?->reference(), (int) ($model?->items_count ?? 0), $model?->status, ['channel' => $model?->source ?: 'whatsapp']],
                 'shopify' => [$r->number, count((array) $model?->line_items), $model?->financial_status,
-                    ['can_fulfil' => $model ? ShopifyOrderService::fulfillable($model) : false, 'is_cod' => (bool) ($model?->payment_gateway && preg_match(ShopifyConfig::COD_GATEWAY_RE, $model->payment_gateway))]],
+                    ['can_fulfil' => $model && $store !== null && $model->shop_domain === $store && ShopifyOrderService::fulfillable($model), 'is_cod' => (bool) ($model?->payment_gateway && preg_match(ShopifyConfig::COD_GATEWAY_RE, $model->payment_gateway))]],
                 default => [$r->number ? (str_starts_with((string) $r->number, '#') ? $r->number : '#'.$r->number) : null, count((array) $model?->line_items), $model?->status, []],
             };
 

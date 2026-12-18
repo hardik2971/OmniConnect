@@ -71,7 +71,7 @@ class CampaignDispatcher
         }
 
         if (! app(CampaignChannels::class)->canSend($campaign)) {
-            $this->failCampaign($campaign, $campaign->isMultiChannel() ? 'none of the campaign channels can send' : 'no connected WhatsApp account');
+            $this->failCampaign($campaign, $campaign->isMultiChannel() ? 'none of the campaign channels can send' : 'no connected WhatsApp account, or WhatsApp is switched off');
 
             return;
         }
@@ -324,7 +324,7 @@ class CampaignDispatcher
         if (! app(CampaignChannels::class)->canSend($campaign)) {
             throw new CampaignException($campaign->isMultiChannel()
                 ? 'None of this campaign\'s channels can send right now. Connect or switch one on in Settings, Channels.'
-                : 'No connected WhatsApp number is available to send from.');
+                : 'No connected WhatsApp number is available to send from (it may be switched off in Settings, Channels).');
         }
     }
 }

@@ -197,6 +197,9 @@ export function CallingView() {
   const qc = useQueryClient()
   const raw = useQuery({ queryKey: ["calls", "settings-raw"], queryFn: callingApi.settings })
   const canTranscribe = !!raw.data?.can_transcribe
+  // Saving calling settings is administrator-only in the API.
+  const perms = useQuery({ queryKey: ["calls", "permissions"], queryFn: callingApi.permissions })
+  const canManageSettings = !!perms.data?.can_manage_settings
   const [direction, setDirection] = useState("")
   const [status, setStatus] = useState("")
   const [dates, setDates] = useState({ from: "", to: "" })
@@ -318,6 +321,7 @@ export function CallingView() {
         </div>
         <div className="space-y-6">
           <ReadinessCard />
+          {canManageSettings && (
           <SettingsFormCard
             title="Calling settings"
             queryKey={["calls", "settings"]}
@@ -368,6 +372,7 @@ export function CallingView() {
               },
             ]}
           />
+          )}
         </div>
       </div>
       {details && <CallDetails call={details} onClose={() => setDetails(null)} />}

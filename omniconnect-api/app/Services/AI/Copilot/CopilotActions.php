@@ -114,16 +114,49 @@ class CopilotActions
         }
 
         try {
-            return $this->{Str::camel('prepare_'.$type)}($params, $user);
+            $prepared = $this->{Str::camel('prepare_'.$type)}($params, $user);
+            $this->enforcePlan($type, $prepared['params']);
+
+            return $prepared;
         } catch (ValidationException $e) {
             throw new CopilotActionException(collect($e->errors())->flatten()->first() ?? 'Something in this suggestion isn\'t valid.');
+        } catch (PlanLimitException $e) {
+            throw new CopilotActionException($e->getMessage(), $e->status);
         }
+    }
+
+    /**
+     * The plan feature or limit a change needs, like its page: a lapsed account can do nothing, a switch needs the
+     * feature only to switch on (switching off stops something and is always allowed with access).
+     */
+    public static function planKey(string $type, array $params): string
+    {
+        $on = (bool) ($params['on'] ?? false);
+
+        return match ($type) {
+            'create_contact' => 'contacts_max',
+            'switch_chatbot' => $on ? 'chatbot_builder' : 'access',
+            'switch_ai_agent' => $on ? 'ai_agent' : 'access',
+            // A rule that is on spends automation runs: refused once this month's runs are used up.
+            'switch_rule' => $on ? 'automation_triggers_per_month' : 'access',
+            'switch_ad' => $on ? 'meta_ads' : 'access',
+            default => 'access', // quick replies, chats, tags, deals, drafts, pausing
+        };
+    }
+
+    /** @throws PlanLimitException */
+    private function enforcePlan(string $type, array $params): void
+    {
+        app(EntitlementService::class)->enforceFeature(Tenant::idOrFail(), self::planKey($type, $params));
     }
 
     /** Carries out a prepared suggestion. Returns what happened, in one sentence. */
     public function run(string $type, array $params, User $user): string
     {
         try {
+            // Checked again right before it runs: the plan may have changed since it was suggested.
+            $this->enforcePlan($type, $params);
+
             return $this->{Str::camel('run_'.$type)}($params, $user);
         } catch (ValidationException $e) {
             throw new CopilotActionException(collect($e->errors())->flatten()->first() ?? 'This could not be done.');

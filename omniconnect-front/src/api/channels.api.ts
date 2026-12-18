@@ -28,9 +28,16 @@ export interface ChannelConnection {
   last_checked_at?: string | null
 }
 
+export interface WhatsappChannel {
+  connected: boolean
+  phone_number: string | null
+  is_enabled: boolean
+}
+
 /** GET /channels */
 export interface ChannelsOverview {
-  whatsapp: { connected: boolean; phone_number: string | null }
+  /** is_enabled false: switched off, like a connection (messages arrive, nothing is sent, no automation answers). */
+  whatsapp: WhatsappChannel
   website: { active_widgets: number }
   connections: ChannelConnection[]
   /** False when this server isn't set up for the channel. */
@@ -48,6 +55,8 @@ export const channelsApi = {
   rename: (id: string, name: string) => http.patch<ChannelConnection>(`/channels/${id}`, { name }),
   update: (id: string, body: UpdateChannelBody) => http.patch<ChannelConnection>(`/channels/${id}`, body),
   remove: (id: string) => http.delete(`/channels/${id}`),
+  /** PATCH /channels/whatsapp: the main WhatsApp number on or off (administrators). */
+  setWhatsapp: (isEnabled: boolean) => http.patch<WhatsappChannel>("/channels/whatsapp", { is_enabled: isEnabled }),
 }
 
 export type AccountProvider = "meta" | "google_calendar" | "salesforce" | "zoho"

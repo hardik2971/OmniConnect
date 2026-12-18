@@ -21,6 +21,8 @@ import { wooApi, type WooOrder, type WooStatus } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatDate, formatNumber, humanize, timeAgo } from "@/lib/utils"
+import { canAccess } from "@/lib/rbac"
+import { useRoles } from "@/store/auth-store"
 
 const ORDER_STATUSES = ["pending", "on-hold", "processing", "completed", "cancelled", "refunded", "failed"]
 
@@ -67,7 +69,7 @@ function ConnectForm() {
   )
 }
 
-function StoreCard({ s }: { s: WooStatus }) {
+function StoreCard({ s, canManage }: { s: WooStatus; canManage: boolean }) {
   const running = s.sync_status === "running"
   const inv = { invalidate: [["woocommerce"]] }
   const sync = useMutate(() => wooApi.sync(), inv)
@@ -89,6 +91,7 @@ function StoreCard({ s }: { s: WooStatus }) {
             {running ? ". Copying now…" : s.last_synced_at ? `. Updated ${timeAgo(s.last_synced_at)}` : ""}
           </p>
         </div>
+        {canManage && (
         <div className="flex gap-2">
           <Button variant="outline" size="sm" loading={sync.isPending || running} onClick={() => sync.mutate(undefined)}>
             <RefreshCw /> {running ? "Syncing" : "Sync now"}
@@ -105,6 +108,7 @@ function StoreCard({ s }: { s: WooStatus }) {
             <Unplug /> Disconnect
           </Button>
         </div>
+        )}
       </div>
       {s.sync_status === "failed" && (
         <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
@@ -112,7 +116,7 @@ function StoreCard({ s }: { s: WooStatus }) {
         </p>
       )}
       <div className="flex items-start gap-3 border-t border-border pt-4">
-        <Switch checked={!!s.order_messages} disabled={settings.isPending} onCheckedChange={(v) => settings.mutate(v)} label="Send order updates on WhatsApp" />
+        <Switch checked={!!s.order_messages} disabled={!canManage || settings.isPending} onCheckedChange={(v) => settings.mutate(v)} label="Send order updates on WhatsApp" />
         <div className="text-sm">
           <p className="font-medium">Send order updates on WhatsApp</p>
           <p className="text-muted">
@@ -120,7 +124,7 @@ function StoreCard({ s }: { s: WooStatus }) {
             <Link href="/commerce/order-automations" className="font-medium text-primary hover:underline">
               Order automations
             </Link>
-            . Turn this on only if your checkout tells customers they&apos;ll get WhatsApp messages.
+            . Turn this on only if your checkout tells customers they&apos;ll get WhatsApp messages.{!canManage && " Only administrators can change this."}
           </p>
         </div>
       </div>
@@ -171,6 +175,7 @@ export function WooCommerceView() {
   const qc = useQueryClient()
   const status = useQuery({ queryKey: ["woocommerce", "status"], queryFn: wooApi.status, refetchInterval: (q) => (q.state.data?.sync_status === "running" ? 3000 : false) })
   const s = status.data
+  const canManage = canAccess(useRoles(), "settings") // connect, sync, settings and disconnect are administrator-only
   const [filter, setFilter] = useState("")
   const [open, setOpen] = useState<WooOrder | null>(null)
   const list = useList<WooOrder>(["woocommerce", "orders"], (p) => wooApi.orders(p), { enabled: !!s?.connected, filters: { status: filter || undefined } })
@@ -195,7 +200,7 @@ export function WooCommerceView() {
           description={s?.connected ? undefined : "You need the WooCommerce plugin and an administrator account in WordPress."}
           action={s ? <StatusBadge status={s.connected ? "connected" : "disconnected"} /> : undefined}
         />
-        <CardBody>{status.isLoading ? <Skeleton className="h-24" /> : status.error ? <ErrorState error={status.error} onRetry={() => status.refetch()} /> : s?.connected ? <StoreCard s={s} /> : <ConnectForm />}</CardBody>
+        <CardBody>{status.isLoading ? <Skeleton className="h-24" /> : status.error ? <ErrorState error={status.error} onRetry={() => status.refetch()} /> : s?.connected ? <StoreCard s={s} canManage={canManage} /> : canManage ? <ConnectForm /> : <p className="text-sm text-muted">Ask an administrator to connect your WooCommerce store.</p>}</CardBody>
       </Card>
       {s?.connected && (
         <DataTable<WooOrder>

@@ -19,7 +19,7 @@ class ContactTimelineController extends Controller
     {
         $data = $request->validate(['before' => 'nullable|date']);
 
-        return ApiResponse::success($activity->feed(Contact::findOrFail($id), isset($data['before']) ? Carbon::parse($data['before'])->utc() : null));
+        return ApiResponse::success($activity->feed(Contact::findOrFail($id), isset($data['before']) ? Carbon::parse($data['before'])->utc() : null, $request->user()));
     }
 
     public function storeNote(Request $request, string $id): JsonResponse

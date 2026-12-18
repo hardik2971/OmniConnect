@@ -11,6 +11,6 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('co
     Route::get('threads/{id}', [CopilotController::class, 'show'])->whereUuid('id');
     Route::delete('threads/{id}', [CopilotController::class, 'destroy'])->whereUuid('id');
     Route::post('messages', [CopilotController::class, 'ask'])->middleware([EnsureEntitlement::class.':access', 'throttle:15,1']);
-    Route::post('actions/{id}/confirm', [CopilotController::class, 'confirm'])->whereUuid('id')->middleware('throttle:20,1');
+    Route::post('actions/{id}/confirm', [CopilotController::class, 'confirm'])->whereUuid('id')->middleware([EnsureEntitlement::class.':access', 'throttle:20,1']);
     Route::post('actions/{id}/cancel', [CopilotController::class, 'cancel'])->whereUuid('id')->middleware('throttle:60,1');
 });

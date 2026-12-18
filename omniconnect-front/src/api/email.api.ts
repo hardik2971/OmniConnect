@@ -73,6 +73,8 @@ export const emailTemplatesApi = {
   mergeTags: () => http.get<{ tag: string; key: string; label: string }[]>("/email-templates/merge-tags"),
   preview: (body: { subject: string; blocks: EmailBlock[]; contact_id?: string }) => http.post<RenderedEmail>("/email-templates/preview", body),
   testSend: (id: string, body: { connection_id: string; to: string }) => http.post(`/email-templates/${id}/test-send`, body),
+  /** Connected mailboxes a test email can go out from (template and broadcast managers can read it). */
+  mailboxes: () => http.get<{ id: string; name: string; is_enabled: boolean }[]>("/email-templates/mailboxes"),
   /** Sends the template, filled in for the customer, into an email chat. */
   send: (id: string, conversationId: string) => http.post<Message>(`/email-templates/${id}/send`, { conversation_id: conversationId }),
 }

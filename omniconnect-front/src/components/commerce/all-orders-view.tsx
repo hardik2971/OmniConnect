@@ -12,8 +12,8 @@ import { DateFilter } from "@/components/shared/date-filter"
 import { PageHeader } from "@/components/shared/page-header"
 import { CommerceNav } from "@/components/commerce/commerce-nav"
 import { useStoreCurrency } from "@/components/commerce/commerce-shared"
-import { reconnectShopify, ShopifyOrderSheet } from "@/components/commerce/shopify-orders"
-import { useShopifyStatus } from "@/components/commerce/shopify-shared"
+import { ShopifyOrderSheet } from "@/components/commerce/shopify-orders"
+import { ReconnectShopifyButton, useShopifyStatus } from "@/components/commerce/shopify-shared"
 import { allOrdersApi, shopifyApi, wooApi, type AnyOrder, type OrderSource } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
@@ -58,9 +58,7 @@ export function AllOrdersView() {
 
   const syncButton = shopify.data?.connected ? (
     s?.needs_permission ? (
-      <Button size="sm" variant="outline" onClick={reconnectShopify} title="Shopify has to allow reading orders once">
-        <RefreshCw /> Reconnect Shopify
-      </Button>
+      <ReconnectShopifyButton variant="outline" label="Reconnect Shopify" title="Shopify has to allow reading orders once" />
     ) : (
       <Button
         size="sm"

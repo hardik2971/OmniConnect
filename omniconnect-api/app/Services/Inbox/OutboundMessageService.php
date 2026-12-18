@@ -42,6 +42,8 @@ class OutboundMessageService
 
     public const ERR_WHATSAPP_ONLY = 'WHATSAPP_ONLY';
 
+    public const ERR_SWITCHED_OFF = 'SWITCHED_OFF';
+
     public function __construct(
         private WhatsAppCloudService $cloud,
         private MessageFormatter $formatter,
@@ -322,6 +324,9 @@ class OutboundMessageService
     {
         if (! $business || ! $business->phone_number_id || ! $business->access_token) {
             return [self::ERR_NOT_CONNECTED, 'WhatsApp is not connected for this business. Connect a WhatsApp Business Account first.'];
+        }
+        if (! $business->isWhatsappEnabled()) {
+            return [self::ERR_SWITCHED_OFF, WhatsAppCloudService::SWITCHED_OFF_MESSAGE];
         }
         if (! $c->contact?->wa_id) {
             return [self::ERR_NO_NUMBER, 'This contact has no WhatsApp number.'];

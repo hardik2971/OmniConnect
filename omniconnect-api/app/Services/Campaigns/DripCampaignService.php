@@ -11,11 +11,12 @@ use App\Models\Drip;
 use App\Models\DripMessage;
 use App\Models\DripRecipient;
 use App\Models\DripRecipientMessage;
+use App\Models\Message;
+use App\Models\MessageTemplate;
 use App\Models\User;
 use App\Services\Inbox\ConversationService;
 use App\Services\Inbox\OutboundMessageService;
 use App\Support\Tenant;
-use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -175,6 +176,11 @@ class DripCampaignService
         }
 
         $contact = $recipient->contact;
+        if ($campaign->isMultiChannel()) {
+            $this->sendStepOnChannels($campaign, $recipient, $delivery, $step, $template, $tz);
+
+            return;
+        }
         if (! $contact || AudienceResolver::normalizeNumber($contact->wa_id) === null || $contact->is_blocked) {
             $delivery->update(['status' => 'skipped', 'skip_reason' => $contact && $contact->is_blocked ? 'blocked' : 'invalid_phone']);
             $this->endJourney($recipient, DripRecipient::STATUS_STOPPED);
@@ -221,12 +227,54 @@ class DripCampaignService
             return;
         }
 
+        $this->stepSent($campaign, $recipient, $delivery, $step, $message, $tz);
+    }
+
+    /**
+     * A drip on several channels: the step goes out on the campaign's first channel that takes it (CampaignCascade, the
+     * path one-off campaigns use). WhatsApp sends the step's template; the other channels its text.
+     */
+    private function sendStepOnChannels(Campaign $campaign, DripRecipient $recipient, DripRecipientMessage $delivery, DripMessage $step, MessageTemplate $template, string $tz): void
+    {
+        $contact = $recipient->contact;
+        if (! $contact) {
+            $delivery->update(['status' => 'skipped', 'skip_reason' => 'invalid_phone']);
+            $this->endJourney($recipient, DripRecipient::STATUS_STOPPED);
+            $this->finalize($campaign->id);
+
+            return;
+        }
+        $sender = $campaign->user_id ? User::query()->find($campaign->user_id) : null;
+        $r = app(CampaignCascade::class)->sendStep($campaign, $contact, $template, $step->template_variables, $step->template_language, $sender, $recipient->id);
+        $message = $r['message'];
+        if ($r['outcome'] === 'sent') {
+            $this->stepSent($campaign, $recipient, $delivery, $step, $message, $tz, $r['channel_type']);
+
+            return;
+        }
+        if ($r['outcome'] === 'failed') {
+            $delivery->update([
+                'status' => 'failed', 'channel_type' => $r['channel_type'], 'message_id' => $message?->id, 'meta_message_id' => $message?->wamid, 'failed_at' => now(),
+                'error_code' => mb_substr((string) ($r['error_code'] ?: 'SEND_FAILED'), 0, 50), 'error_message' => $r['error_message'] ?: 'The channel refused the message.',
+            ]);
+            $this->endJourney($recipient, DripRecipient::STATUS_FAILED);
+        } else {
+            $delivery->update(['status' => 'skipped', 'channel_type' => $r['channel_type'], 'skip_reason' => $r['reason']]);
+            $this->endJourney($recipient, DripRecipient::STATUS_STOPPED);
+        }
+        $this->finalize($campaign->id);
+    }
+
+    /** The step went out: record it and queue the next step (or end the journey). */
+    private function stepSent(Campaign $campaign, DripRecipient $recipient, DripRecipientMessage $delivery, DripMessage $step, Message $message, string $tz, ?string $channelType = null): void
+    {
+        $campaignId = $campaign->id;
         $sentAt = now();
         $delivery->update([
             'status' => in_array($message->status, ['delivered', 'read'], true) ? $message->status : 'sent',
             'message_id' => $message->id, 'meta_message_id' => $message->wamid, 'sent_at' => $sentAt,
             'error_code' => null, 'error_message' => null, 'skip_reason' => null,
-        ]);
+        ] + ($channelType ? ['channel_type' => $channelType] : []));
 
         // A reply may have stopped the journey while this send was in flight.
         $recipient->refresh();
@@ -493,6 +541,7 @@ class DripCampaignService
             'read_at' => $headline?->read_at,
             'failed_at' => $headline?->failed_at,
             'skip_reason' => $headline?->skip_reason,
+            'channel_type' => $headline?->channel_type,
             'error_code' => $headline?->error_code,
             'error_message' => $headline?->error_message,
             'journey' => [
@@ -510,6 +559,7 @@ class DripCampaignService
                 'sort_order' => $d->dripMessage?->sort_order,
                 'template_name' => $d->dripMessage?->messageTemplate?->name,
                 'status' => $d->status,
+                'channel_type' => $d->channel_type, // null: WhatsApp (a drip on one channel)
                 'scheduled_at' => $d->scheduled_at,
                 'sent_at' => $d->sent_at,
                 'delivered_at' => $d->delivered_at,

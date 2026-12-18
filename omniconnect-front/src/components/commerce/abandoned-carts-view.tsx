@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { StatCard } from "@/components/shared/stat-card"
 import { ErrorState } from "@/components/shared/states"
 import { CommerceNav } from "@/components/commerce/commerce-nav"
-import { ShopifyConnectionCard, useShopifyStatus } from "@/components/commerce/shopify-shared"
+import { ShopifyConnectionCard, useCanManageStore, useShopifyStatus } from "@/components/commerce/shopify-shared"
 import { useShopifyAddon } from "@/components/commerce/shopify-store-view"
 import { shopifyApi, type ShopifyCart, type ShopifySettings } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
@@ -62,6 +62,7 @@ function RecoveryCard({ currency }: { currency: string }) {
   const templates = useQuery({ queryKey: ["shopify", "templates"], queryFn: shopifyApi.templates })
   const addon = useShopifyAddon(true)
   const locked = addon.data && !addon.data.automations_active
+  const canManage = useCanManageStore() // the store settings are administrator-only
   const template = (Array.isArray(templates.data) ? templates.data : []).find((t) => t.key === "abandonedCart")
 
   return (
@@ -78,6 +79,7 @@ function RecoveryCard({ currency }: { currency: string }) {
           <ErrorState error={settings.error} onRetry={() => settings.refetch()} />
         ) : (
           <div className="space-y-3">
+            {!canManage && <p className="rounded-lg bg-surface-2/60 px-3 py-2 text-sm text-muted">Only administrators can change cart recovery.</p>}
             {locked && (
               <p className="flex flex-wrap items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
                 <Lock className="size-4" /> Cart recovery needs Shopify automations.
@@ -98,7 +100,7 @@ function RecoveryCard({ currency }: { currency: string }) {
               <RecoveryForm
                 key={`${settings.data.abandoned_cart_enabled}-${settings.data.abandoned_cart_delay_minutes}`}
                 settings={settings.data}
-                locked={!!locked}
+                locked={!!locked || !canManage}
               />
             )}
           </div>

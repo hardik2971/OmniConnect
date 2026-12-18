@@ -42,8 +42,9 @@ class NewChatService
         $out = [];
         if ($allowed(ChannelAccess::WHATSAPP)) {
             $connected = (bool) ($business?->phone_number_id && $business->access_token);
+            $on = $connected && $business->isWhatsappEnabled();
             $out[] = ['key' => ChannelAccess::WHATSAPP, 'channel' => Conversation::WHATSAPP, 'name' => 'WhatsApp', 'connection_id' => null,
-                'reach' => 'any_number', 'can_start' => $connected, 'reason' => $connected ? null : 'WhatsApp is not connected.'];
+                'reach' => 'any_number', 'can_start' => $on, 'reason' => $on ? null : ($connected ? 'This channel is switched off.' : 'WhatsApp is not connected.')];
         }
         foreach (ChannelConnection::query()->where('status', ChannelConnection::CONNECTED)->orderBy('type')->orderBy('name')->get() as $c) {
             if (! $allowed($c->id) || ! isset(Conversation::CHANNELS[$c->type])) {

@@ -87,6 +87,10 @@ class CampaignService
             'auto_retry_enabled' => ['sometimes', 'boolean'],
             'auto_retry_until' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'sms_fallback_enabled' => ['sometimes', 'boolean'],
+            // On an email channel: the mail's subject ({{contact.name}} and other contact fields work), and optionally an
+            // email template (one-off campaigns) that gives the mail its look.
+            'email_subject' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'email_template_id' => ['sometimes', 'nullable', 'uuid', $tenant('email_templates')],
         ];
     }
 
@@ -121,6 +125,7 @@ class CampaignService
     {
         return [
             'audience_type' => ['required', Rule::in(Campaign::AUDIENCE_TYPES)],
+            'campaign_type' => ['sometimes', 'nullable', Rule::in([Campaign::TYPE_SINGLE_SEND, Campaign::TYPE_DRIP])],
             'channel' => ['sometimes', Rule::in(self::channelTypes())],
             'channel_connection_id' => ['sometimes', 'nullable', 'uuid'],
             'fallback_channels' => ['sometimes', 'nullable', 'array', 'max:5'],
@@ -308,6 +313,10 @@ class CampaignService
         if ($primary === Campaign::CHANNEL_WHATSAPP && ! $fallbacks) {
             return $counts; // a WhatsApp-only campaign: the counts as they always were
         }
+        if (($spec['campaign_type'] ?? null) === Campaign::TYPE_DRIP) {
+            // Drip steps are WhatsApp templates (any time on WhatsApp); the other channels send their text.
+            return $counts + app(CampaignChannels::class)->reachCounts($spec, $primary, $fallbacks, Campaign::REACH_TEMPLATE, true);
+        }
         $reachMethod = $primary === Campaign::CHANNEL_WHATSAPP ? ($spec['reach_method'] ?? Campaign::REACH_TEMPLATE) : Campaign::REACH_SESSION_MESSAGE;
 
         return $counts + app(CampaignChannels::class)->reachCounts($spec, $primary, $fallbacks, $reachMethod, ! empty($spec['message_template_id']));
@@ -328,7 +337,9 @@ class CampaignService
         $this->assertTemplateApproved($c);
         $this->assertChannelConnected($c);
         if ($c->isMultiChannel()) {
-            $reach = app(CampaignChannels::class)->reachCounts($this->audienceSpec($c), $c->primaryChannel(), (array) ($c->fallback_channels ?? []), $c->reach_method, (bool) $c->message_template_id);
+            $reach = $c->isDrip()
+                ? app(CampaignChannels::class)->reachCounts($this->audienceSpec($c), $c->primaryChannel(), (array) ($c->fallback_channels ?? []), Campaign::REACH_TEMPLATE, true)
+                : app(CampaignChannels::class)->reachCounts($this->audienceSpec($c), $c->primaryChannel(), (array) ($c->fallback_channels ?? []), $c->reach_method, (bool) $c->message_template_id);
             if (! $reach['reachable_count']) {
                 throw new CampaignException('Nobody in this audience can be reached on the campaign\'s channels right now. Check who has written to each channel, or add a fallback channel.');
             }
@@ -771,7 +782,7 @@ class CampaignService
         if (! app(CampaignChannels::class)->canSend($c)) {
             throw new CampaignException($c->isMultiChannel()
                 ? 'None of this campaign\'s channels can send right now. Connect or switch one on in Settings, Channels.'
-                : 'WhatsApp is not connected for this business.');
+                : 'WhatsApp is not connected or is switched off for this business. Check it in Settings, Channels.');
         }
     }
 
@@ -779,7 +790,8 @@ class CampaignService
      * Channel choice: channel_connection_id sends on that connection (its type becomes `channel`, and the message is the
      * written one); null or "whatsapp" sends on WhatsApp. `channel` alone names a type: its only connection is used.
      * fallback_channels keeps order, without duplicates or the first channel. sms_fallback_enabled (older clients) adds
-     * the workspace's SMS number as a fallback when no list is given. Drips send on WhatsApp only.
+     * the workspace's SMS number as a fallback when no list is given. Drips use the same channels: WhatsApp sends each
+     * step's template, the other channels its text. An email channel needs a subject (or an email template).
      */
     private function normalizeChannels(array $data, ?Campaign $existing): array
     {
@@ -826,10 +838,8 @@ class CampaignService
 
         $connection = array_key_exists('channel_connection_id', $data) ? $data['channel_connection_id'] : $existing?->channel_connection_id;
         $fallbacks = array_key_exists('fallback_channels', $data) ? $data['fallback_channels'] : $existing?->fallback_channels;
-        if ($type === Campaign::TYPE_DRIP && ($connection || ! empty($fallbacks))) {
-            throw ValidationException::withMessages(['channel_connection_id' => 'Drip campaigns send on WhatsApp only.']);
-        }
-        if ($connection) {
+        $this->checkEmailSettings($data, $existing, $type, array_merge([$connection ?: Campaign::CHANNEL_WHATSAPP], (array) ($fallbacks ?? [])));
+        if ($connection && $type !== Campaign::TYPE_DRIP) {
             // Other channels have no templates: the campaign sends the message written for it.
             $data['reach_method'] = Campaign::REACH_SESSION_MESSAGE;
             $body = array_key_exists('message_body', $data) ? $data['message_body'] : $existing?->message_body;
@@ -840,6 +850,31 @@ class CampaignService
         }
 
         return $data;
+    }
+
+    /**
+     * A campaign that can send on an email channel needs a subject (one-off campaigns: or an email template, whose subject
+     * is used). Checked when the channels, the subject or the template change, so older drafts keep working.
+     */
+    private function checkEmailSettings(array $data, ?Campaign $existing, string $type, array $cascade): void
+    {
+        $touched = array_intersect(array_keys($data), ['channel', 'channel_connection_id', 'fallback_channels', 'email_subject', 'email_template_id', 'campaign_type']);
+        if (! $touched) {
+            return;
+        }
+        if ($type === Campaign::TYPE_DRIP && ! empty($data['email_template_id'])) {
+            throw ValidationException::withMessages(['email_template_id' => 'Drip steps send their own text. Choose an email template for one-time campaigns only.']);
+        }
+        $channels = app(CampaignChannels::class);
+        $email = collect($cascade)->contains(fn ($key) => ($channels->find((string) $key)['type'] ?? null) === Conversation::EMAIL);
+        if (! $email) {
+            return;
+        }
+        $subject = array_key_exists('email_subject', $data) ? $data['email_subject'] : $existing?->email_subject;
+        $template = $type !== Campaign::TYPE_DRIP && (array_key_exists('email_template_id', $data) ? $data['email_template_id'] : $existing?->email_template_id);
+        if (trim((string) $subject) === '' && ! $template) {
+            throw ValidationException::withMessages(['email_subject' => 'Add a subject for the email.']);
+        }
     }
 
     /** The campaign's channels in the order they are tried, with names (a removed connection keeps its id). */

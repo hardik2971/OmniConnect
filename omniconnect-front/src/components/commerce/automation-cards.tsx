@@ -22,12 +22,15 @@ export function TemplatesProvisionCard({
   queryKey,
   load,
   provision,
+  readOnly,
 }: {
   title?: string
   description?: string
   queryKey: readonly unknown[]
   load: () => Promise<TemplateStatusRow[]>
   provision: () => Promise<unknown>
+  /** Shows the list without the create button (the member may not create them). */
+  readOnly?: boolean
 }) {
   const q = useQuery({ queryKey, queryFn: load })
   const m = useMutate(() => provision(), { success: "Templates submitted to WhatsApp for approval", invalidate: [queryKey] })
@@ -39,9 +42,11 @@ export function TemplatesProvisionCard({
         title={title}
         description={description ?? "These templates are sent automatically. Create any that are missing and Meta reviews them, usually within minutes."}
         action={
-          <Button size="sm" variant={missing ? "primary" : "outline"} disabled={!missing} loading={m.isPending} onClick={() => m.mutate()}>
-            <Sparkles /> Create missing templates
-          </Button>
+          readOnly ? undefined : (
+            <Button size="sm" variant={missing ? "primary" : "outline"} disabled={!missing} loading={m.isPending} onClick={() => m.mutate()}>
+              <Sparkles /> Create missing templates
+            </Button>
+          )
         }
       />
       <CardBody>

@@ -163,7 +163,7 @@ class ShopifyOrdersMediumTest extends GrowthTestCase
         Http::assertSent(fn (Request $r) => ! str_contains(self::body($r)['query'], 'shippingAddress'));
     }
 
-    public function test_sync_needs_permission_and_administrator(): void
+    public function test_sync_needs_permission_and_automation_manager(): void
     {
         $this->createTenant();
         $this->connectStore('read_products');
@@ -301,6 +301,7 @@ class ShopifyOrdersMediumTest extends GrowthTestCase
     public function test_all_orders_lists_every_store_with_filters_search_dates_and_paging(): void
     {
         $this->createTenant();
+        $this->connectStore('read_orders'); // can_fulfil needs the order's store to be the connected one
         $this->seedAllSources();
         $h = $this->authHeaders();
 

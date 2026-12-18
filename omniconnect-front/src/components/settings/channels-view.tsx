@@ -279,6 +279,34 @@ function ConnectionRow({ c }: { c: ChannelConnection }) {
   )
 }
 
+/** The main WhatsApp number on or off (this page is for administrators only). */
+function WhatsappSwitch({ enabled }: { enabled: boolean }) {
+  const t = useT()
+  const toggle = useMutate((on: boolean) => channelsApi.setWhatsapp(on), {
+    success: (r) => (r.is_enabled ? "WhatsApp switched on" : "WhatsApp switched off"),
+    invalidate: [["channels"], ["inbox-summary"]],
+  })
+  const change = async (on: boolean) => {
+    if (
+      !on &&
+      !(await confirm({
+        title: t("Switch off WhatsApp?"),
+        description: "Messages still arrive in the inbox, but nothing is sent on WhatsApp: replies, campaigns and chatbots stop until you switch it on again.",
+        confirmLabel: "Switch off",
+        danger: true,
+      }))
+    )
+      return
+    toggle.mutate(on)
+  }
+  return (
+    <>
+      {!enabled && <Badge tone="warning">Off</Badge>}
+      <Switch label={enabled ? t("Switch off WhatsApp") : t("Switch on WhatsApp")} checked={enabled} disabled={toggle.isPending} onCheckedChange={change} />
+    </>
+  )
+}
+
 export function ChannelsView() {
   const t = useT()
   const q = useQuery({ queryKey: ["channels"], queryFn: channelsApi.overview })
@@ -305,10 +333,13 @@ export function ChannelsView() {
                 <div className="min-w-0 flex-1 text-sm">
                   <h2 className="font-semibold">{t(CHANNELS[type].label)}</h2>
                   <p className="text-muted">
-                    {type === "whatsapp" ? (d.whatsapp.phone_number ? `+${d.whatsapp.phone_number.replace(/^\+/, "")}` : t("Your WhatsApp Business number.")) : t("A chat button on your website.")}
+                    {type === "whatsapp" && on && d.whatsapp.is_enabled === false
+                      ? t("Switched off. Messages still arrive, but nothing is sent on WhatsApp and no automation answers.")
+                      : type === "whatsapp" ? (d.whatsapp.phone_number ? `+${d.whatsapp.phone_number.replace(/^\+/, "")}` : t("Your WhatsApp Business number.")) : t("A chat button on your website.")}
                   </p>
                 </div>
                 <StatusBadge status={on ? "connected" : "disconnected"} />
+                {type === "whatsapp" && on && <WhatsappSwitch enabled={d.whatsapp.is_enabled !== false} />}
                 <Link href={type === "whatsapp" ? "/settings/channel" : "/settings/website-chat"} className={buttonClass("outline", "sm")}>
                   <Settings2 /> <T>Set up</T>
                 </Link>

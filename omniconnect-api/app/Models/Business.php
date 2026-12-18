@@ -22,6 +22,7 @@ class Business extends BaseModel
             'is_active' => 'boolean',
             'is_coexistence' => 'boolean',
             'calling_enabled' => 'boolean',
+            'whatsapp_enabled' => 'boolean',
             'two_factor_enabled' => 'boolean',
             'phone_masking_enabled' => 'boolean',
             'phone_masking_except_team_inbox' => 'boolean',
@@ -75,5 +76,14 @@ class Business extends BaseModel
     public function isChannelConnected(): bool
     {
         return $this->channel_status === 'connected' && $this->phone_number_id && $this->access_token;
+    }
+
+    /**
+     * The WhatsApp number switched on (the default). Off, like a switched-off channel connection: messages still
+     * arrive in the inbox, but nothing is sent on WhatsApp and no automation answers.
+     */
+    public function isWhatsappEnabled(): bool
+    {
+        return $this->whatsapp_enabled !== false;
     }
 }

@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Call;
 use App\Models\Contact;
+use App\Models\Conversation;
 use App\Services\Analytics\AnalyticsSupport;
 use App\Services\Calling\CallService;
 use App\Services\Contacts\ContactService;
+use App\Services\Inbox\ChannelAccess;
 use App\Services\Inbox\ConversationService;
 use App\Support\ApiResponse;
 use App\Support\Phone;
@@ -95,6 +97,14 @@ class CallingController extends Controller
             'search' => 'nullable|string|max:100',
         ]);
         $q = Call::query()->with(['contact:id,name,wa_id', 'user:id,name']);
+        $user = $request->user();
+        if (app(ChannelAccess::class)->restriction($user) !== null) {
+            // Teammates limited to some channels: only calls of chats they may open; another chat reads as not found, like the inbox.
+            if (! empty($data['conversation_id'])) {
+                Conversation::withTrashed()->accessibleBy($user)->findOrFail($data['conversation_id']);
+            }
+            $q->whereIn('conversation_id', Conversation::withTrashed()->accessibleBy($user)->select('id'));
+        }
         if (! empty($data['search'])) {
             // The list's search box: contact name or number.
             $term = '%'.addcslashes(trim($data['search']), '%_\\').'%';
@@ -128,9 +138,9 @@ class CallingController extends Controller
         return [$q->orderByDesc('created_at'), $data];
     }
 
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
-        $call = Call::findOrFail($id);
+        $call = $this->accessibleCall($request, $id);
 
         return ApiResponse::success($this->calls->format($call) + ['transcript' => $call->transcript, 'transcript_error' => $call->transcript_error]);
     }
@@ -140,7 +150,7 @@ class CallingController extends Controller
     {
         $sound = ['nullable', 'file', 'max:24000', 'mimetypes:audio/webm,video/webm,audio/ogg,video/ogg,application/ogg,audio/mp4,video/mp4,audio/wav,audio/x-wav'];
         $request->validate(['agent' => ['required_without:customer', ...$sound], 'customer' => $sound]);
-        $this->calls->transcribe($this->business(), Call::findOrFail($id), $request->user(), array_filter(['agent' => $request->file('agent'), 'customer' => $request->file('customer')]));
+        $this->calls->transcribe($this->business(), $this->accessibleCall($request, $id), $request->user(), array_filter(['agent' => $request->file('agent'), 'customer' => $request->file('customer')]));
 
         return ApiResponse::success(null, 'The call is being written out');
     }
@@ -152,6 +162,8 @@ class CallingController extends Controller
             'phone' => 'required_without:contact_id|nullable|string|max:32',
             'sdp' => 'nullable|string|max:20000',
         ]);
+        // Calls happen in the workspace WhatsApp chat: not for teammates limited to other channels.
+        app(ChannelAccess::class)->ensure($request->user(), new Conversation(['business_id' => Tenant::idOrFail(), 'channel' => Conversation::WHATSAPP]));
         $contact = ! empty($data['contact_id']) ? Contact::findOrFail($data['contact_id']) : $this->contactForPhone($data['phone']);
         $result = $this->calls->initiate($this->business(), $contact, $data['sdp'] ?? null, $request->user());
 
@@ -161,14 +173,14 @@ class CallingController extends Controller
     public function answer(Request $request, string $id): JsonResponse
     {
         $data = $request->validate(['sdp' => 'required|string|max:20000']);
-        $call = $this->calls->answer($this->business(), Call::findOrFail($id), $data['sdp'], $request->user());
+        $call = $this->calls->answer($this->business(), $this->accessibleCall($request, $id), $data['sdp'], $request->user());
 
         return ApiResponse::success($this->calls->format($call), 'Call answered');
     }
 
     public function end(Request $request, string $id): JsonResponse
     {
-        $call = $this->calls->end($this->business(), Call::findOrFail($id), $request->user());
+        $call = $this->calls->end($this->business(), $this->accessibleCall($request, $id), $request->user());
 
         return ApiResponse::success($this->calls->format($call->fresh()), 'Call ended');
     }
@@ -184,6 +196,17 @@ class CallingController extends Controller
         $call = $this->calls->simulateIncoming($this->business(), $contact);
 
         return ApiResponse::created($this->calls->format($call), 'Simulated incoming call');
+    }
+
+    /** A call of a chat this member may open; another reads as not found, like the inbox. */
+    private function accessibleCall(Request $request, string $id): Call
+    {
+        $call = Call::findOrFail($id);
+        if (app(ChannelAccess::class)->restriction($request->user()) !== null) {
+            Conversation::withTrashed()->accessibleBy($request->user())->findOrFail($call->conversation_id);
+        }
+
+        return $call;
     }
 
     private function contactForPhone(string $phone): Contact

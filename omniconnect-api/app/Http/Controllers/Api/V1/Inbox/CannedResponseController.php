@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api\V1\Inbox;
 
 use App\Http\Controllers\Api\V1\Materials\MaterialCrudController;
 use App\Models\CannedResponse;
+use App\Models\Conversation;
 use App\Models\MediaUpload;
 use App\Services\Inbox\UploadService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,6 +33,18 @@ class CannedResponseController extends MaterialCrudController
 
     public function __construct(private UploadService $uploads) {}
 
+    /** ?channel=telegram: only the replies used on that channel (the composer's picker). */
+    protected function query(Request $request): Builder
+    {
+        $query = parent::query($request);
+        $channel = $request->query('channel');
+        if (is_string($channel) && $channel !== '') {
+            $query->forChannel($channel);
+        }
+
+        return $query;
+    }
+
     /** Counts a use (inserted in the composer or sent), for the "Most used" list. */
     public function used(string $id): JsonResponse
     {
@@ -49,6 +63,9 @@ class CannedResponseController extends MaterialCrudController
             'trigger_keywords' => ['nullable', 'array', 'max:20'],
             'trigger_keywords.*' => ['string', 'max:100', 'regex:/\S/'],
             'match_type' => ['sometimes', Rule::in(['contains', 'exact', 'fuzzy'])],
+            // Channels the reply is used on (picker and automatic reply); null or empty = every channel.
+            'channels' => ['nullable', 'array', 'max:'.count(Conversation::CHANNELS)],
+            'channels.*' => ['string', 'distinct', Rule::in(array_keys(Conversation::CHANNELS))],
             'auto_reply' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
             // One file from POST /uploads; null removes it, leaving it out keeps it.
@@ -71,6 +88,9 @@ class CannedResponseController extends MaterialCrudController
             if (! $media || ! in_array($media->media_type, CannedResponse::MEDIA_TYPES, true) || $media->publicUrl() === null) {
                 throw ValidationException::withMessages(['media_id' => 'Attach an image (JPG or PNG), a video (MP4) or a document such as a PDF.']);
             }
+        }
+        if (array_key_exists('channels', $data)) {
+            $data['channels'] = $data['channels'] ? array_values(array_intersect(array_keys(Conversation::CHANNELS), $data['channels'])) : null;
         }
         if (isset($data['shortcut'])) {
             $data['shortcut'] = strtolower(ltrim($data['shortcut'], '/'));

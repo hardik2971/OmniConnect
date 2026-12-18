@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 import { ExternalLink, RefreshCw, ShoppingBag, Store, Unplug } from "lucide-react"
 import { toast } from "sonner"
 import { StatusBadge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, type ButtonVariant } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
 import { Field, Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -14,10 +14,37 @@ import { confirm } from "@/components/shared/confirm"
 import { shopifyApi } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
-import { formatDate } from "@/lib/utils"
+import { translate } from "@/lib/i18n"
+import { canAccess } from "@/lib/rbac"
+import { useRoles } from "@/store/auth-store"
+import { cn, formatDate } from "@/lib/utils"
 
 export function useShopifyStatus() {
   return useQuery({ queryKey: ["shopify", "status"], queryFn: shopifyApi.status })
+}
+
+/** Connecting the store, its settings, messages, templates, add-on and product copy are administrator-only in the API. */
+export function useCanManageStore() {
+  return canAccess(useRoles(), "settings")
+}
+
+/** Sends the merchant to Shopify to approve the permissions we added since they connected. */
+export async function reconnectShopify() {
+  try {
+    window.location.assign((await shopifyApi.reconnect()).url)
+  } catch (e) {
+    toast.error(translate(errorMessage(e)))
+  }
+}
+
+/** The reconnect button for administrators; everyone else is told who can do it. */
+export function ReconnectShopifyButton({ label = "Reconnect store", variant = "primary", className, title }: { label?: string; variant?: ButtonVariant; className?: string; title?: string }) {
+  if (!useCanManageStore()) return <p className={cn("text-xs text-muted", className)}>Ask an administrator to reconnect the store.</p>
+  return (
+    <Button size="sm" variant={variant} className={className} title={title} onClick={reconnectShopify}>
+      <RefreshCw /> {label}
+    </Button>
+  )
 }
 
 /** "my-store", "my-store.myshopify.com" or an admin URL → my-store.myshopify.com (the API re-validates). */
@@ -32,6 +59,7 @@ function normaliseShop(input: string): string {
 /** Connect (OAuth install), reconnect and disconnect a Shopify store. */
 export function ShopifyConnectionCard({ description }: { description?: string }) {
   const status = useShopifyStatus()
+  const canManage = useCanManageStore()
   const [shop, setShop] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<"connect" | "store" | "reconnect" | null>(null)
@@ -75,6 +103,7 @@ export function ShopifyConnectionCard({ description }: { description?: string })
                 {s.connected_at ? ` · connected ${formatDate(s.connected_at)}` : ""}
               </p>
             </div>
+            {canManage && (
             <div className="flex gap-2">
               <Button variant="outline" size="sm" loading={busy === "reconnect"} onClick={() => go("reconnect", shopifyApi.reconnect)}>
                 <RefreshCw /> Reconnect
@@ -91,7 +120,10 @@ export function ShopifyConnectionCard({ description }: { description?: string })
                 <Unplug /> Disconnect
               </Button>
             </div>
+            )}
           </div>
+        ) : !canManage ? (
+          <p className="text-sm text-muted">Ask an administrator to connect your Shopify store.</p>
         ) : (
           <div className="space-y-4">
             <form

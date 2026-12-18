@@ -21,6 +21,8 @@ import { CURRENCY_OPTIONS, isOutOfStock, money, salePrice, useStoreCurrency } fr
 import { catalogApi, productsApi, shopifyApi, wooApi, type CatalogSyncResult } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { cn, formatDate, formatNumber } from "@/lib/utils"
+import { canAccess } from "@/lib/rbac"
+import { useRoles } from "@/store/auth-store"
 import type { Product } from "@/types/models"
 
 /** Same limit as the API's `inventory=low_stock` filter. */
@@ -69,6 +71,7 @@ function MetaCatalogCard() {
   const q = useQuery({ queryKey: ["catalog"], queryFn: catalogApi.get })
   const sets = useQuery({ queryKey: ["catalog", "sets"], queryFn: catalogApi.sets, enabled: !!q.data?.connected })
   const [catalogId, setCatalogId] = useState("")
+  const canManage = canAccess(useRoles(), "settings") // connecting the catalog is administrator-only
   const connect = useMutate((id: string) => catalogApi.connect({ catalog_id: id }), { success: "Catalog connected", invalidate: [["catalog"], ["checkout", "storefront"]] })
   const disconnect = useMutate(() => catalogApi.disconnect(), { success: "Catalog disconnected", invalidate: [["catalog"], ["checkout", "storefront"]] })
   const available = Array.isArray(q.data?.available) ? q.data.available : []
@@ -96,6 +99,7 @@ function MetaCatalogCard() {
                   {q.data.connected_at && ` · connected ${formatDate(q.data.connected_at)}`}
                 </p>
               </div>
+              {canManage && (
               <Button
                 variant="outline"
                 size="sm"
@@ -107,6 +111,7 @@ function MetaCatalogCard() {
               >
                 <Unplug /> Disconnect
               </Button>
+              )}
             </div>
             <div>
               <p className="mb-2 text-[13px] font-medium text-muted">Product sets</p>
@@ -128,6 +133,8 @@ function MetaCatalogCard() {
               )}
             </div>
           </div>
+        ) : !canManage ? (
+          <p className="text-sm text-muted">Ask an administrator to connect your WhatsApp catalog.</p>
         ) : (
           <form
             className="flex flex-col gap-3 sm:flex-row sm:items-end"

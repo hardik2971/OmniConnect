@@ -104,7 +104,12 @@ class CampaignChannels
     public function unavailable(array $ch): ?string
     {
         if ($ch['type'] === self::WHATSAPP) {
-            return Business::query()->find(Tenant::idOrFail())?->isChannelConnected() ? null : self::NOT_CONNECTED;
+            $business = Business::query()->find(Tenant::idOrFail());
+            if (! $business?->isChannelConnected()) {
+                return self::NOT_CONNECTED;
+            }
+
+            return $business->isWhatsappEnabled() ? null : self::SWITCHED_OFF;
         }
         $c = $ch['connection'];
         if ($c->status !== ChannelConnection::CONNECTED) {
@@ -134,7 +139,9 @@ class CampaignChannels
     public function canSend(Campaign $c): bool
     {
         if (! $c->isMultiChannel()) {
-            return (bool) Business::query()->find($c->business_id)?->isChannelConnected();
+            $business = Business::query()->find($c->business_id);
+
+            return $business && $business->isChannelConnected() && $business->isWhatsappEnabled();
         }
         foreach ($c->cascade() as $key) {
             $ch = $this->find($key);

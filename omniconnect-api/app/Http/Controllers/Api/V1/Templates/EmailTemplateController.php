@@ -70,6 +70,15 @@ class EmailTemplateController extends Controller
         return ApiResponse::success($this->templates->preview((string) ($data['subject'] ?? ''), $data['blocks'], $contact));
     }
 
+    /** GET /email-templates/mailboxes — the connected mailboxes a test email can go out from (names only). */
+    public function mailboxes(): JsonResponse
+    {
+        return ApiResponse::success(ChannelConnection::query()
+            ->where('type', Conversation::EMAIL)->where('status', ChannelConnection::CONNECTED)->orderBy('name')->get()
+            ->map(fn (ChannelConnection $c) => ['id' => $c->id, 'name' => (string) ($c->name ?: 'Email'), 'is_enabled' => $c->isEnabled()])
+            ->values());
+    }
+
     /** POST /email-templates/{id}/test-send {connection_id, to} */
     public function testSend(Request $request, string $id): JsonResponse
     {

@@ -24,6 +24,8 @@ import { useDebounce } from "@/hooks/use-debounce"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { T, useT } from "@/lib/i18n"
+import { canAccess } from "@/lib/rbac"
+import { useRoles } from "@/store/auth-store"
 import { formatDate } from "@/lib/utils"
 
 export function PlatformIcon({ platform }: { platform: "facebook" | "instagram" | "both" }) {
@@ -55,6 +57,7 @@ const ACTIVITY: Record<CommentActivity["status"], { tone: Tone; label: string }>
 
 function ChannelsCard({ channels }: { channels: CommentChannelState[] }) {
   const t = useT()
+  const isAdmin = canAccess(useRoles(), "settings") // connecting and signing in to Facebook again is administrator-only
   const link = useMutate((id: string) => commentAutomationsApi.link(id), { success: "Comments turned on", invalidate: [["comment-automations"]] })
   if (!channels.length) {
     return (
@@ -62,9 +65,15 @@ function ChannelsCard({ channels }: { channels: CommentChannelState[] }) {
         <p className="min-w-0 flex-1 text-sm text-muted">
           <T>Connect a Facebook Page or Instagram account in Settings, Channels to answer its comments.</T>
         </p>
-        <Link href="/settings/channels" className={buttonClass("outline")}>
-          <T>Connect a channel</T>
-        </Link>
+        {isAdmin ? (
+          <Link href="/settings/channels" className={buttonClass("outline")}>
+            <T>Connect a channel</T>
+          </Link>
+        ) : (
+          <p className="text-xs text-muted">
+            <T>Ask an administrator to connect one.</T>
+          </p>
+        )}
       </Card>
     )
   }
@@ -79,7 +88,8 @@ function ChannelsCard({ channels }: { channels: CommentChannelState[] }) {
                 {c.name}
                 {c.username && <span className="ml-1.5 font-normal text-muted">@{c.username}</span>}
               </p>
-              {c.state === "reconnect" && (
+              {c.state === "reconnect" && !isAdmin && <p className="text-xs text-muted">{t("Ask an administrator to sign in to Facebook again in Settings, Channels.")}</p>}
+              {c.state === "reconnect" && isAdmin && (
                 <p className="text-xs text-muted">
                   {c.missing_permissions?.length
                     ? t("Sign in to Facebook again and allow: {list}. Then turn comments on.", { list: c.missing_permissions.join(", ") })
@@ -94,7 +104,7 @@ function ChannelsCard({ channels }: { channels: CommentChannelState[] }) {
           <Badge tone={STATE[c.state].tone} dot>
             {t(STATE[c.state].label)}
           </Badge>
-          {c.state !== "ready" && (
+          {c.state !== "ready" && (c.state !== "reconnect" || isAdmin) && (
             <Button size="sm" variant="outline" loading={link.isPending && link.variables === c.id} disabled={link.isPending} onClick={() => link.mutate(c.id)}>
               <RefreshCw /> {t(c.state === "error" ? "Check again" : "Turn comments on")}
             </Button>

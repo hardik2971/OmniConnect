@@ -278,6 +278,8 @@ export interface CannedResponse {
   /** With auto_reply on, a customer message matching these words is answered with this response. */
   trigger_keywords?: string[] | null
   match_type?: "contains" | "exact" | "fuzzy"
+  /** Channels it is offered and auto-replies on (whatsapp, webchat, telegram…); null = every channel. */
+  channels?: string[] | null
   auto_reply?: boolean
   is_active?: boolean
   /** One file sent with the text (POST /uploads id); null on update removes it. */

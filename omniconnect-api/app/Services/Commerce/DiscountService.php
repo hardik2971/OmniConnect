@@ -86,8 +86,13 @@ class DiscountService
 
     public function delete(DiscountCode $code): void
     {
-        app(WooCommerceService::class)->deleteCoupon($code);
+        // Each store first; once a store has dropped it, forget its id, so a failure in the next store
+        // keeps the code here (still deletable) without pointing at a coupon that is gone.
         app(ShopifyDiscountService::class)->delete($code);
+        if ($code->shopify_discount_id) {
+            $code->forceFill(['shopify_discount_id' => null])->save();
+        }
+        app(WooCommerceService::class)->deleteCoupon($code);
         $code->delete();
     }
 

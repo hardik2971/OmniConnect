@@ -4,15 +4,14 @@ import { useEffect, useRef } from "react"
 import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Package, RefreshCw } from "lucide-react"
-import { toast } from "sonner"
 import { shopifyApi } from "@/api/commerce.api"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorState } from "@/components/shared/states"
+import { ReconnectShopifyButton, useCanManageStore } from "@/components/commerce/shopify-shared"
 import { useMutate } from "@/hooks/use-mutate"
-import { errorMessage } from "@/lib/http"
-import { T, translate, useT } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { formatNumber, timeAgo } from "@/lib/utils"
 
 /** Copies the store's products into the catalog. */
@@ -20,6 +19,7 @@ export function ShopifyProductsCard() {
   const t = useT()
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ["shopify", "products"], queryFn: shopifyApi.products, refetchInterval: (s) => (s.state.data?.syncing ? 3000 : false) })
+  const canManage = useCanManageStore() // copying products is administrator-only in the API
   const copy = useMutate(() => shopifyApi.copyProducts(), { invalidate: [["shopify", "products"]] })
   const d = q.data
   const was = useRef(false)
@@ -58,22 +58,13 @@ export function ShopifyProductsCard() {
                 </Link>
               )}
               {d.needs_permission ? (
-                <Button
-                  size="sm"
-                  onClick={async () => {
-                    try {
-                      window.location.assign((await shopifyApi.reconnect()).url)
-                    } catch (e) {
-                      toast.error(translate(errorMessage(e)))
-                    }
-                  }}
-                >
-                  <RefreshCw /> Reconnect store
-                </Button>
+                <ReconnectShopifyButton />
               ) : (
+                canManage && (
                 <Button size="sm" variant="outline" loading={copy.isPending || d.syncing} onClick={() => copy.mutate(undefined)}>
                   <RefreshCw /> Copy products now
                 </Button>
+                )
               )}
             </div>
           </div>

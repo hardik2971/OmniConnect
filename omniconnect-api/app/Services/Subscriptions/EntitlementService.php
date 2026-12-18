@@ -3,6 +3,7 @@
 namespace App\Services\Subscriptions;
 
 use App\Models\Business;
+use App\Models\PhoneCall;
 use App\Models\Subscription;
 use App\Models\SubscriptionPlan;
 use Carbon\CarbonInterface;
@@ -356,7 +357,8 @@ class EntitlementService
                 ->where(fn ($w) => $w->whereNull('expires_at')->orWhere('expires_at', '>', now()))),
             'knowledge_bases_max' => $this->count('knowledge_bases', $businessId),
             'phone_lines_max' => $this->count('phone_lines', $businessId, fn ($q) => $q->where('status', 'connected')),
-            'voice_minutes_per_month' => (int) ceil($this->sumWhere('phone_calls', 'duration_seconds', $businessId, fn ($q) => $q->where('created_at', '>=', $monthStart)) / 60),
+            // Every call rounded up to the full minute, the same count the calls page shows.
+            'voice_minutes_per_month' => $this->hasTable('phone_calls') ? PhoneCall::monthMinutes($businessId) : 0,
             default => 0,
         };
     }

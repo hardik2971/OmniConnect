@@ -20,6 +20,8 @@ import { ErrorState } from "@/components/shared/states"
 import { useMutate } from "@/hooks/use-mutate"
 import { ApiError, errorMessage } from "@/lib/http"
 import { T, useT } from "@/lib/i18n"
+import { canAccess } from "@/lib/rbac"
+import { useRoles } from "@/store/auth-store"
 import { cn } from "@/lib/utils"
 
 const EMPTY: CommentRuleBody = {
@@ -124,6 +126,7 @@ function PostPicker({ connectionId, value, onChange }: { connectionId: string; v
 
 function Form({ rule, overview }: { rule: CommentRule | null; overview: CommentOverview }) {
   const t = useT()
+  const isAdmin = canAccess(useRoles(), "settings") // only administrators connect channels
   const router = useRouter()
   const [f, setF] = useState<CommentRuleBody>(() => (rule ? { ...EMPTY, ...rule, public_replies: rule.public_replies.length ? rule.public_replies : [""] } : EMPTY))
   const set = (patch: Partial<CommentRuleBody>) => setF((x) => ({ ...x, ...patch }))
@@ -162,9 +165,15 @@ function Form({ rule, overview }: { rule: CommentRule | null; overview: CommentO
           <p className="min-w-0 flex-1 text-sm">
             <T>No Facebook Page or Instagram account is connected yet. You can save the rule now; it answers comments once a channel is connected.</T>
           </p>
-          <Link href="/settings/channels" className={buttonClass("outline")}>
-            <T>Connect a channel</T>
-          </Link>
+          {isAdmin ? (
+            <Link href="/settings/channels" className={buttonClass("outline")}>
+              <T>Connect a channel</T>
+            </Link>
+          ) : (
+            <p className="text-xs text-muted">
+              <T>Ask an administrator to connect one.</T>
+            </p>
+          )}
         </Card>
       )}
       <div className="space-y-6">

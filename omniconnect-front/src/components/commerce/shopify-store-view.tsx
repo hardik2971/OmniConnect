@@ -15,7 +15,7 @@ import { confirm } from "@/components/shared/confirm"
 import { ShopifyProductsCard } from "@/components/commerce/shopify-products-card"
 import { CommerceNav } from "@/components/commerce/commerce-nav"
 import { AutomationTemplatesCard, TemplatesProvisionCard, type AutomationEvent } from "@/components/commerce/automation-cards"
-import { ShopifyConnectionCard, useShopifyStatus } from "@/components/commerce/shopify-shared"
+import { ShopifyConnectionCard, useCanManageStore, useShopifyStatus } from "@/components/commerce/shopify-shared"
 import { shopifyApi } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
@@ -37,7 +37,7 @@ export function useShopifyAddon(enabled: boolean) {
   return useQuery({ queryKey: ["shopify", "addon"], queryFn: shopifyApi.addon, enabled })
 }
 
-function AddonCard() {
+function AddonCard({ canManage }: { canManage: boolean }) {
   const q = useShopifyAddon(true)
   const buy = useMutate(() => shopifyApi.buyAddon(), {
     onSuccess: (d) => {
@@ -82,7 +82,7 @@ function AddonCard() {
                     : "Turn it on to send automatic WhatsApp messages for your store."}
               </p>
             </div>
-            {active && !viaPlan ? (
+            {!canManage ? null : active && !viaPlan ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -139,6 +139,7 @@ export function ShopifyStoreView() {
   const connected = !!status.data?.connected
   const addon = useShopifyAddon(connected)
   const locked = connected && addon.data && !addon.data.automations_active
+  const canManage = useCanManageStore()
 
   return (
     <>
@@ -154,7 +155,11 @@ export function ShopifyStoreView() {
             settings={{ queryKey: ["shopify", "settings"], load: shopifyApi.settings, save: shopifyApi.updateSettings }}
             templates={{ queryKey: ["shopify", "automation-templates"], load: shopifyApi.automationTemplates, save: shopifyApi.updateAutomationTemplates }}
             locked={
-              locked ? (
+              !canManage ? (
+                <p className="mb-3 flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
+                  <Lock className="size-4" /> Only administrators can change these messages.
+                </p>
+              ) : locked ? (
                 <p className="mb-3 flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
                   <Lock className="size-4" /> Turn on Shopify automations to change these messages.
                 </p>
@@ -162,13 +167,14 @@ export function ShopifyStoreView() {
             }
           />
           <div className="space-y-6">
-            <AddonCard />
+            <AddonCard canManage={canManage} />
             <ShopifyProductsCard />
             <TemplatesProvisionCard
               title="Store templates"
               queryKey={["shopify", "templates"]}
               load={shopifyApi.templates}
               provision={shopifyApi.provisionTemplates}
+              readOnly={!canManage}
             />
           </div>
         </div>

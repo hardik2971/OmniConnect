@@ -179,7 +179,9 @@ class RazorpayPaymentRequestService
     {
         $q = $this->query($businessId)->with('contact:id,name,country_code,phone,wa_id');
         // UI sends type=link|qr; reference/API clients send kind=payment_link|qr_code.
-        $kind = $filters['kind'] ?? match ($filters['type'] ?? null) { 'link' => 'payment_link', 'qr' => 'qr_code', default => null };
+        $kind = $filters['kind'] ?? match ($filters['type'] ?? null) {
+            'link' => 'payment_link', 'qr' => 'qr_code', default => null
+        };
         if (! empty($kind)) {
             $q->where('kind', $kind);
         }
@@ -404,15 +406,16 @@ class RazorpayPaymentRequestService
 
     /**
      * Resolve where a request should be sent: a conversation of this business (and its contact),
-     * or a contact's latest conversation.
+     * or a contact's latest conversation. With $user, only chats on the channels that teammate may work on count
+     * (a chat they may not open reads as not found).
      *
      * @return array{ok: bool, conversation?: ?Conversation, contact?: ?Contact, error?: string}
      */
-    public function resolveSendTarget(string $businessId, ?string $conversationId, ?string $contactId): array
+    public function resolveSendTarget(string $businessId, ?string $conversationId, ?string $contactId, ?User $user = null): array
     {
         $conversation = null;
         if ($conversationId) {
-            $conversation = Conversation::withoutGlobalScopes()->where('business_id', $businessId)->find($conversationId);
+            $conversation = Conversation::withoutGlobalScopes()->where('business_id', $businessId)->accessibleBy($user)->find($conversationId);
             if (! $conversation) {
                 return ['ok' => false, 'error' => 'Conversation not found.'];
             }
@@ -424,7 +427,7 @@ class RazorpayPaymentRequestService
         }
         if (! $conversation && $contact) {
             $conversation = Conversation::withoutGlobalScopes()->where('business_id', $businessId)
-                ->where('contact_id', $contact->id)->orderByDesc('updated_at')->first();
+                ->where('contact_id', $contact->id)->accessibleBy($user)->orderByDesc('updated_at')->first();
         }
 
         return ['ok' => true, 'conversation' => $conversation, 'contact' => $contact];
@@ -441,7 +444,7 @@ class RazorpayPaymentRequestService
 
         $targets = [];
         foreach ($contactIds as $contactId) {
-            $t = $this->resolveSendTarget($businessId, null, $contactId);
+            $t = $this->resolveSendTarget($businessId, null, $contactId, $sender);
             if ($t['ok'] && $t['contact']) {
                 $targets[] = $t;
             }

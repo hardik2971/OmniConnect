@@ -20,6 +20,8 @@ import { SessionsCard } from "@/components/settings/sessions-card"
 import { twoFactorApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { cn, downloadBlob } from "@/lib/utils"
+import { canAccess } from "@/lib/rbac"
+import { useRoles } from "@/store/auth-store"
 
 type Method = "email" | "totp"
 
@@ -290,6 +292,7 @@ function CodeConfirmDialog({
 export function SecurityView() {
   const qc = useQueryClient()
   const status = useQuery({ queryKey: ["2fa-status"], queryFn: twoFactorApi.status })
+  const isAdmin = canAccess(useRoles(), "settings") // the workspace setting is changed by administrators only
   const [enable, setEnable] = useState(false)
   const [disable, setDisable] = useState(false)
   const [regenerate, setRegenerate] = useState(false)
@@ -337,7 +340,9 @@ export function SecurityView() {
                     <p>Anyone with your password can sign in. Add a second step to block them.</p>
                   )}
                 </div>
-                {on ? (
+                {!isAdmin ? (
+                  <p className="text-xs text-muted">Only administrators can change this.</p>
+                ) : on ? (
                   <Button variant="outline" onClick={() => setDisable(true)}>
                     Turn off
                   </Button>
@@ -349,7 +354,7 @@ export function SecurityView() {
           </CardBody>
         </Card>
 
-        {on && (
+        {on && isAdmin && (
           <Card>
             <CardHeader
               title="Recovery codes"

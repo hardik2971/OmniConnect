@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ExternalLink, PackageCheck, RefreshCw, Truck } from "lucide-react"
-import { toast } from "sonner"
 import { Badge, StatusBadge } from "@/components/ui/badge"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
@@ -15,18 +14,10 @@ import { Switch } from "@/components/ui/switch"
 import { ErrorState } from "@/components/shared/states"
 import { shopifyApi, type ShopifyAddress, type ShopifyOrderDetail } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
-import { errorMessage } from "@/lib/http"
-import { translate } from "@/lib/i18n"
 import { formatCurrency, formatDate, formatNumber, humanize, timeAgo } from "@/lib/utils"
+import { ReconnectShopifyButton } from "@/components/commerce/shopify-shared"
 
-/** Sends the merchant to Shopify to approve the permissions we added since they connected. */
-export async function reconnectShopify() {
-  try {
-    window.location.assign((await shopifyApi.reconnect()).url)
-  } catch (e) {
-    toast.error(translate(errorMessage(e)))
-  }
-}
+export { reconnectShopify } from "@/components/commerce/shopify-shared"
 
 // ─── Copy of past orders ─────────────────────────────────────────────────────
 
@@ -75,9 +66,7 @@ export function ShopifyOrdersSyncCard() {
               </p>
             </div>
             {d.needs_permission ? (
-              <Button size="sm" onClick={reconnectShopify}>
-                <RefreshCw /> Reconnect store
-              </Button>
+              <ReconnectShopifyButton />
             ) : (
               <Button size="sm" variant="outline" loading={sync.isPending || d.syncing} onClick={() => sync.mutate(undefined)}>
                 <RefreshCw /> Sync orders
@@ -126,9 +115,7 @@ function FulfilForm({ order, onDone }: { order: ShopifyOrderDetail; onDone: () =
     return (
       <div className="rounded-xl border border-warning/40 bg-warning-soft p-3 text-sm">
         <p>Shopify has to allow managing fulfilments once before you can mark orders as fulfilled here. Reconnect the store and approve it.</p>
-        <Button size="sm" className="mt-2" onClick={reconnectShopify}>
-          <RefreshCw /> Reconnect store
-        </Button>
+        <ReconnectShopifyButton className="mt-2" />
       </div>
     )
 

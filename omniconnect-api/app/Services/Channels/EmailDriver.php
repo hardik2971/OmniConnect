@@ -19,6 +19,7 @@ use Symfony\Component\Mime\Email;
  *
  * Besides the common outgoing message fields, send() reads:
  *   email{subject, html}  a subject starts a new thread; html (e.g. a rendered email template) replaces the plain layout,
+ *   email{unsubscribe}    campaign mail: {link, one_click} adds an unsubscribe line and List-Unsubscribe headers,
  *   record                the saved Message, which gets the email's headers (subject, Message-ID…) in payload.email.
  * It returns sha1 of the Message-ID, so a reply's In-Reply-To finds the message again (see EmailThreading::key()).
  */
@@ -95,7 +96,16 @@ class EmailDriver extends ChannelDriver
             $text = trim($text."\n\n".$m['media']['url']);
         }
         $html = trim((string) ($wanted['html'] ?? ''));
-        $email->text($text !== '' ? $text : ' ')->html($html !== '' ? $html : self::layout($text));
+        $body = $html !== '' ? $html : self::layout($text);
+        // Campaign mail: an unsubscribe link in the mail, and the headers mail programs show as "Unsubscribe".
+        $unsubscribe = (array) ($wanted['unsubscribe'] ?? []);
+        if (! empty($unsubscribe['link']) && ! empty($unsubscribe['one_click'])) {
+            $headers->addTextHeader('List-Unsubscribe', '<'.$unsubscribe['one_click'].'>');
+            $headers->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
+            $text = trim($text)."\n\n--\nTo stop getting these emails, unsubscribe: ".$unsubscribe['link'];
+            $body = self::withFooter($body, $unsubscribe['link']);
+        }
+        $email->text($text !== '' ? $text : ' ')->html($body);
 
         $this->transport->send($account, $email);
 
@@ -114,6 +124,16 @@ class EmailDriver extends ChannelDriver
     public function events(ChannelConnection $c, array $payload): array
     {
         return [];
+    }
+
+    /** The unsubscribe line at the end of a campaign mail's HTML. */
+    public static function withFooter(string $html, string $link): string
+    {
+        $footer = '<p style="margin:24px 0 0;padding:0 16px 16px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#6b7280">'
+            .'To stop getting these emails, <a href="'.e($link).'" style="color:#6b7280;text-decoration:underline">unsubscribe</a>.</p>';
+        $at = strripos($html, '</body>');
+
+        return $at === false ? $html.$footer : substr($html, 0, $at).$footer.substr($html, $at);
     }
 
     /** The plain message as simple, readable HTML. */

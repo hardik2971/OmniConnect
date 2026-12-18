@@ -86,8 +86,10 @@ export interface PhoneUsage {
   inbound_minutes: number
   outbound_minutes: number
   calls: number
-  /** Plans have no minutes limit yet: always null. */
+  /** The plan's call minutes a month; null = unlimited. */
   limit: number | null
+  /** Minutes left of the plan's limit this month (never below 0); null = unlimited. */
+  remaining: number | null
   lines: { id: string | null; name: string | null; number: string | null; minutes: number; inbound_minutes: number; outbound_minutes: number; calls: number }[]
 }
 

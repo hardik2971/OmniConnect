@@ -40,12 +40,16 @@ export interface CampaignBody {
   scheduled_at?: string | null
   timezone?: string
   auto_retry_enabled?: boolean
+  /** On an email channel: the subject (contact fields like `{{contact.first_name}}` work). Needed unless an email template gives one. */
+  email_subject?: string | null
+  /** One-time campaigns on an email channel: an email template that gives the mail its look. */
+  email_template_id?: string | null
 }
 
 export type AudienceSpec = Pick<CampaignBody, "audience_type" | "segment_id" | "contact_ids" | "tag_ids">
 
 /** Audience counts per channel: the campaign's channels and how it reaches people. */
-export type ReachSpec = AudienceSpec & Pick<CampaignBody, "channel_connection_id" | "fallback_channels" | "reach_method" | "message_template_id">
+export type ReachSpec = AudienceSpec & Pick<CampaignBody, "channel_connection_id" | "fallback_channels" | "reach_method" | "message_template_id" | "campaign_type">
 
 interface RecipientsResponse {
   counts: { sent: number; not_sent: number; total: number }
@@ -92,4 +96,10 @@ export const campaignSimulationApi = {
   list: () => http.list<{ id: string; status: string; created_at: string }>("/campaign-simulation"),
   run: (id: string) => http.get<Record<string, unknown>>(`/campaign-simulation/runs/${id}`),
   start: (body: Record<string, unknown>) => http.post<{ id: string }>("/campaign-simulation/runs", body),
+}
+
+/** Public: the unsubscribe link of campaign mail (`/unsubscribe?token=…`). No session needed. */
+export const emailUnsubscribeApi = {
+  status: (token: string) => http.get<{ business_name: string; unsubscribed: boolean }>("/email/unsubscribe", { token }),
+  unsubscribe: (token: string) => http.post<{ business_name: string; unsubscribed: boolean }>("/email/unsubscribe", { token }),
 }

@@ -13,6 +13,7 @@ use App\Models\Conversation;
 use App\Models\NotificationPreference;
 use App\Models\User;
 use App\Services\Contacts\ContactService;
+use App\Services\Inbox\ChannelAccess;
 use App\Services\Inbox\ConversationService;
 use App\Services\Inbox\OutboundMessageService;
 use App\Services\Notifications\NotificationService;
@@ -595,12 +596,26 @@ class CallService
             unset($payload['sdp']);
             $payload['sdp_omitted'] = true;
         }
-        Realtime::emit(new CallUpdated($call->business_id, $payload));
+        // Only to the members who may open the call's chat, each on their own channel (not the tenant channel).
+        if ($userIds = $this->membersWhoMayOpen($call)) {
+            Realtime::emit(new CallUpdated($call->business_id, $payload, $userIds));
+        }
+    }
+
+    /** Active members, less teammates limited to channels that don't include the call's chat. */
+    private function membersWhoMayOpen(Call $call): array
+    {
+        $ids = BusinessUser::where('business_id', $call->business_id)->where('is_active', true)->whereNotNull('accepted_at')->pluck('user_id')->all();
+        $conversation = Conversation::withoutGlobalScopes()->withTrashed()->find($call->conversation_id);
+
+        return $conversation ? app(ChannelAccess::class)->filterUsers($conversation, $ids) : [];
     }
 
     private function notifyIncoming(Business $b, Call $call, Contact $contact): void
     {
         $targets = $call->user_id ? [$call->user_id] : $this->availableAgentIds($b->id);
+        $conversation = Conversation::withoutGlobalScopes()->withTrashed()->find($call->conversation_id);
+        $targets = $conversation ? app(ChannelAccess::class)->filterUsers($conversation, $targets) : []; // not teammates limited to other channels
         if ($targets) {
             app(NotificationService::class)->notify($b->id, $targets, 'call', 'Incoming WhatsApp call', $contact->name ?: '+'.$contact->wa_id,
                 ['conversation_id' => $call->conversation_id, 'call_id' => $call->id, 'link' => '/inbox?c='.$call->conversation_id]);

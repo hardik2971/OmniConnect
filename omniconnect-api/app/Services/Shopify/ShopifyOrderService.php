@@ -177,10 +177,12 @@ class ShopifyOrderService
             'city' => $a['city'] ?? null, 'province' => $a['province'] ?? null, 'zip' => $a['zip'] ?? null,
             'country' => $a['country'] ?? null, 'country_code' => $a['countryCodeV2'] ?? null, 'phone' => $a['phone'] ?? null,
         ] : null;
-        $fulfilment = match ($status = strtoupper((string) ($n['displayFulfillmentStatus'] ?? ''))) {
-            '', 'UNFULFILLED' => null, // as the webhooks send it
+        // The webhooks only send fulfilled, partial, restocked or null (nothing shipped yet).
+        $fulfilment = match (strtoupper((string) ($n['displayFulfillmentStatus'] ?? ''))) {
+            'FULFILLED' => 'fulfilled',
             'PARTIALLY_FULFILLED' => 'partial',
-            default => strtolower($status),
+            'RESTOCKED' => 'restocked',
+            default => null, // UNFULFILLED, IN_PROGRESS, ON_HOLD, OPEN, PENDING_FULFILLMENT, SCHEDULED, …
         };
         $tracking = collect($n['fulfillments'] ?? [])->map(fn ($f) => $f['trackingInfo'][0] ?? null)->filter()->first();
 

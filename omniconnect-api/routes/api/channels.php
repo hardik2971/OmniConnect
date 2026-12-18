@@ -12,6 +12,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:admini
     Route::prefix('channels')->group(function () {
         Route::get('/', [ChannelController::class, 'index']);
         Route::post('/', [ChannelController::class, 'store'])->middleware([EnsureEntitlement::class.':access', 'throttle:20,1']);
+        Route::patch('whatsapp', [ChannelController::class, 'whatsapp']); // the main number on/off
         Route::patch('{id}', [ChannelController::class, 'update'])->whereUuid('id');
         Route::delete('{id}', [ChannelController::class, 'destroy'])->whereUuid('id');
     });

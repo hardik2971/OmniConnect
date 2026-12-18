@@ -194,7 +194,8 @@ class WebhookProcessor
             $payload['referral'] = $msg['referral']; // click-to-WhatsApp ad
         }
 
-        return app(InboundMessageService::class)->store($business, $contact, $conversation, $isNew, $attrs + ['wamid' => $wamid, 'payload' => $payload ?: null], $at);
+        // Switched off: the message still arrives in the inbox, but no chatbot, rule or away message answers.
+        return app(InboundMessageService::class)->store($business, $contact, $conversation, $isNew, $attrs + ['wamid' => $wamid, 'payload' => $payload ?: null], $at, $business->isWhatsappEnabled());
     }
 
     /** @return array{0: array, 1: array} [message attributes, payload] */

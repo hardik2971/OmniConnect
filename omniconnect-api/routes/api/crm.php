@@ -8,10 +8,13 @@ use App\Http\Controllers\Api\V1\Crm\SchedulingLinkController;
 use App\Http\Controllers\Api\V1\Crm\StaffController;
 use Illuminate\Support\Facades\Route;
 
+// The pipeline list (names and stages) also fills the chatbot's "create deal" step.
+Route::get('pipelines', [PipelineController::class, 'index'])
+    ->middleware(['auth:sanctum', 'business', 'business.required', 'role:contact_manager,operator,automation_manager']);
+
 // Deals, staff and appointments are for the people who work with contacts; setup is for administrators.
 Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:contact_manager,operator'])->group(function () {
     Route::prefix('pipelines')->group(function () {
-        Route::get('/', [PipelineController::class, 'index']);
         Route::get('{id}/board', [PipelineController::class, 'board'])->whereUuid('id');
         Route::get('{id}/stats', [PipelineController::class, 'stats'])->whereUuid('id');
         Route::middleware('role:contact_manager')->group(function () {

@@ -3,6 +3,7 @@
 namespace App\Services\Inbox;
 
 use App\Enums\Role;
+use App\Models\Business;
 use App\Models\BusinessUser;
 use App\Models\ChannelConnection;
 use App\Models\ChannelIdentity;
@@ -133,7 +134,7 @@ class ChannelAccess
     public function options(): array
     {
         $out = [
-            ['key' => self::WHATSAPP, 'channel' => self::WHATSAPP, 'name' => 'WhatsApp', 'connection_id' => null, 'status' => 'connected', 'is_enabled' => true],
+            ['key' => self::WHATSAPP, 'channel' => self::WHATSAPP, 'name' => 'WhatsApp', 'connection_id' => null, 'status' => 'connected', 'is_enabled' => Business::query()->find(Tenant::id())?->isWhatsappEnabled() ?? true],
             ['key' => self::WEBCHAT, 'channel' => self::WEBCHAT, 'name' => 'Website chat', 'connection_id' => null, 'status' => 'connected', 'is_enabled' => true],
         ];
         foreach (ChannelConnection::query()->orderBy('type')->orderBy('name')->get() as $c) {

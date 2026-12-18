@@ -7,8 +7,8 @@ const ROLES_COOKIE = "oc_roles"
 const SESSION_COOKIE = "__session"
 
 const AUTH_PAGES = ["/signin", "/signup", "/forgot-password"]
-// /pay: buyer receipt after a Razorpay/Creem payment; /book: appointment booking (end customers have no session).
-const PUBLIC_PAGES = ["/accept-invite", "/auth", "/access-denied", "/pay", "/book"]
+// /pay: buyer receipt after a Razorpay/Creem payment; /book: appointment booking; /unsubscribe: campaign mail (end customers have no session).
+const PUBLIC_PAGES = ["/accept-invite", "/auth", "/access-denied", "/pay", "/book", "/unsubscribe"]
 const LEGACY_PATHS: Record<string, string> = { "/login": "/signin", "/register": "/signup", "/invitation": "/accept-invite" }
 
 /** Optimistic edge guard: bounces signed-out visitors to /signin and blocks

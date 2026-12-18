@@ -10,6 +10,7 @@ use App\Models\Conversation;
 use App\Models\Deal;
 use App\Models\Message;
 use App\Models\Order;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -23,7 +24,7 @@ class ContactActivityService
      *
      * @return array{items: array, next_before: ?string}
      */
-    public function feed(Contact $contact, ?Carbon $before): array
+    public function feed(Contact $contact, ?Carbon $before, ?User $user = null): array
     {
         $limit = self::PAGE + 1;
         $take = fn ($query, string $column) => $query->when($before, fn ($q) => $q->where($column, '<', $before))->orderByDesc($column)->limit($limit)->get();
@@ -40,7 +41,7 @@ class ContactActivityService
                 ->map(fn (CampaignContact $c) => $this->item('campaign', $c->id, $c->sent_at, 'Campaign sent: '.$c->campaign?->name, ucfirst($c->status))))
             ->concat($take(Order::where('contact_id', $contact->id), 'created_at')
                 ->map(fn (Order $o) => $this->item('order', $o->id, $o->created_at, 'Order placed', trim($o->currency.' '.$o->total_amount).' · '.$o->status)))
-            ->concat($this->chatEvents($contact, $take));
+            ->concat($this->chatEvents($contact, $take, $user));
 
         $page = $items->sortByDesc('at')->values();
         $more = $page->count() > self::PAGE;
@@ -49,9 +50,10 @@ class ContactActivityService
         return ['items' => $page->all(), 'next_before' => $more ? $page->last()['at'] : null];
     }
 
-    private function chatEvents(Contact $contact, callable $take): Collection
+    /** Chat events only from the chats $user may open (a teammate limited to some channels). */
+    private function chatEvents(Contact $contact, callable $take, ?User $user): Collection
     {
-        $ids = Conversation::where('contact_id', $contact->id)->pluck('id');
+        $ids = Conversation::where('contact_id', $contact->id)->accessibleBy($user)->pluck('id');
 
         return $take(Message::whereIn('conversation_id', $ids)->where('type', 'system'), 'created_at')
             ->map(function (Message $m) {

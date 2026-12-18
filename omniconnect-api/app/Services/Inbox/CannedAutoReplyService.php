@@ -29,7 +29,7 @@ class CannedAutoReplyService
             return false;
         }
         $reply = CannedResponse::query()->where('is_active', true)->where('auto_reply', true)->orderBy('created_at')->get()
-            ->first(fn (CannedResponse $r) => $this->filter->matchesKeywords($body, ['keywords' => $r->trigger_keywords, 'matchingMethod' => $r->match_type], null));
+            ->first(fn (CannedResponse $r) => $r->appliesTo($conversation->channel) && $this->filter->matchesKeywords($body, ['keywords' => $r->trigger_keywords, 'matchingMethod' => $r->match_type], null));
         if (! $reply || $this->usage->isLimitReached($message->business_id)) {
             return false;
         }

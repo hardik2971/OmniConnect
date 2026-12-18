@@ -216,14 +216,24 @@ class ShopifyWebhookService
             'order_number' => mb_substr($this->orderLabel($order), 0, 32),
             'customer_name' => $this->pickName($order),
             'customer_phone' => ShopifyPhone::resolveCustomerPhone($order),
-            'email' => $order['email'] ?? null,
-            'currency' => $order['currency'] ?? null,
-            'total_price' => is_numeric($order['total_price'] ?? null) ? $order['total_price'] : null,
-            'financial_status' => $order['financial_status'] ?? null,
-            'fulfillment_status' => $order['fulfillment_status'] ?? null,
-            'payment_gateway' => $order['gateway'] ?? ($order['payment_gateway_names'][0] ?? null),
-            'checkout_token' => $order['checkout_token'] ?? null,
-            'line_items' => array_map(fn ($li) => [
+            'details' => self::orderDetails($order),
+        ];
+        // Only the fields the payload carries: the import of past orders (GraphQL) has no checkout
+        // token, and must not wipe what a webhook stored before.
+        $has = fn (string $key) => array_key_exists($key, $order);
+        foreach (['email', 'currency', 'financial_status', 'fulfillment_status', 'checkout_token', 'order_status_url'] as $key) {
+            if ($has($key)) {
+                $values[$key] = $order[$key];
+            }
+        }
+        if ($has('total_price')) {
+            $values['total_price'] = is_numeric($order['total_price']) ? $order['total_price'] : null;
+        }
+        if ($has('gateway') || $has('payment_gateway_names')) {
+            $values['payment_gateway'] = $order['gateway'] ?? ($order['payment_gateway_names'][0] ?? null);
+        }
+        if ($has('line_items')) {
+            $values['line_items'] = array_map(fn ($li) => [
                 'title' => $li['title'] ?? $li['name'] ?? null,
                 'quantity' => $li['quantity'] ?? 1,
                 'price' => $li['price'] ?? null,
@@ -231,11 +241,11 @@ class ShopifyWebhookService
                 'sku' => $li['sku'] ?? null,
                 'variant_title' => $li['variant_title'] ?? null,
                 'image_url' => $li['image_url'] ?? null,
-            ], fn ($v) => $v !== null && $v !== ''), $order['line_items'] ?? []),
-            'order_status_url' => $order['order_status_url'] ?? null,
-            'details' => self::orderDetails($order),
-            'cancelled_at' => self::parseTime($order['cancelled_at'] ?? null),
-        ];
+            ], fn ($v) => $v !== null && $v !== ''), (array) $order['line_items']);
+        }
+        if ($has('cancelled_at')) {
+            $values['cancelled_at'] = self::parseTime($order['cancelled_at']);
+        }
         if ($placed = self::parseTime($order['created_at'] ?? null)) {
             $values['ordered_at'] = $placed;
         }
@@ -253,7 +263,7 @@ class ShopifyWebhookService
             return $existing;
         }
         try {
-            return ShopifyOrder::create($values + ['shopify_order_id' => $shopifyOrderId]);
+            return ShopifyOrder::create($values + ['shopify_order_id' => $shopifyOrderId, 'line_items' => []]);
         } catch (UniqueConstraintViolationException) {
             // orders/create and orders/paid raced — update the row the sibling inserted.
             $raced = ShopifyOrder::query()->where('shopify_order_id', $shopifyOrderId)->firstOrFail();

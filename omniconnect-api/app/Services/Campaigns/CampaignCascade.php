@@ -3,13 +3,18 @@
 namespace App\Services\Campaigns;
 
 use App\Jobs\Campaigns\ContinueCampaignFallback;
+use App\Models\Business;
 use App\Models\Campaign;
 use App\Models\CampaignContact;
 use App\Models\Contact;
+use App\Models\Conversation;
+use App\Models\EmailTemplate;
 use App\Models\MediaUpload;
 use App\Models\Message;
 use App\Models\MessageTemplate;
 use App\Models\User;
+use App\Services\Email\EmailTemplateRenderer;
+use App\Services\Email\EmailUnsubscribe;
 use App\Services\Inbox\ConversationService;
 use App\Services\Inbox\OutboundMessageService;
 use App\Support\ContactText;
@@ -71,6 +76,7 @@ class CampaignCascade
             return 'skipped';
         }
 
+        $content = self::campaignContent($c, $template, $r->id);
         $firstReason = null;
         $failure = null;
         for ($i = $from; $i < count($cascade); $i++) {
@@ -81,7 +87,7 @@ class CampaignCascade
 
                 continue;
             }
-            $result = $this->attempt($r, $c, $ch, $i === 0, $contact, $template, $sender);
+            $result = $this->attempt($c, $content, $ch, $i === 0, $contact, $sender);
             $attempts[] = $this->entry($ch, $result['outcome'], $result['reason'] ?? null, $result);
 
             if ($result['outcome'] === 'sent') {
@@ -121,6 +127,56 @@ class CampaignCascade
         ]);
 
         return 'skipped';
+    }
+
+    /**
+     * One drip step for one contact, on the campaign's channels in order (the same rules as send()). WhatsApp sends the
+     * step's template; the other channels send its text. There is no delivery wait between channels for drips.
+     *
+     * @return array{outcome: string, reason: ?string, channel: ?string, channel_type: ?string, message: ?Message, error_code: ?string, error_message: ?string, transient: bool}
+     */
+    public function sendStep(Campaign $c, Contact $contact, MessageTemplate $template, ?array $variables, ?string $language, ?User $sender, string $seed): array
+    {
+        $out = ['outcome' => 'skipped', 'reason' => null, 'channel' => null, 'channel_type' => null, 'message' => null, 'error_code' => null, 'error_message' => null, 'transient' => false];
+        $stop = match (true) {
+            (bool) $contact->is_blocked => 'blocked',
+            ! $contact->allow_campaign => 'opted_out',
+            default => null,
+        };
+        if ($stop) {
+            return ['reason' => $stop] + $out;
+        }
+        $content = [
+            'template' => $template, 'variables' => $variables, 'language' => $language, 'reach_method' => Campaign::REACH_TEMPLATE,
+            'body' => '', 'media_upload_id' => null, 'email_template_id' => null, 'seed' => $seed,
+        ];
+        $failure = null;
+        foreach ($c->cascade() as $i => $key) {
+            $ch = $this->channels->find($key);
+            if (! $ch) {
+                $out['reason'] ??= CampaignChannels::REMOVED;
+
+                continue;
+            }
+            $result = $this->attempt($c, $content, $ch, $i === 0, $contact, $sender);
+            $here = ['channel' => $ch['key'], 'channel_type' => $ch['type'], 'message' => $result['message'] ?? null];
+            if ($result['outcome'] === 'sent') {
+                return ['outcome' => 'sent', 'reason' => null] + $here + $out;
+            }
+            if ($result['outcome'] === 'failed') {
+                $failure = ['outcome' => 'failed', 'reason' => null, 'error_code' => (string) $result['error_code'], 'error_message' => (string) $result['error_message'],
+                    'transient' => (bool) $result['transient']] + $here + $out;
+                if ($result['transient']) {
+                    break;
+                }
+            } else {
+                $out['reason'] ??= $result['reason'] ?? null;
+                $out['channel'] ??= $ch['key'];
+                $out['channel_type'] ??= $ch['type'];
+            }
+        }
+
+        return $failure ?? (['reason' => $out['reason'] ?? 'unreachable'] + $out);
     }
 
     /**
@@ -190,14 +246,15 @@ class CampaignCascade
     // ── one channel ──────────────────────────────────────────────────────────
 
     /** @return array{outcome: string, reason?: ?string, message?: ?Message, error_code?: ?string, error_message?: ?string, transient?: bool} */
-    private function attempt(CampaignContact $r, Campaign $c, array $ch, bool $primary, Contact $contact, ?MessageTemplate $template, ?User $sender): array
+    private function attempt(Campaign $c, array $content, array $ch, bool $primary, Contact $contact, ?User $sender): array
     {
         if ($why = $this->channels->unavailable($ch)) {
             return ['outcome' => 'skipped', 'reason' => $why];
         }
         $whatsapp = $ch['type'] === CampaignChannels::WHATSAPP;
-        $useTemplate = $whatsapp && ! CampaignChannels::campaignNeedsWindow($c, $ch['type'], $primary);
-        if ($why = $this->channels->reason($ch, $contact, CampaignChannels::campaignNeedsWindow($c, $ch['type'], $primary))) {
+        $needsWindow = CampaignChannels::needsWindow($ch['type'], $primary, $content['reach_method'], (bool) $content['template']);
+        $useTemplate = $whatsapp && ! $needsWindow;
+        if ($why = $this->channels->reason($ch, $contact, $needsWindow)) {
             return ['outcome' => 'skipped', 'reason' => $why];
         }
 
@@ -206,15 +263,16 @@ class CampaignCascade
             if ($whatsapp) {
                 $conversation = app(ConversationService::class)->findOrCreateForContact($contact);
                 if ($useTemplate) {
+                    $template = $content['template'];
                     if (! $template) {
                         return $this->failed('TEMPLATE_MISSING', 'Template missing on campaign.');
                     }
                     $tpl = $template;
-                    if ($c->template_language && $c->template_language !== $template->language) {
+                    if ($content['language'] && $content['language'] !== $template->language) {
                         $tpl = clone $template;
-                        $tpl->language = $c->template_language;
+                        $tpl->language = $content['language'];
                     }
-                    $components = $this->builder->build($tpl, $c->template_variables, $contact, $r->id);
+                    $components = $this->builder->build($tpl, $content['variables'], $contact, $content['seed']);
 
                     return $this->fromMessage($outbound->sendTemplate($conversation, $tpl, $components, $sender, 'campaign'));
                 }
@@ -228,15 +286,20 @@ class CampaignCascade
                 $conversation = app(ConversationService::class)->findOrCreateOnChannel($contact, $ch['type']);
             }
 
-            $text = $this->text($r, $c, $contact, $template);
-            $media = $c->media_upload_id && CampaignChannels::supportsMedia($ch['type']) ? MediaUpload::query()->find($c->media_upload_id) : null;
+            $text = $this->text($content, $contact);
+            $media = $content['media_upload_id'] && CampaignChannels::supportsMedia($ch['type']) ? MediaUpload::query()->find($content['media_upload_id']) : null;
+            $extra = [];
+            if ($ch['type'] === Conversation::EMAIL) {
+                [$text, $email] = $this->email($c, $content, $contact, $text);
+                $extra['payload'] = ['email' => $email];
+            }
             if ($text === '' && ! $media) {
                 return $this->failed('EMPTY_MESSAGE', 'Message body is empty.');
             }
 
             return $this->fromMessage($media
-                ? $outbound->sendMedia($conversation, self::mediaType($media), $media, $text, $sender, 'campaign')
-                : $outbound->sendText($conversation, $text, $sender, 'campaign'));
+                ? $outbound->sendMedia($conversation, self::mediaType($media), $media, $text, $sender, 'campaign', $extra)
+                : $outbound->sendText($conversation, $text, $sender, 'campaign', $extra));
         } catch (\Throwable $e) {
             Log::warning('Campaign recipient send failed', ['campaign_id' => $c->id, 'recipient_id' => $r->id, 'channel' => $ch['type'], 'error' => $e->getMessage()]);
 
@@ -244,18 +307,56 @@ class CampaignCascade
         }
     }
 
-    /** The written text with its wordings and contact fields; a template campaign falls back to the template's text. */
-    private function text(CampaignContact $r, Campaign $c, Contact $contact, ?MessageTemplate $template): string
+    /** The written text with its wordings and contact fields; a template campaign (or drip step) falls back to the template's text. */
+    private function text(array $content, Contact $contact): string
     {
-        $body = (string) $c->message_body;
+        $body = (string) $content['body'];
         if (trim($body) !== '') {
-            return trim(ContactText::fill(ContactText::vary($body, $r->id), $contact));
+            return trim(ContactText::fill(ContactText::vary($body, $content['seed']), $contact));
         }
+        $template = $content['template'];
         if (! $template) {
             return '';
         }
 
-        return trim(OutboundMessageService::renderTemplateBody($template, $this->builder->build($template, $c->template_variables, $contact, $r->id)));
+        return trim(OutboundMessageService::renderTemplateBody($template, $this->builder->build($template, $content['variables'], $contact, $content['seed'])));
+    }
+
+    /**
+     * Campaign mail: the subject set on the campaign (or its email template's, which then also gives the mail), and the
+     * unsubscribe link. With a subject the mail starts a new thread (older campaigns without one keep the driver's default).
+     *
+     * @return array{0: string, 1: array<string, mixed>} the text, and payload.email
+     */
+    private function email(Campaign $c, array $content, Contact $contact, string $text): array
+    {
+        $email = ['unsubscribe' => [
+            'link' => EmailUnsubscribe::pageUrl($c->business_id, $contact->id),
+            'one_click' => EmailUnsubscribe::oneClickUrl($c->business_id, $contact->id),
+        ]];
+        $subject = trim(ContactText::fill((string) $c->email_subject, $contact));
+        $template = $content['email_template_id'] ? EmailTemplate::query()->find($content['email_template_id']) : null;
+        if ($template) {
+            $r = app(EmailTemplateRenderer::class)->renderFor($template, $contact, Business::query()->find($c->business_id));
+            $subject = $subject !== '' ? $subject : $r['subject'];
+            $email += ['html' => $r['html'], 'template_id' => $template->id, 'template_name' => $template->name];
+            $text = $r['text'] !== '' ? $r['text'] : $text;
+        }
+        if ($subject !== '') {
+            $email['subject'] = mb_substr((string) preg_replace('/\s+/', ' ', $subject), 0, 255);
+        }
+
+        return [$text, $email];
+    }
+
+    /** What a one-off campaign sends. */
+    private static function campaignContent(Campaign $c, ?MessageTemplate $template, string $seed): array
+    {
+        return [
+            'template' => $template, 'variables' => $c->template_variables, 'language' => $c->template_language,
+            'reach_method' => $c->reach_method, 'body' => (string) $c->message_body, 'media_upload_id' => $c->media_upload_id,
+            'email_template_id' => $c->email_template_id, 'seed' => $seed,
+        ];
     }
 
     private function fromMessage(Message $m): array

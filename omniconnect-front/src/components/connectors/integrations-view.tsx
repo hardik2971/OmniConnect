@@ -298,14 +298,14 @@ export function IntegrationsView() {
       <PageHeader title="Integrations" description="Connect the tools your team already uses." />
       <ConnectorsNav />
       <Stagger className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <StaggerItem>
-          <HubSpotCard />
-        </StaggerItem>
-        <StaggerItem>
-          <GoogleSheetsCard />
-        </StaggerItem>
         {isAdmin && (
           <>
+            <StaggerItem>
+              <HubSpotCard />
+            </StaggerItem>
+            <StaggerItem>
+              <GoogleSheetsCard />
+            </StaggerItem>
             <StaggerItem>
               <GoogleCalendarCard />
             </StaggerItem>

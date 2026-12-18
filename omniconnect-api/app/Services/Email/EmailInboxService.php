@@ -28,7 +28,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Reads new mail from a connected mailbox into the inbox.
  *
- * - Incremental by IMAP UID (sync_state.last_uid); the first read takes only the last FIRST_SYNC_DAYS days.
+ * - Incremental by IMAP UID (sync_state.last_uid); the first read takes only the last FIRST_SYNC_DAYS days. A mail that
+ *   fails stops the read there and is tried again next time (sync_state.failed_uid / failed_tries); after MAX_TRIES reads
+ *   it is passed over. Reading a mail again never stores it twice (its Message-ID is the message key).
  * - One chat per customer address, like every channel. Headers are kept on each message (payload.email), so answers go
  *   out in the customer's thread, and a reply that quotes an older message points at it (reply_to_wamid).
  * - Loops: our own mail and bounces never become chats (a bounce marks the sent message as failed). Mail sent by a
@@ -40,6 +42,9 @@ class EmailInboxService
     public const FIRST_SYNC_DAYS = 3;
 
     public const BATCH = 50;
+
+    /** Reads a failing mail gets before it is passed over (a broken mail must not hold up the mailbox for good). */
+    public const MAX_TRIES = 5;
 
     public function __construct(
         private MailboxClient $mailbox,
@@ -76,19 +81,39 @@ class EmailInboxService
 
         $stored = 0;
         $last = $after ?? 0;
-        foreach ($box['messages'] as $item) {
+        // A mail that failed on an earlier read: its UID and how many reads it has failed (same numbering only).
+        $sameBox = ! isset($state['uidvalidity']) || (int) $box['uidvalidity'] === (int) $state['uidvalidity'];
+        $failed = $sameBox && isset($state['failed_uid']) ? ['uid' => (int) $state['failed_uid'], 'tries' => (int) ($state['failed_tries'] ?? 0)] : null;
+        $messages = $box['messages'];
+        usort($messages, fn ($a, $b) => (int) $a['uid'] <=> (int) $b['uid']);
+        foreach ($messages as $item) {
+            $uid = (int) $item['uid'];
             try {
                 if ($item['raw'] !== null && $this->receive($c, $account, $item['raw'])) {
                     $stored++;
                 }
+                if ($failed && $failed['uid'] === $uid) {
+                    $failed = null;
+                }
             } catch (\Throwable $e) {
-                // One bad mail must not block the ones after it.
-                Log::warning('An email could not be put in the inbox', ['connection_id' => $c->id, 'uid' => $item['uid'], 'error' => $e->getMessage()]);
+                // The last-read UID stays before this mail, so the next read tries it again (a lock wait or a database
+                // hiccup passes). A mail that keeps failing (it can't be read) is passed over after MAX_TRIES reads.
+                $tries = ($failed && $failed['uid'] === $uid ? $failed['tries'] : 0) + 1;
+                if ($tries < self::MAX_TRIES) {
+                    $failed = ['uid' => $uid, 'tries' => $tries];
+                    Log::warning('An email could not be put in the inbox; it is read again next time', ['connection_id' => $c->id, 'uid' => $uid, 'try' => $tries, 'error' => $e->getMessage()]);
+                    break;
+                }
+                $failed = null;
+                Log::error('An email was passed over after failing '.$tries.' times', ['connection_id' => $c->id, 'uid' => $uid, 'error' => $e->getMessage()]);
             }
-            $last = max($last, (int) $item['uid']);
+            $last = max($last, $uid);
         }
         $c->forceFill([
-            'sync_state' => ['uidvalidity' => (int) $box['uidvalidity'], 'last_uid' => $last ?: null, 'last_polled_at' => now()->toIso8601String()],
+            'sync_state' => array_filter([
+                'uidvalidity' => (int) $box['uidvalidity'], 'last_uid' => $last ?: null, 'last_polled_at' => now()->toIso8601String(),
+                'failed_uid' => $failed['uid'] ?? null, 'failed_tries' => $failed['tries'] ?? null,
+            ], fn ($v) => $v !== null) + ['last_uid' => null],
             'last_error' => null,
         ])->save();
 

@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { ArrowDown, ArrowUp, Heading, Image as ImageIcon, Minus, MousePointerClick, PanelBottom, Pilcrow, SendHorizontal, Trash2 } from "lucide-react"
 import { emailTemplatesApi, type EmailBlock, type EmailBlockType, type EmailTemplateBody, type RenderedEmail } from "@/api/email.api"
-import { conversationsApi } from "@/api/inbox.api"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Dialog } from "@/components/ui/dialog"
@@ -57,11 +56,11 @@ const strip = (rows: Row[]): EmailBlock[] =>
 /** Sends the saved template, with sample values, to one address through a connected mailbox. */
 function TestSendDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT()
-  const channels = useQuery({ queryKey: ["conversations", "start-channels"], queryFn: conversationsApi.startChannels })
-  const mailboxes = (channels.data ?? []).filter((c) => c.channel === "email" && c.connection_id)
+  const channels = useQuery({ queryKey: ["email-templates", "mailboxes"], queryFn: emailTemplatesApi.mailboxes })
+  const mailboxes = channels.data ?? []
   const [connection, setConnection] = useState("")
   const [to, setTo] = useState("")
-  const chosen = connection || mailboxes[0]?.connection_id || ""
+  const chosen = connection || mailboxes[0]?.id || ""
   const send = useMutate(() => emailTemplatesApi.testSend(id, { connection_id: chosen, to: to.trim() }), { success: "Test email sent", onSuccess: onClose })
   return (
     <Dialog open onClose={onClose} title="Send a test email" description="Merge tags are filled in with sample values.">
@@ -80,9 +79,9 @@ function TestSendDialog({ id, onClose }: { id: string; onClose: () => void }) {
           <Field label="Send from" htmlFor="ts-from">
             <Select id="ts-from" value={chosen} onChange={(e) => setConnection(e.target.value)}>
               {mailboxes.map((m) => (
-                <option key={m.key} value={m.connection_id!}>
+                <option key={m.id} value={m.id}>
                   {m.name}
-                  {m.can_start ? "" : ` (${t(m.reason ?? "unavailable")})`}
+                  {m.is_enabled ? "" : ` (${t("This channel is switched off.")})`}
                 </option>
               ))}
             </Select>

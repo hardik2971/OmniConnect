@@ -129,6 +129,11 @@ class WhatsAppCloudService
      */
     public function graph(Business $b, string $method, string $path, array $payload = []): array
     {
+        // A switched-off number sends nothing (read receipts, which carry a status, are not messages).
+        if (strtoupper($method) === 'POST' && str_ends_with(rtrim($path, '/'), '/messages') && ! isset($payload['status'])) {
+            self::assertCanSend($b);
+        }
+
         return $this->graphWithToken($this->token($b), $method, $path, $payload);
     }
 
@@ -149,6 +154,16 @@ class WhatsAppCloudService
         }
 
         return $this->decode($response, $fallback);
+    }
+
+    public const SWITCHED_OFF_MESSAGE = 'WhatsApp is switched off. Turn it on in Settings, Channels to send.';
+
+    /** @throws WhatsAppException when the business switched its WhatsApp number off */
+    public static function assertCanSend(Business $b): void
+    {
+        if (! $b->isWhatsappEnabled()) {
+            throw new WhatsAppException(self::SWITCHED_OFF_MESSAGE, null, 409);
+        }
     }
 
     public function token(Business $b): string

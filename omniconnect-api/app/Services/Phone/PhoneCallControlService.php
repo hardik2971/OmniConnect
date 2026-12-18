@@ -5,6 +5,8 @@ namespace App\Services\Phone;
 use App\Exceptions\WhatsAppException;
 use App\Models\PhoneCall;
 use App\Models\PhoneLine;
+use App\Services\Subscriptions\EntitlementService;
+use App\Support\Tenant;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -94,30 +96,33 @@ class PhoneCallControlService
      * Call minutes this month, counted like Twilio bills them: every call rounded up to the full minute.
      * A colleague's leg of a transferred call is billed by Twilio on top and is not in here.
      *
-     * @return array{month: string, minutes: int, inbound_minutes: int, outbound_minutes: int, calls: int, limit: null, lines: list<array>}
+     * `limit` is the plan's minutes a month (null = unlimited) and `remaining` what is left of it (null = unlimited);
+     * the plan check (EntitlementService) counts with the same PhoneCall::monthUsage().
+     *
+     * @return array{month: string, minutes: int, inbound_minutes: int, outbound_minutes: int, calls: int, limit: ?int, remaining: ?int, lines: list<array>}
      */
     public function usage(): array
     {
+        $businessId = Tenant::idOrFail();
         $totals = ['minutes' => 0, 'inbound_minutes' => 0, 'outbound_minutes' => 0, 'calls' => 0];
         $lines = [];
-        PhoneCall::query()->toBase()->select(['phone_line_id', 'direction', 'duration_seconds'])
-            ->where('created_at', '>=', now()->startOfMonth())->where('duration_seconds', '>', 0)
-            ->orderBy('id')->lazy(2000)->each(function ($c) use (&$totals, &$lines) {
-                $minutes = (int) ceil($c->duration_seconds / 60);
-                $totals['minutes'] += $minutes;
-                $totals[$c->direction === 'inbound' ? 'inbound_minutes' : 'outbound_minutes'] += $minutes;
-                $totals['calls']++;
-                $key = (string) $c->phone_line_id;
-                $lines[$key] ??= ['inbound_minutes' => 0, 'outbound_minutes' => 0, 'minutes' => 0, 'calls' => 0];
-                $lines[$key]['minutes'] += $minutes;
-                $lines[$key][$c->direction === 'inbound' ? 'inbound_minutes' : 'outbound_minutes'] += $minutes;
-                $lines[$key]['calls']++;
-            });
+        foreach (PhoneCall::monthUsage($businessId) as $row) {
+            $way = $row->direction === 'inbound' ? 'inbound_minutes' : 'outbound_minutes';
+            $totals['minutes'] += $row->minutes;
+            $totals[$way] += $row->minutes;
+            $totals['calls'] += $row->calls;
+            $key = (string) $row->phone_line_id;
+            $lines[$key] ??= ['inbound_minutes' => 0, 'outbound_minutes' => 0, 'minutes' => 0, 'calls' => 0];
+            $lines[$key]['minutes'] += $row->minutes;
+            $lines[$key][$way] += $row->minutes;
+            $lines[$key]['calls'] += $row->calls;
+        }
         $known = PhoneLine::whereIn('id', array_filter(array_keys($lines)))->get(['id', 'name', 'number'])->keyBy('id');
+        $limit = app(EntitlementService::class)->limitFor($businessId, 'voice_minutes_per_month');
 
         return ['month' => now()->format('Y-m'), ...$totals,
-            // No plan has a minutes limit: Twilio bills the calls to the workspace's own account.
-            'limit' => null,
+            'limit' => $limit,
+            'remaining' => $limit === null ? null : max(0, $limit - $totals['minutes']),
             'lines' => collect($lines)->map(fn ($v, $id) => ['id' => $id ?: null, 'name' => $known[$id]->name ?? null, 'number' => $known[$id]->number ?? null] + $v)
                 ->sortByDesc('minutes')->values()->all()];
     }

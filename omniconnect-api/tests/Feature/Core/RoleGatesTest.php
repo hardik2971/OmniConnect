@@ -105,10 +105,36 @@ class RoleGatesTest extends CoreTestCase
             ['GET', 'billing/details', 'billing_manager', 'operator'],
             ['GET', 'billing/charges', 'billing_manager', 'dashboard_viewer'],
             ['PUT', 'billing/details', 'billing_manager', 'operator'],
+            // Commerce → Discounts is an automation manager page; agents and broadcasts still make codes.
+            ['POST', 'discount-codes', 'automation_manager', 'dashboard_viewer'],
+            ['PATCH', "discount-codes/$id", 'automation_manager', 'contact_manager'],
+            ['DELETE', "discount-codes/$id", 'automation_manager', 'developer'],
+            ['POST', 'discount-codes', 'operator', 'template_manager'],
+            ['POST', 'discount-codes', 'broadcast_manager', 'billing_manager'],
+            // Pickers on other pages: the chatbot "create deal" step and the email template test send.
+            ['GET', 'pipelines', 'automation_manager', 'dashboard_viewer'],
+            ['GET', 'pipelines', 'operator', 'template_manager'],
+            ['GET', "pipelines/$id/board", 'contact_manager', 'automation_manager'],
+            ['POST', 'pipelines', 'contact_manager', 'automation_manager'],
+            ['GET', 'email-templates/mailboxes', 'template_manager', 'operator'],
+            ['GET', 'email-templates/mailboxes', 'broadcast_manager', 'automation_manager'],
+            // Store and workspace settings stay administrator-only (the pages hide these controls from others).
+            ['PUT', 'connectors/shopify/settings', 'administrator', 'automation_manager'],
+            ['POST', 'connectors/shopify/templates/provision', 'administrator', 'automation_manager'],
+            ['POST', 'connectors/shopify/products/sync', 'administrator', 'automation_manager'],
+            ['POST', 'connectors/shopify/addon', 'administrator', 'automation_manager'],
+            ['POST', 'connectors/woocommerce/sync', 'administrator', 'automation_manager'],
+            ['PUT', 'connectors/woocommerce/settings', 'administrator', 'automation_manager'],
+            ['POST', 'settings/whatsapp-business-account/catalog/connect', 'administrator', 'automation_manager'],
+            ['DELETE', 'settings/whatsapp-business-account/catalog', 'administrator', 'automation_manager'],
+            ['PATCH', 'calling/settings', 'administrator', 'operator'],
+            ['POST', '2fa/setup-totp', 'administrator', 'operator'],
+            ['GET', 'connected-accounts', 'administrator', 'automation_manager'],
         ];
         $cases = [];
         foreach ($routes as $r) {
-            $cases["{$r[0]} {$r[1]}"] = $r;
+            $key = "{$r[0]} {$r[1]}";
+            $cases[isset($cases[$key]) ? "$key ({$r[2]})" : $key] = $r; // one route may be checked for several roles
         }
 
         return $cases;

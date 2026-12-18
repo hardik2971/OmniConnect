@@ -177,7 +177,9 @@ class CreemPaymentRequestService
     {
         $q = $this->query($businessId)->with(['contact' => fn ($c) => $c->withoutGlobalScopes()->select('id', 'name', 'country_code', 'phone', 'wa_id')]);
         // UI sends type=link|qr; reference/API clients send kind=payment_link|qr_code.
-        $kind = $filters['kind'] ?? match ($filters['type'] ?? null) { 'link' => 'payment_link', 'qr' => 'qr_code', default => null };
+        $kind = $filters['kind'] ?? match ($filters['type'] ?? null) {
+            'link' => 'payment_link', 'qr' => 'qr_code', default => null
+        };
         if (! empty($kind)) {
             $q->where('kind', $kind);
         }
@@ -364,7 +366,7 @@ class CreemPaymentRequestService
 
         $targets = [];
         foreach ($contactIds as $contactId) {
-            $t = $resolver->resolveSendTarget($businessId, null, $contactId);
+            $t = $resolver->resolveSendTarget($businessId, null, $contactId, $sender);
             if ($t['ok'] && $t['contact']) {
                 $targets[] = $t;
             }

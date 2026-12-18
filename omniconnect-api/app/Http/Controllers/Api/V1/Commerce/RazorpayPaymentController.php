@@ -153,7 +153,7 @@ class RazorpayPaymentController extends Controller
             return ApiResponse::success($result, $send ? "Payment request sent to {$delivered} of {$total} contacts." : "Created {$total} payment requests.");
         }
 
-        $target = $this->requests->resolveSendTarget($businessId, $body['conversation_id'] ?? null, $contactIds[0] ?? null);
+        $target = $this->requests->resolveSendTarget($businessId, $body['conversation_id'] ?? null, $contactIds[0] ?? null, $user);
         if (! $target['ok']) {
             return ApiResponse::error($target['error'], 404);
         }
@@ -197,7 +197,7 @@ class RazorpayPaymentController extends Controller
         if ($paymentRequest->status !== PaymentConstants::STATUS_ACTIVE) {
             return ApiResponse::error('Only an active payment request can be sent.', 400);
         }
-        $target = $this->requests->resolveSendTarget($businessId, $body['conversation_id'] ?? null, $body['contact_id'] ?? null);
+        $target = $this->requests->resolveSendTarget($businessId, $body['conversation_id'] ?? null, $body['contact_id'] ?? null, $request->user());
         if (! $target['ok'] || ! $target['conversation']) {
             return ApiResponse::error($target['error'] ?? 'This contact has no WhatsApp conversation yet. Ask them to message you first.', $target['ok'] ? 400 : 404);
         }

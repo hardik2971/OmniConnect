@@ -71,6 +71,15 @@ class ChannelController extends Controller
         return ApiResponse::success($this->channels->format($this->channels->update($c, $data)), 'Saved');
     }
 
+    /** PATCH /channels/whatsapp: switches the main WhatsApp number on or off (administrators). */
+    public function whatsapp(Request $request): JsonResponse
+    {
+        $data = $request->validate(['is_enabled' => 'required|boolean']);
+        $whatsapp = $this->channels->setWhatsappEnabled((bool) $data['is_enabled']);
+
+        return ApiResponse::success($whatsapp, $whatsapp['is_enabled'] ? 'WhatsApp switched on' : 'WhatsApp switched off');
+    }
+
     public function destroy(string $id): JsonResponse
     {
         $this->channels->disconnect(ChannelConnection::where('status', ChannelConnection::CONNECTED)->findOrFail($id));
