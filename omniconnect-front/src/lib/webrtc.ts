@@ -11,6 +11,8 @@
  * Meta's calling stack speaks Opus, which every browser offers by default.
  */
 
+import { translate } from "@/lib/i18n"
+
 const DEFAULT_STUN: RTCIceServer = { urls: ["stun:stun.l.google.com:19302"] }
 
 /** How long to wait for ICE gathering before sending whatever candidates we have. */
@@ -83,17 +85,17 @@ export function describeCallSetupError(error: unknown): { title: string; descrip
   switch (classifyMicError(error)) {
     case "denied":
       return {
-        title: "Microphone blocked",
-        description: "Allow microphone access for this site in your browser's address bar, then try again.",
+        title: translate("Microphone blocked"),
+        description: translate("Allow microphone access for this site in your browser's address bar, then try again."),
       }
     case "unavailable":
-      return { title: "No microphone found", description: "Connect a microphone or headset, then try again." }
+      return { title: translate("No microphone found"), description: translate("Connect a microphone or headset, then try again.") }
     case "insecure":
-      return { title: "Calls need a secure connection", description: "Open OmniConnect over https to use the microphone." }
+      return { title: translate("Calls need a secure connection"), description: translate("Open OmniConnect over https to use the microphone.") }
     case "busy":
-      return { title: "Microphone is busy", description: "Another app is using your microphone. Close it and try again." }
+      return { title: translate("Microphone is busy"), description: translate("Another app is using your microphone. Close it and try again.") }
     default:
-      return { title: "Couldn't set up the call", description: error instanceof Error ? error.message : String(error) }
+      return { title: translate("Couldn't set up the call"), description: error instanceof Error ? error.message : String(error) }
   }
 }
 

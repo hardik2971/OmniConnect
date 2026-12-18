@@ -18,6 +18,7 @@ import { allOrdersApi, shopifyApi, wooApi, type AnyOrder, type OrderSource } fro
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatCurrency, formatDate, timeAgo } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 const SOURCES: Record<OrderSource, { label: string; tone: Tone; page: string }> = {
   own: { label: "WhatsApp and manual", tone: "primary", page: "/commerce/orders" },
@@ -30,6 +31,7 @@ const STATUS = ["open", "completed", "cancelled"]
 
 /** Every order from every store in one list. Each store keeps its own page too. */
 export function AllOrdersView() {
+  const t = useT()
   const currency = useStoreCurrency()
   const shopify = useShopifyStatus()
   const woo = useQuery({ queryKey: ["woocommerce", "status"], queryFn: wooApi.status, staleTime: 60_000 })
@@ -58,13 +60,13 @@ export function AllOrdersView() {
 
   const syncButton = shopify.data?.connected ? (
     s?.needs_permission ? (
-      <ReconnectShopifyButton variant="outline" label="Reconnect Shopify" title="Shopify has to allow reading orders once" />
+      <ReconnectShopifyButton variant="outline" label="Reconnect Shopify" title={t("Shopify has to allow reading orders once")} />
     ) : (
       <Button
         size="sm"
         loading={startSync.isPending || !!s?.syncing}
         onClick={() => startSync.mutate(undefined)}
-        title={`Copies your Shopify orders from the last ${s?.history_days ?? 60} days${s?.last_synced_at ? `. Last copied ${timeAgo(s.last_synced_at)}` : ""}`}
+        title={s?.last_synced_at ? t("Copies your Shopify orders from the last {days} days. Last copied {time}", { days: s?.history_days ?? 60, time: timeAgo(s.last_synced_at) }) : t("Copies your Shopify orders from the last {days} days", { days: s?.history_days ?? 60 })}
       >
         <RefreshCw /> Sync Shopify orders
       </Button>
@@ -75,7 +77,7 @@ export function AllOrdersView() {
     <>
       <PageHeader
         title="All orders"
-        description={`Orders from WhatsApp, the ones you add yourself${shopify.data?.connected ? ", Shopify" : ""}${woo.data?.connected ? ", WooCommerce" : ""}, in one list.`}
+        description={t("Orders from WhatsApp, the ones you add yourself{stores}, in one list.", { stores: `${shopify.data?.connected ? ", Shopify" : ""}${woo.data?.connected ? ", WooCommerce" : ""}` })}
         actions={syncButton}
       />
       <CommerceNav />
@@ -93,7 +95,7 @@ export function AllOrdersView() {
         searchPlaceholder="Search order, customer, phone or email"
         toolbar={
           <>
-            <Select aria-label="Store" value={source} onChange={(e) => setSource(e.target.value as "" | OrderSource)} className="h-9 w-44">
+            <Select aria-label={t("Store")} value={source} onChange={(e) => setSource(e.target.value as "" | OrderSource)} className="h-9 w-44">
               <option value="">All stores</option>
               {(Object.keys(SOURCES) as OrderSource[]).map((k) => (
                 <option key={k} value={k}>
@@ -101,7 +103,7 @@ export function AllOrdersView() {
                 </option>
               ))}
             </Select>
-            <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
+            <Select aria-label={t("Status")} value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
               <option value="">Any status</option>
               {STATUS.map((v) => (
                 <option key={v} value={v}>
@@ -109,7 +111,7 @@ export function AllOrdersView() {
                 </option>
               ))}
             </Select>
-            <Select aria-label="Payment" value={payment} onChange={(e) => setPayment(e.target.value)} className="h-9 w-36">
+            <Select aria-label={t("Payment")} value={payment} onChange={(e) => setPayment(e.target.value)} className="h-9 w-36">
               <option value="">Any payment</option>
               {PAYMENT.map((v) => (
                 <option key={v} value={v}>
@@ -117,7 +119,7 @@ export function AllOrdersView() {
                 </option>
               ))}
             </Select>
-            <Select aria-label="Fulfillment" value={fulfillment} onChange={(e) => setFulfillment(e.target.value)} className="h-9 w-40">
+            <Select aria-label={t("Fulfillment")} value={fulfillment} onChange={(e) => setFulfillment(e.target.value)} className="h-9 w-40">
               <option value="">Any fulfillment</option>
               {FULFILLMENT.map((v) => (
                 <option key={v} value={v}>
@@ -158,21 +160,21 @@ export function AllOrdersView() {
               <div>
                 {o.contact_id ? (
                   <Link href={`/contacts/details?id=${o.contact_id}`} className="hover:underline">
-                    {o.customer_name ?? "Guest"}
+                    {o.customer_name ?? t("Guest")}
                   </Link>
                 ) : (
-                  <p>{o.customer_name ?? "Guest"}</p>
+                  <p>{o.customer_name ?? t("Guest")}</p>
                 )}
                 {(o.email || o.customer_phone) && <p className="text-xs text-muted">{o.email ?? o.customer_phone}</p>}
               </div>
             ),
           },
-          { key: "store", header: "Store", hideOnMobile: true, cell: (o) => <Badge tone={SOURCES[o.source].tone}>{SOURCES[o.source].label}</Badge> },
+          { key: "store", header: "Store", hideOnMobile: true, cell: (o) => <Badge tone={SOURCES[o.source].tone}>{t(SOURCES[o.source].label)}</Badge> },
           {
             key: "items",
             header: "Items",
             hideOnMobile: true,
-            cell: (o) => <span className="text-muted tabular-nums">{o.item_count === 1 ? "1 item" : `${o.item_count} items`}</span>,
+            cell: (o) => <span className="text-muted tabular-nums">{o.item_count === 1 ? t("1 item") : t("{n} items", { n: o.item_count })}</span>,
           },
           {
             key: "total",
@@ -197,22 +199,22 @@ export function AllOrdersView() {
           },
           {
             key: "actions",
-            header: <span className="sr-only">Actions</span>,
+            header: <span className="sr-only">{t("Actions")}</span>,
             className: "text-right",
             cell: (o) =>
               o.source === "shopify" ? (
                 <div className="flex justify-end gap-1">
                   {o.can_fulfil && (
-                    <Button variant="ghost" size="sm" aria-label={`Mark ${o.number ?? "order"} as fulfilled`} title="Mark as fulfilled" onClick={() => setOpen(o.id)}>
+                    <Button variant="ghost" size="sm" aria-label={t("Mark {order} as fulfilled", { order: o.number ?? t("order") })} title={t("Mark as fulfilled")} onClick={() => setOpen(o.id)}>
                       <Truck />
                     </Button>
                   )}
-                  <Button variant="ghost" size="sm" aria-label={`View ${o.number ?? "order"}`} onClick={() => setOpen(o.id)}>
+                  <Button variant="ghost" size="sm" aria-label={t("View {order}", { order: o.number ?? t("order") })} onClick={() => setOpen(o.id)}>
                     <Eye />
                   </Button>
                 </div>
               ) : (
-                <Link href={SOURCES[o.source].page} className={buttonClass("ghost", "sm")} aria-label={`Open ${SOURCES[o.source].label} orders`} title={`Open ${SOURCES[o.source].label} orders`}>
+                <Link href={SOURCES[o.source].page} className={buttonClass("ghost", "sm")} aria-label={t("Open {store} orders", { store: t(SOURCES[o.source].label) })} title={t("Open {store} orders", { store: t(SOURCES[o.source].label) })}>
                   <ArrowUpRight />
                 </Link>
               ),

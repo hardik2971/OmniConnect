@@ -19,12 +19,13 @@ import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
 import { WhatsAppPreview, WaText } from "@/components/templates/whatsapp-preview"
 import { useDebounce } from "@/hooks/use-debounce"
 import { useMutate } from "@/hooks/use-mutate"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { cn, humanize } from "@/lib/utils"
 import type { CatalogTemplate } from "@/types/models"
 
 export function TemplateLibraryView() {
   const router = useRouter()
+  const t = useT()
   const [industry, setIndustry] = useState("")
   const [category, setCategory] = useState("")
   const [search, setSearch] = useState("")
@@ -83,7 +84,7 @@ export function TemplateLibraryView() {
                 industry === i.id ? "border-lagoon bg-lagoon text-white" : "border-border text-muted hover:text-fg",
               )}
             >
-              {humanize(i.name)}
+              {i.id ? humanize(i.name) : t("All industries")}
             </button>
           ))}
         </div>
@@ -100,11 +101,11 @@ export function TemplateLibraryView() {
         <EmptyState title="No templates match" description="Try another industry or clear the search." />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {q.data.items.map((t, i) => {
-            const body = t.components.find((c) => c.type === "BODY")?.text ?? ""
+          {q.data.items.map((tpl, i) => {
+            const body = tpl.components.find((c) => c.type === "BODY")?.text ?? ""
             return (
               <motion.article
-                key={t.id}
+                key={tpl.id}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(i * 0.04, 0.4) }}
@@ -112,19 +113,19 @@ export function TemplateLibraryView() {
                 className="group flex flex-col rounded-[var(--radius-lg)] border border-border bg-surface p-4 shadow-soft hover:shadow-lift"
               >
                 <div className="mb-3 flex items-center justify-between gap-2">
-                  <h3 className="truncate font-sans text-sm font-semibold">{humanize(t.name)}</h3>
-                  {t.category && <Badge tone="accent">{t.category.toLowerCase()}</Badge>}
+                  <h3 className="truncate font-sans text-sm font-semibold">{humanize(tpl.name)}</h3>
+                  {tpl.category && <Badge tone="accent">{tpl.category.toLowerCase()}</Badge>}
                 </div>
-                <button onClick={() => setPreview(t)} className="chat-wall mb-4 flex-1 rounded-xl p-3 text-left">
+                <button onClick={() => setPreview(tpl)} className="chat-wall mb-4 flex-1 rounded-xl p-3 text-left">
                   <span className="block rounded-lg rounded-tl-sm bg-bubble-in p-2.5 text-[13px] leading-snug shadow-soft line-clamp-5">
                     <WaText text={body} />
                   </span>
                 </button>
                 <div className="flex gap-2">
-                  <Button size="sm" className="flex-1" loading={use.isPending && use.variables?.id === t.id} onClick={() => use.mutate(t)}>
+                  <Button size="sm" className="flex-1" loading={use.isPending && use.variables?.id === tpl.id} onClick={() => use.mutate(tpl)}>
                     <Download /> Use template
                   </Button>
-                  <Link href={`/campaigns/templates/new?from=${t.id}`} className={buttonClass("outline", "sm")} aria-label="Customise template">
+                  <Link href={`/campaigns/templates/new?from=${tpl.id}`} className={buttonClass("outline", "sm")} aria-label={t("Customise template")}>
                     <PenLine /> <T>Customise</T>
                   </Link>
                 </div>

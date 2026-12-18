@@ -200,6 +200,7 @@ const EXOTEL_KEYS: KeyField[] = [
 ]
 
 function EditDialog({ c, onClose }: { c: ChannelConnection; onClose: () => void }) {
+  const t = useT()
   const exotel = c.type === "sms" && c.details.provider === "exotel"
   const [v, setV] = useState<Record<string, string>>(() => ({
     name: c.name,
@@ -236,7 +237,7 @@ function EditDialog({ c, onClose }: { c: ChannelConnection; onClose: () => void 
         )}
         {keys.length > 0 && (
           <div className="space-y-3 rounded-xl border border-border p-3">
-            <p className="text-sm text-muted">Replace the keys only if they changed. They are checked and the webhook is registered again.</p>
+            <p className="text-sm text-muted">{t("Replace the keys only if they changed. They are checked and the webhook is registered again.")}</p>
             {keys.map((k) => (
               <Field key={k.key} label={k.label} htmlFor={`ed-${k.key}`}>
                 <Input
@@ -286,7 +287,7 @@ function ConnectionRow({ c }: { c: ChannelConnection }) {
           {c.details.provider === "exotel" && <span className="ml-2 font-normal text-muted">Exotel</span>}
           {!enabled && (
             <Badge tone="warning" className="ml-2">
-              Off
+              <T>Off</T>
             </Badge>
           )}
         </p>
@@ -313,7 +314,7 @@ function ConnectionRow({ c }: { c: ChannelConnection }) {
       <Menu
         portal
         trigger={(p) => (
-          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${c.name}`} loading={remove.isPending} {...p}>
+          <Button variant="ghost" size="icon-sm" aria-label={t("Actions for {name}", { name: c.name })} loading={remove.isPending} {...p}>
             <MoreHorizontal />
           </Button>
         )}
@@ -357,7 +358,7 @@ function WhatsappSwitch({ enabled }: { enabled: boolean }) {
   }
   return (
     <>
-      {!enabled && <Badge tone="warning">Off</Badge>}
+      {!enabled && <Badge tone="warning">{t("Off")}</Badge>}
       <Switch label={enabled ? t("Switch off WhatsApp") : t("Switch on WhatsApp")} checked={enabled} disabled={toggle.isPending} onCheckedChange={change} />
     </>
   )

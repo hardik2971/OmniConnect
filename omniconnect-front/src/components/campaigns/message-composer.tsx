@@ -5,6 +5,7 @@ import { Shuffle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field, Select, Textarea } from "@/components/ui/input"
 import { contactTextProblem, fillSample, vary, wordings } from "@/lib/contact-text"
+import { useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/utils"
 
 export const MESSAGE_LIMIT = 4096
@@ -12,6 +13,7 @@ export const MESSAGE_LIMIT = 4096
 /** The message of a campaign that uses no template: contact fields and wordings that differ per person. */
 export function MessageComposer({ value, onChange, fields }: { value: string; onChange: (v: string) => void; fields: { value: string; label: string }[] }) {
   const box = useRef<HTMLTextAreaElement>(null)
+  const t = useT()
   const count = wordings(value)
 
   /** Puts text at the cursor and selects part of it, ready to be typed over. */
@@ -29,7 +31,7 @@ export function MessageComposer({ value, onChange, fields }: { value: string; on
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <div className="w-52">
-          <Select className="h-9" aria-label="Insert a contact field" value="" onChange={(e) => e.target.value && insert(e.target.value)}>
+          <Select className="h-9" aria-label={t("Insert a contact field")} value="" onChange={(e) => e.target.value && insert(e.target.value)}>
             <option value="">Insert contact field</option>
             {fields.map((f) => (
               <option key={f.value} value={f.value}>
@@ -46,7 +48,7 @@ export function MessageComposer({ value, onChange, fields }: { value: string; on
         error={contactTextProblem(value) ?? undefined}
         hint={
           <span className="flex flex-wrap justify-between gap-2">
-            <span>{count > 1 ? `${formatNumber(count)} different versions. Each person gets one.` : "Write {Hi|Hello} to give people different wordings."}</span>
+            <span>{count > 1 ? t("{count} different versions. Each person gets one.", { count: formatNumber(count) }) : t("Write {Hi|Hello} to give people different wordings.")}</span>
             <span className="tabular-nums">
               {value.length}/{MESSAGE_LIMIT}
             </span>

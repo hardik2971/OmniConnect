@@ -29,8 +29,9 @@ import { useRoles } from "@/store/auth-store"
 import { formatDate } from "@/lib/utils"
 
 export function PlatformIcon({ platform }: { platform: "facebook" | "instagram" | "both" }) {
+  const t = useT()
   if (platform === "instagram") return <Camera className="size-4 shrink-0 text-muted" aria-label="Instagram" />
-  if (platform === "both") return <MessagesSquare className="size-4 shrink-0 text-muted" aria-label="Facebook and Instagram" />
+  if (platform === "both") return <MessagesSquare className="size-4 shrink-0 text-muted" aria-label={t("Facebook and Instagram")} />
   return (
     <span className="w-4 shrink-0 text-center font-display font-bold text-muted" role="img" aria-label="Facebook">
       f
@@ -184,12 +185,12 @@ function RulesTable() {
       searchPlaceholder="Search by name or keyword"
       toolbar={
         <>
-          <Select aria-label="Channel" className="h-9 w-40" value={channel} onChange={(e) => setChannel(e.target.value)}>
+          <Select aria-label={t("Channel")} className="h-9 w-40" value={channel} onChange={(e) => setChannel(e.target.value)}>
             <option value="">All channels</option>
             <option value="facebook">Facebook</option>
             <option value="instagram">Instagram</option>
           </Select>
-          <Select aria-label="Status" className="h-9 w-36" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <Select aria-label={t("Status")} className="h-9 w-36" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Any status</option>
             <option value="active">On</option>
             <option value="paused">Paused</option>
@@ -249,7 +250,7 @@ function RulesTable() {
         },
         {
           key: "menu",
-          header: <span className="sr-only">Actions</span>,
+          header: <span className="sr-only"><T>Actions</T></span>,
           className: "text-right",
           cell: (r) => (
             <Menu
@@ -299,7 +300,7 @@ function ActivityTable() {
       pagination={list.pagination}
       onPageChange={list.setPage}
       toolbar={
-        <Select aria-label="Result" className="h-9 w-44" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <Select aria-label={t("Result")} className="h-9 w-44" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Every comment</option>
           {Object.entries(ACTIVITY).map(([k, v]) => (
             <option key={k} value={k}>

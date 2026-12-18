@@ -29,6 +29,10 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(func
             // Any goal: estimate, pixels, Instant Forms and the Facebook permissions each goal needs.
             Route::post('estimate', [AdBuilderController::class, 'estimate'])->middleware('throttle:60,1');
             Route::get('pixels', [AdBuilderController::class, 'pixels'])->middleware('throttle:30,1');
+            // Who and where: interests, cities and regions, the account's audiences, and placements by goal.
+            Route::get('targeting/search', [AdBuilderController::class, 'searchTargeting'])->middleware('throttle:120,1');
+            Route::get('audiences', [AdBuilderController::class, 'audiences'])->middleware('throttle:30,1');
+            Route::get('placements', [AdBuilderController::class, 'placements']);
             Route::get('permissions', [AdBuilderController::class, 'permissions']);
             Route::get('lead-forms', [AdBuilderController::class, 'leadForms'])->middleware('throttle:30,1');
             Route::post('lead-forms', [AdBuilderController::class, 'storeLeadForm'])->middleware([EnsureEntitlement::class.':access', 'throttle:10,1']);

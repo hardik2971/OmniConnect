@@ -18,6 +18,7 @@ import { useMutate } from "@/hooks/use-mutate"
 import { ApiError, errorMessage } from "@/lib/http"
 import { humanize, timeAgo } from "@/lib/utils"
 import type { DealPriority, SupportTicket, TicketCategory, TicketStatus } from "@/types/crm"
+import { T, useT } from "@/lib/i18n"
 
 export const TICKET_STATUS: Record<TicketStatus, { label: string; tone: Tone }> = {
   open: { label: "Waiting for support", tone: "primary" },
@@ -40,19 +41,20 @@ const MAX_BYTES = 10 * 1024 * 1024
 /** One optional screenshot or PDF. */
 export function AttachmentField({ file, onChange, error }: { file: File | null; onChange: (f: File | null) => void; error?: string }) {
   const [tooBig, setTooBig] = useState(false)
+  const t = useT()
   return (
     <div>
       {file ? (
         <span className="inline-flex max-w-full items-center gap-2 rounded-lg bg-surface-2 px-3 py-1.5 text-sm">
           <Paperclip className="size-4 shrink-0 text-muted" />
           <span className="truncate">{file.name}</span>
-          <button type="button" aria-label="Remove file" onClick={() => onChange(null)} className="text-muted hover:text-fg">
+          <button type="button" aria-label={t("Remove file")} onClick={() => onChange(null)} className="text-muted hover:text-fg">
             <X className="size-4" />
           </button>
         </span>
       ) : (
         <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm text-muted focus-within:border-primary hover:border-primary/50 hover:text-fg">
-          <Paperclip className="size-4" /> Attach an image or PDF
+          <Paperclip className="size-4" /> <T>Attach an image or PDF</T>
           <input
             type="file"
             accept={ACCEPT}
@@ -65,7 +67,7 @@ export function AttachmentField({ file, onChange, error }: { file: File | null; 
           />
         </label>
       )}
-      {(tooBig || error) && <p className="mt-1.5 text-xs text-danger">{tooBig ? "Choose a file up to 10 MB." : error}</p>}
+      {(tooBig || error) && <p className="mt-1.5 text-xs text-danger">{tooBig ? t("Choose a file up to 10 MB.") : error && t(error)}</p>}
     </div>
   )
 }
@@ -74,6 +76,7 @@ function NewTicketDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter()
   const [form, setForm] = useState<TicketBody>({ subject: "", category: "general", priority: "medium", body: "", attachment: null })
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const tr = useT()
   const create = useMutate(supportTicketsApi.create, {
     success: "Ticket sent",
     invalidate: [["support-tickets"]],
@@ -118,7 +121,7 @@ function NewTicketDialog({ onClose }: { onClose: () => void }) {
       >
         {errors.form && (
           <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger sm:col-span-2">
-            {errors.form}
+            {tr(errors.form)}
           </p>
         )}
         <Field label="Subject" required htmlFor="tk-subject" error={errors.subject} className="sm:col-span-2">
@@ -159,6 +162,7 @@ export function TicketsView() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
   const [creating, setCreating] = useState(false)
+  const tr = useT()
   const debounced = useDebounce(search.trim(), 300)
   const q = useQuery({
     queryKey: ["support-tickets", { status, page, debounced }],
@@ -222,9 +226,9 @@ export function TicketsView() {
               </span>
             ),
           },
-          { key: "category", header: "Topic", hideOnMobile: true, cell: (t) => <span className="text-muted">{TICKET_CATEGORY[t.category]}</span> },
-          { key: "priority", header: "Priority", hideOnMobile: true, cell: (t) => <Badge tone={t.priority === "high" ? "danger" : "neutral"}>{humanize(t.priority)}</Badge> },
-          { key: "status", header: "Status", cell: (t) => <Badge tone={TICKET_STATUS[t.status].tone}>{TICKET_STATUS[t.status].label}</Badge> },
+          { key: "category", header: "Topic", hideOnMobile: true, cell: (t) => <span className="text-muted">{tr(TICKET_CATEGORY[t.category])}</span> },
+          { key: "priority", header: "Priority", hideOnMobile: true, cell: (t) => <Badge tone={t.priority === "high" ? "danger" : "neutral"}>{tr(humanize(t.priority))}</Badge> },
+          { key: "status", header: "Status", cell: (t) => <Badge tone={TICKET_STATUS[t.status].tone}>{tr(TICKET_STATUS[t.status].label)}</Badge> },
           { key: "updated", header: "Last reply", hideOnMobile: true, cell: (t) => <span className="text-muted">{timeAgo(t.last_reply_at ?? t.created_at)}</span> },
         ]}
       />

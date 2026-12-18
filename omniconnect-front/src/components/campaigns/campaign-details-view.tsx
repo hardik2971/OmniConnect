@@ -26,28 +26,30 @@ import { exampleText } from "@/components/campaigns/message-composer"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { browserTimezone } from "@/lib/timezones"
+import { T, translate, useT } from "@/lib/i18n"
 import { cn, formatDate, formatNumber, humanize } from "@/lib/utils"
 import type { Campaign, CampaignRecipient } from "@/types/models"
 
 /** Per channel of a campaign on several channels: who it reached, and who was passed on. */
 function ChannelBreakdown({ c }: { c: Campaign }) {
+  const t = useT()
   const stats = new Map((c.channel_stats?.channels ?? []).map((s) => [s.key, s]))
   return (
     <Card className="mb-6">
       <CardHeader
         title="By channel"
-        description={`Tried in this order. ${formatNumber(c.channel_stats?.via_fallback ?? 0)} reached through a fallback channel.`}
+        description={t("Tried in this order. {count} reached through a fallback channel.", { count: formatNumber(c.channel_stats?.via_fallback ?? 0) })}
       />
       <CardBody className="overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted">
             <tr className="border-b border-border">
-              <th className="px-4 py-2 font-medium">Channel</th>
-              <th className="px-4 py-2 text-right font-medium">Sent</th>
-              <th className="px-4 py-2 text-right font-medium">Delivered</th>
-              <th className="px-4 py-2 text-right font-medium">Read</th>
-              <th className="px-4 py-2 text-right font-medium">Failed</th>
-              <th className="px-4 py-2 text-right font-medium">Skipped</th>
+              <th className="px-4 py-2 font-medium"><T>Channel</T></th>
+              <th className="px-4 py-2 text-right font-medium"><T>Sent</T></th>
+              <th className="px-4 py-2 text-right font-medium"><T>Delivered</T></th>
+              <th className="px-4 py-2 text-right font-medium"><T>Read</T></th>
+              <th className="px-4 py-2 text-right font-medium"><T>Failed</T></th>
+              <th className="px-4 py-2 text-right font-medium"><T>Skipped</T></th>
             </tr>
           </thead>
           <tbody>
@@ -60,7 +62,7 @@ function ChannelBreakdown({ c }: { c: Campaign }) {
                     <span className="flex items-center gap-2">
                       <span className="w-4 text-xs tabular-nums text-muted">{i + 1}</span>
                       <Icon className="size-4 text-muted" />
-                      <span className="font-medium">{ch.name ?? "Removed channel"}</span>
+                      <span className="font-medium">{ch.name ?? t("Removed channel")}</span>
                       <span className="text-xs text-muted">{label}</span>
                       {!ch.available && <span className="text-xs text-warning">{reasonLabel(ch.reason)}</span>}
                     </span>
@@ -84,7 +86,7 @@ function ChannelBreakdown({ c }: { c: Campaign }) {
 function attemptsNote(r: CampaignRecipient, names: Map<string, string>): string | null {
   const passed = (r.attempts ?? []).filter((a) => a.outcome !== "sent")
   if (!passed.length) return null
-  return passed.map((a) => `${names.get(a.channel ?? "") ?? channelMeta(a.channel_type).label}: ${a.reason ? reasonLabel(a.reason) : (a.error_message ?? "failed")}`).join("; ")
+  return passed.map((a) => `${names.get(a.channel ?? "") ?? channelMeta(a.channel_type).label}: ${a.reason ? reasonLabel(a.reason) : (a.error_message ?? translate("failed"))}`).join("; ")
 }
 
 export function CampaignDetailsView() {
@@ -92,6 +94,7 @@ export function CampaignDetailsView() {
   const [group, setGroup] = useState<"sent" | "not_sent">("sent")
   const [scheduling, setScheduling] = useState(false)
   const [when, setWhen] = useState("")
+  const t = useT()
   const q = useQuery({
     queryKey: ["campaigns", id],
     queryFn: () => campaignsApi.get(id),
@@ -116,7 +119,7 @@ export function CampaignDetailsView() {
     onSuccess: () => setScheduling(false),
   })
 
-  if (!id) return <ErrorState error={new Error("No campaign selected. Open one from the campaigns list.")} />
+  if (!id) return <ErrorState error={new Error(t("No campaign selected. Open one from the campaigns list."))} />
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   const c = q.data
   const written = c?.reach_method === "session_message" ? (c.message_body ?? "") : null
@@ -129,8 +132,8 @@ export function CampaignDetailsView() {
     <>
       <PageHeader
         back="/campaigns"
-        title={q.isLoading ? <Skeleton className="h-8 w-64" /> : c?.name || "Untitled campaign"}
-        description={c ? `${c.drip ? `Drip ${c.drip.name}` : written !== null ? "Written message" : `Template ${c.message_template?.name ?? "—"}`}, audience: ${audienceLabel(c)}` : undefined}
+        title={q.isLoading ? <Skeleton className="h-8 w-64" /> : c?.name || t("Untitled campaign")}
+        description={c ? t("{message}, audience: {audience}", { message: c.drip ? t("Drip {name}", { name: c.drip.name }) : written !== null ? t("Written message") : t("Template {name}", { name: c.message_template?.name ?? "—" }), audience: audienceLabel(c) }) : undefined}
         actions={
           c && (
             <>
@@ -157,7 +160,7 @@ export function CampaignDetailsView() {
               )}
               {(c.failed_count ?? 0) > 0 && (
                 <Button variant="outline" loading={resendFailed.isPending} onClick={() => resendFailed.mutate(undefined)}>
-                  <RotateCw /> Retry {formatNumber(c.failed_count)} failed
+                  <RotateCw /> {t("Retry {count} failed", { count: formatNumber(c.failed_count) })}
                 </Button>
               )}
             </>
@@ -169,9 +172,9 @@ export function CampaignDetailsView() {
         <Card className="mb-6">
           <CardBody className="space-y-2">
             <p className="flex justify-between text-sm">
-              <span className="font-medium">Sending now</span>
+              <span className="font-medium"><T>Sending now</T></span>
               <span className="text-muted tabular-nums">
-                {formatNumber(Math.min(handled, total))} of {formatNumber(total)}
+                {t("{count} of {total}", { count: formatNumber(Math.min(handled, total)), total: formatNumber(total) })}
               </span>
             </p>
             <Progress value={total ? Math.min(100, (handled / total) * 100) : 0} />
@@ -181,7 +184,7 @@ export function CampaignDetailsView() {
 
       <div className={cn("mb-6 grid gap-6", templateId || written ? "lg:grid-cols-2 xl:grid-cols-[1.4fr_1fr_300px]" : "lg:grid-cols-[1.4fr_1fr]")}>
         <Card>
-          <CardHeader title="Delivery" description={`${formatNumber(c?.total_recipients)} recipients`} />
+          <CardHeader title="Delivery" description={t("{count} recipients", { count: formatNumber(c?.total_recipients) })} />
           <CardBody>{c ? <CampaignFunnel c={c} /> : <Skeleton className="h-48" />}</CardBody>
         </Card>
         <Card>
@@ -189,29 +192,29 @@ export function CampaignDetailsView() {
           <CardBody>
             {c ? (
               <dl className="grid grid-cols-2 gap-y-3 text-sm">
-                <dt className="text-muted">Type</dt>
-                <dd>{c.campaign_type === "drip" ? "Drip series" : "One-time broadcast"}</dd>
-                <dt className="text-muted">Audience</dt>
+                <dt className="text-muted"><T>Type</T></dt>
+                <dd>{t(c.campaign_type === "drip" ? "Drip series" : "One-time broadcast")}</dd>
+                <dt className="text-muted"><T>Audience</T></dt>
                 <dd>{audienceLabel(c)}</dd>
-                <dt className="text-muted">Channels</dt>
-                <dd>{(c.channels ?? []).map((ch) => ch.name ?? "Removed channel").join(", then ") || "WhatsApp"}</dd>
+                <dt className="text-muted"><T>Channels</T></dt>
+                <dd>{(c.channels ?? []).map((ch) => ch.name ?? t("Removed channel")).join(t(", then ")) || "WhatsApp"}</dd>
                 {c.fallback_after_minutes ? (
                   <>
-                    <dt className="text-muted">Undelivered after</dt>
-                    <dd>{formatNumber(c.fallback_after_minutes)} minutes, next channel</dd>
+                    <dt className="text-muted"><T>Undelivered after</T></dt>
+                    <dd>{t("{count} minutes, next channel", { count: formatNumber(c.fallback_after_minutes) })}</dd>
                   </>
                 ) : null}
-                <dt className="text-muted">Language</dt>
+                <dt className="text-muted"><T>Language</T></dt>
                 <dd>{c.template_language ?? c.message_template?.language ?? "—"}</dd>
-                <dt className="text-muted">Scheduled for</dt>
+                <dt className="text-muted"><T>Scheduled for</T></dt>
                 <dd>{formatDate(c.scheduled_at, true)}</dd>
-                <dt className="text-muted">Started</dt>
+                <dt className="text-muted"><T>Started</T></dt>
                 <dd>{formatDate(c.started_at, true)}</dd>
-                <dt className="text-muted">Completed</dt>
+                <dt className="text-muted"><T>Completed</T></dt>
                 <dd>{formatDate(c.completed_at, true)}</dd>
-                <dt className="text-muted">Skipped</dt>
+                <dt className="text-muted"><T>Skipped</T></dt>
                 <dd>{formatNumber(c.skipped_count)}</dd>
-                <dt className="text-muted">Link clicks</dt>
+                <dt className="text-muted"><T>Link clicks</T></dt>
                 <dd>{formatNumber(c.website_clicks ?? 0)}</dd>
               </dl>
             ) : (
@@ -221,7 +224,7 @@ export function CampaignDetailsView() {
         </Card>
         {written && (
           <Card className="lg:max-xl:col-span-2">
-            <CardHeader title="Message" description={`${formatNumber(written.length)} characters`} action={<CopyButton value={written} />} />
+            <CardHeader title="Message" description={t("{count} characters", { count: formatNumber(written.length) })} action={<CopyButton value={written} />} />
             <CardBody className="space-y-4">
               <p className="whitespace-pre-wrap break-words rounded-lg bg-surface-2 p-3 text-sm">{written}</p>
               <WhatsAppPreview components={[{ type: "BODY", text: exampleText(written, 0) }]} />
@@ -237,7 +240,7 @@ export function CampaignDetailsView() {
               ) : template.data ? (
                 <WhatsAppPreview components={template.data.components} />
               ) : (
-                <p className="text-sm text-muted">This template was deleted.</p>
+                <p className="text-sm text-muted"><T>This template was deleted.</T></p>
               )}
             </CardBody>
           </Card>
@@ -246,7 +249,7 @@ export function CampaignDetailsView() {
 
       {c && multi && <ChannelBreakdown c={c} />}
 
-      <h2 className="mb-3 text-lg font-semibold">Recipients</h2>
+      <h2 className="mb-3 text-lg font-semibold"><T>Recipients</T></h2>
       <DataTable<CampaignRecipient>
         rows={recipients.items}
         rowKey={(r) => r.contact_id}
@@ -268,8 +271,8 @@ export function CampaignDetailsView() {
               recipients.setPage(1)
             }}
             items={[
-              { value: "sent", label: `Sent${counts ? ` (${formatNumber(counts.sent)})` : ""}` },
-              { value: "not_sent", label: `Not sent${counts ? ` (${formatNumber(counts.not_sent)})` : ""}` },
+              { value: "sent", label: counts ? t("Sent ({count})", { count: formatNumber(counts.sent) }) : "Sent" },
+              { value: "not_sent", label: counts ? t("Not sent ({count})", { count: formatNumber(counts.not_sent) }) : "Not sent" },
             ]}
           />
         }
@@ -315,7 +318,7 @@ export function CampaignDetailsView() {
               r.status === "failed" ? (
                 <span className="flex items-center gap-2">
                   <span className="max-w-[220px] truncate text-xs text-danger" title={r.error_message ?? undefined}>
-                    {r.error_message ?? "Failed"}
+                    {r.error_message ?? t("Failed")}
                   </span>
                   <Button variant="ghost" size="sm" onClick={() => resendOne.mutate(r.contact_id)}>
                     Retry
@@ -323,11 +326,11 @@ export function CampaignDetailsView() {
                 </span>
               ) : r.status === "skipped" ? (
                 <span className="text-xs text-muted" title={attemptsNote(r, names) ?? undefined}>
-                  {r.skip_reason === "window_closed" ? "Didn't write in the last 24 hours" : reasonLabel(r.skip_reason) || humanize(r.skip_reason ?? "skipped")}
+                  {r.skip_reason === "window_closed" ? t("Didn't write in the last 24 hours") : reasonLabel(r.skip_reason) || t(humanize(r.skip_reason ?? "skipped"))}
                 </span>
               ) : attemptsNote(r, names) ? (
                 <span className="block max-w-[260px] truncate text-xs text-muted" title={attemptsNote(r, names) ?? undefined}>
-                  Fallback. {attemptsNote(r, names)}
+                  {t("Fallback.")} {attemptsNote(r, names)}
                 </span>
               ) : null,
           },
@@ -350,7 +353,7 @@ export function CampaignDetailsView() {
           </>
         }
       >
-        <Field label="Send at" hint={`Your time zone: ${browserTimezone()}`}>
+        <Field label="Send at" hint={t("Your time zone: {zone}", { zone: browserTimezone() })}>
           <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
         </Field>
       </Dialog>

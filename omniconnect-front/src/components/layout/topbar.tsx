@@ -47,7 +47,7 @@ function NotificationBell() {
     <Menu
       className="w-80"
       trigger={(p) => (
-        <Button variant="ghost" size="icon" aria-label={`Notifications${n ? `, ${n} unread` : ""}`} {...p}>
+        <Button variant="ghost" size="icon" aria-label={n ? t("Notifications, {n} unread", { n }) : "Notifications"} {...p}>
           <span className="relative flex">
             <Bell />
             {n > 0 && (
@@ -112,7 +112,7 @@ function UserMenu() {
         <button {...p} className="flex items-center gap-2 rounded-full p-0.5 pr-2 transition-colors hover:bg-surface-2" aria-label={t("Account menu")}>
           <Avatar name={user?.name} src={user?.avatar_url ?? user?.profile_picture} size={32} />
           <span className="hidden text-left md:block">
-            <span className="block max-w-[140px] truncate text-[13px] font-medium leading-tight">{user?.name ?? "Account"}</span>
+            <span className="block max-w-[140px] truncate text-[13px] font-medium leading-tight">{user?.name ?? t("Account")}</span>
             <span className="block text-[11px] leading-tight text-muted">{t(ROLE_LABELS[roles[0] ?? ""] ?? "Member")}</span>
           </span>
         </button>

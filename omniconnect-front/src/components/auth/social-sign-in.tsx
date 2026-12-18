@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
+import { T, translate, useT } from "@/lib/i18n"
 import { Button } from "@/components/ui/button"
 import { authApi } from "@/api/auth.api"
 import { env } from "@/lib/env"
@@ -75,6 +76,7 @@ function useFinish(next?: string | null) {
 }
 
 function GoogleButton({ mode, onToken }: { mode: "signin" | "signup"; onToken: (credential: string) => void }) {
+  const t = useT()
   const ref = useRef<HTMLDivElement>(null)
   const cb = useRef(onToken)
   useEffect(() => {
@@ -97,12 +99,12 @@ function GoogleButton({ mode, onToken }: { mode: "signin" | "signup"; onToken: (
           width: Math.min(400, Math.max(200, ref.current.offsetWidth)),
         })
       })
-      .catch((e) => toast.error(errorMessage(e)))
+      .catch((e) => toast.error(translate(errorMessage(e))))
     return () => {
       cancelled = true
     }
   }, [mode])
-  return <div ref={ref} className="flex min-h-11 w-full justify-center" aria-label="Continue with Google" />
+  return <div ref={ref} className="flex min-h-11 w-full justify-center" aria-label={t("Continue with Google")} />
 }
 
 function FacebookMark() {
@@ -145,7 +147,7 @@ export function SocialSignIn({
     try {
       finish(await call())
     } catch (e) {
-      toast.error(errorMessage(e))
+      toast.error(translate(errorMessage(e)))
     } finally {
       setBusy(null)
     }
@@ -156,7 +158,7 @@ export function SocialSignIn({
     try {
       sessionStorage.setItem(STATE_KEY, JSON.stringify({ state, provider: "facebook", next: next ?? null, ...extra() }))
     } catch {
-      return toast.error("Allow site storage in your browser to sign in with Facebook.")
+      return toast.error(translate("Allow site storage in your browser to sign in with Facebook."))
     }
     const url = new URL(`https://www.facebook.com/${socialConfig.facebookVersion}/dialog/oauth`)
     url.search = new URLSearchParams({
@@ -200,7 +202,7 @@ export function SocialSignIn({
           {busy !== "apple" && <AppleMark />} Continue with Apple
         </Button>
       )}
-      {busy === "google" && <p className="text-center text-xs text-muted">Signing you in with Google…</p>}
+      {busy === "google" && <p className="text-center text-xs text-muted"><T>Signing you in with Google…</T></p>}
     </div>
   )
 }
@@ -225,7 +227,7 @@ export function useSocialRedirectResult(next?: string | null) {
       setPending(true)
       call()
         .then(finish)
-        .catch((e) => toast.error(errorMessage(e)))
+        .catch((e) => toast.error(translate(errorMessage(e))))
         .finally(() => setPending(false))
     }
 
@@ -240,8 +242,8 @@ export function useSocialRedirectResult(next?: string | null) {
         /* ignore */
       }
       clean()
-      if (!fbToken) return void toast.error("Facebook sign-in was cancelled.")
-      if (!saved.state || saved.state !== hash.get("state")) return void toast.error("Facebook sign-in expired. Try again.")
+      if (!fbToken) return void toast.error(translate("Facebook sign-in was cancelled."))
+      if (!saved.state || saved.state !== hash.get("state")) return void toast.error(translate("Facebook sign-in expired. Try again."))
       go(() => authApi.facebook({ access_token: fbToken, ...(saved.business_name ? { business_name: saved.business_name } : {}) }))
       return
     }
@@ -254,7 +256,7 @@ export function useSocialRedirectResult(next?: string | null) {
     }
     if (url.searchParams.get("error") === "apple_signin_failed") {
       clean()
-      toast.error("Apple sign-in failed. Try again.")
+      toast.error(translate("Apple sign-in failed. Try again."))
     }
   }, [finish, next])
 

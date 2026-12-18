@@ -5,10 +5,12 @@ namespace App\Services\Ads;
 use App\Exceptions\WhatsAppException;
 use App\Jobs\Ads\FetchMetaLead;
 use App\Models\AdLead;
+use App\Models\BusinessUser;
 use App\Models\Contact;
 use App\Models\MetaLeadForm;
 use App\Services\Connectors\ConnectorException;
 use App\Services\Connectors\MetaPagesService;
+use App\Services\Notifications\NotificationService;
 use App\Services\Shopify\ShopifyPhone;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use Illuminate\Support\Carbon;
@@ -70,7 +72,13 @@ class MetaLeadFormService
         return $form;
     }
 
-    /** Fetches new leads of a form from Meta. Returns how many were new. */
+    /** Pages of 100 leads read in one run; a form with more goes on from the same place in the next run. */
+    public const PAGES_PER_RUN = 10;
+
+    /**
+     * Fetches new leads of a form from Meta. Returns how many were new. A run reads at most PAGES_PER_RUN pages: when
+     * more are left, Meta's cursor is kept and the watermark stays where it was, so the next run reads the rest.
+     */
     public function sync(MetaLeadForm $form): int
     {
         try {
@@ -80,12 +88,29 @@ class MetaLeadFormService
                 // A little overlap: a lead is only stored once.
                 $query['filtering'] = json_encode([['field' => 'time_created', 'operator' => 'GREATER_THAN', 'value' => $form->leads_synced_at->copy()->subMinutes(10)->getTimestamp()]]);
             }
-            $started = now();
-            $new = 0;
-            for ($i = 0; $i < 10; $i++) {
-                $res = $this->call($page, 'GET', $form->form_id.'/leads', $query);
+            $resuming = (bool) $form->leads_cursor;
+            if ($resuming) {
+                $query['after'] = $form->leads_cursor;
+            }
+            // The watermark this pass moves to once it has read everything: when the pass began, not when it ended.
+            $started = $resuming && $form->leads_pass_started_at ? $form->leads_pass_started_at : now();
+            $new = [];
+            $after = null;
+            for ($i = 0; $i < self::PAGES_PER_RUN; $i++) {
+                try {
+                    $res = $this->call($page, 'GET', $form->form_id.'/leads', $query);
+                } catch (WhatsAppException $e) {
+                    if ($resuming && $i === 0 && $e->metaCode !== 190) {
+                        // The kept cursor may have run out: the next run starts again from the watermark (nothing is skipped).
+                        $form->update(['leads_cursor' => null, 'leads_pass_started_at' => null]);
+                    }
+                    throw $e;
+                }
                 foreach ($res['data'] ?? [] as $lead) {
-                    $new += (int) $this->store($form, $lead)->wasRecentlyCreated;
+                    $stored = $this->store($form, $lead);
+                    if ($stored->wasRecentlyCreated) {
+                        $new[] = $stored;
+                    }
                 }
                 $after = isset($res['paging']['next']) ? ($res['paging']['cursors']['after'] ?? null) : null;
                 if (! $after) {
@@ -93,9 +118,12 @@ class MetaLeadFormService
                 }
                 $query['after'] = $after;
             }
-            $form->update(['leads_synced_at' => $started, 'last_error' => null]);
+            $form->update($after
+                ? ['leads_cursor' => mb_substr((string) $after, 0, 512), 'leads_pass_started_at' => $started, 'last_error' => null]
+                : ['leads_synced_at' => $started, 'leads_cursor' => null, 'leads_pass_started_at' => null, 'last_error' => null]);
+            $this->announce($form, $new);
 
-            return $new;
+            return count($new);
         } catch (WhatsAppException|ConnectorException $e) {
             $form->update(['last_error' => mb_substr($e->getMessage(), 0, 1000)]);
             throw $e;
@@ -106,8 +134,58 @@ class MetaLeadFormService
     public function fetch(MetaLeadForm $form, string $leadgenId): AdLead
     {
         $page = $this->pages->find($form->page_id);
+        $lead = $this->store($form, $this->call($page, 'GET', $leadgenId, ['fields' => self::LEAD_FIELDS]));
+        if ($lead->wasRecentlyCreated) {
+            $this->announce($form, [$lead]);
+        }
 
-        return $this->store($form, $this->call($page, 'GET', $leadgenId, ['fields' => self::LEAD_FIELDS]));
+        return $lead;
+    }
+
+    /** Whether the Instant Form is one of this Page's. A form Meta won't show with the Page's token is not. */
+    public function onPage(string $pageId, string $formId): bool
+    {
+        $page = $this->pages->find($pageId);
+        try {
+            $res = $this->call($page, 'GET', $formId, ['fields' => 'id,page']);
+        } catch (WhatsAppException $e) {
+            if ($e->metaCode === 190) {
+                throw $e;
+            }
+
+            return false;
+        }
+
+        return (string) ($res['page']['id'] ?? '') === (string) $page['id'];
+    }
+
+    /**
+     * Tells the people who handle leads (owners, administrators, contact managers, operators) about new leads. Leads
+     * left before the form came here (the first check of a form already in use) are brought in quietly.
+     *
+     * @param  list<AdLead>  $leads
+     */
+    private function announce(MetaLeadForm $form, array $leads): void
+    {
+        $since = $form->created_at;
+        $leads = array_values(array_filter($leads, fn (AdLead $l) => ! $since || ! $l->referred_at || $l->referred_at->greaterThanOrEqualTo($since)));
+        if (! $leads) {
+            return;
+        }
+        rescue(function () use ($form, $leads) {
+            $roles = ['owner', 'administrator', 'contact_manager', 'operator'];
+            $to = BusinessUser::where('business_id', $form->business_id)->where('is_active', true)->whereNotNull('accepted_at')->get()
+                ->filter(fn (BusinessUser $m) => array_intersect((array) $m->roles, $roles))->pluck('user_id')->values()->all();
+            if (! $to) {
+                return;
+            }
+            $name = $form->name ?: 'an Instant Form';
+            $one = count($leads) === 1 ? $leads[0] : null;
+            app(NotificationService::class)->notify($form->business_id, $to, 'system',
+                $one ? "New lead from $name" : count($leads)." new leads from $name",
+                $one ? ($one->name ?: $one->phone ?: $one->email ?: 'Someone left their details.') : 'Open the leads list to see them.',
+                ['link' => '/contacts/leads', 'form_id' => $form->form_id]);
+        }, report: true);
     }
 
     /** Leads from the Page webhook: one job per workspace that collects from the form. */

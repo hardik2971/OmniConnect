@@ -1,4 +1,5 @@
 import { subscriptionsApi, type CheckoutResult } from "@/api/billing.api"
+import { translate } from "@/lib/i18n"
 
 interface RazorpayResponse {
   razorpay_payment_id: string
@@ -41,7 +42,7 @@ export async function startCheckout(res: CheckoutResult, prefill?: { email?: str
           key: res.razorpay_key_id,
           subscription_id: subId,
           name: "OmniConnect",
-          description: "Subscription",
+          description: translate("Subscription"),
           prefill: { email: prefill?.email ?? undefined, name: prefill?.name ?? undefined },
           handler: (r: RazorpayResponse) => {
             subscriptionsApi

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { errorMessage } from "@/lib/http"
 import { cn } from "@/lib/utils"
+import { T, useT } from "@/lib/i18n"
 import type { UploadedMedia } from "@/types/models"
 
 const ACCEPT: Record<string, string | undefined> = { IMAGE: "image/jpeg,image/png", VIDEO: "video/mp4,video/3gpp" }
@@ -27,16 +28,17 @@ export function MediaField({
   label: string
   folder?: string
 }) {
+  const t = useT()
   const [busy, setBusy] = useState(false)
   return (
     <div className="flex gap-2">
       <Input className="min-w-0 flex-1" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} placeholder="https://" />
       <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-[10px] border border-border px-3 text-sm focus-within:border-primary hover:bg-surface-2">
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Upload
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} <T>Upload</T>
         <input
           type="file"
           className="sr-only"
-          aria-label={`Upload ${label.toLowerCase()}`}
+          aria-label={t("Upload {name}", { name: t(label).toLowerCase() })}
           accept={format ? ACCEPT[format] : undefined}
           disabled={busy}
           onChange={async (e) => {
@@ -70,6 +72,7 @@ function kindOf(m: Pick<UploadedMedia, "media_type" | "mime_type">): keyof typeo
 
 /** A stored file shown as a small chip with an optional remove button. */
 export function AttachmentChip({ media, onRemove, className }: { media: UploadedMedia; onRemove?: () => void; className?: string }) {
+  const t = useT()
   const Icon = KIND_ICON[kindOf(media)]
   return (
     <span className={cn("inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-2 py-1 text-xs", className)}>
@@ -79,10 +82,10 @@ export function AttachmentChip({ media, onRemove, className }: { media: Uploaded
       ) : (
         <Icon className="size-3.5 shrink-0 text-muted" />
       )}
-      <span className="min-w-0 truncate">{media.file_name || "File"}</span>
+      <span className="min-w-0 truncate">{media.file_name || <T>File</T>}</span>
       {!!media.size && <span className="shrink-0 text-muted">{formatBytes(media.size)}</span>}
       {onRemove && (
-        <button type="button" onClick={onRemove} aria-label="Remove the file" className="shrink-0 rounded p-0.5 text-muted hover:text-fg">
+        <button type="button" onClick={onRemove} aria-label={t("Remove the file")} className="shrink-0 rounded p-0.5 text-muted hover:text-fg">
           <X className="size-3" />
         </button>
       )}
@@ -133,7 +136,7 @@ export function AttachmentField({
           onClick={() => input.current?.click()}
           className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[10px] border border-dashed border-border text-sm text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-60"
         >
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />} Attach an image, video or document
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />} <T>Attach an image, video or document</T>
         </button>
       )}
       <input

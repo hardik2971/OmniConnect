@@ -14,7 +14,7 @@ import { confirm } from "@/components/shared/confirm"
 import { ResourceFormDialog, type FieldDef } from "@/components/shared/resource-form"
 import { AutomationsNav } from "@/components/automations/automations-nav"
 import { useMutate } from "@/hooks/use-mutate"
-import { T } from "@/lib/i18n"
+import { T, translate, useT } from "@/lib/i18n"
 import { formatNumber, humanize, timeAgo } from "@/lib/utils"
 import type { WhatsAppFlow } from "@/types/models"
 
@@ -27,13 +27,14 @@ const TEST_FIELDS: FieldDef[] = [
 ]
 
 export function WhatsAppFlowsView() {
+  const t = useT()
   const router = useRouter()
   const edit = (r: WhatsAppFlow) => router.push(`${EDITOR}?id=${r.id}`)
   const [testing, setTesting] = useState<WhatsAppFlow | null>(null)
   const answers = (r: WhatsAppFlow) => `/automations/whatsapp-flows/answers?id=${r.id}`
   const duplicate = useMutate((id: string) => whatsappFlowsApi.duplicate(id), { success: "Copied as a draft", invalidate: [["whatsapp-flows"]] })
   const test = useMutate((v: { id: string; body: { phone: string; body: string; button_text?: string | null } }) => whatsappFlowsApi.test(v.id, v.body), { success: "Test form sent" })
-  const sync = useMutate(() => whatsappFlowsApi.sync(), { success: (r) => `Synced ${r?.synced ?? 0} flows from Meta`, invalidate: [["whatsapp-flows"]] })
+  const sync = useMutate(() => whatsappFlowsApi.sync(), { success: (r) => translate("Synced {count} flows from Meta", { count: r?.synced ?? 0 }), invalidate: [["whatsapp-flows"]] })
   const publish = useMutate((id: string) => whatsappFlowsApi.update(id, { status: "PUBLISHED" }), { success: "Flow published", invalidate: [["whatsapp-flows"]] })
   return (
     <>
@@ -69,7 +70,7 @@ export function WhatsAppFlowsView() {
             icon: <Send />,
             hidden: r.status !== "DRAFT",
             onSelect: async () => {
-              if (await confirm({ title: `Publish ${r.name}?`, description: "Published flows can be sent to customers but can no longer be edited.", confirmLabel: "Publish" }))
+              if (await confirm({ title: t("Publish {name}?", { name: r.name }), description: "Published flows can be sent to customers but can no longer be edited.", confirmLabel: "Publish" }))
                 publish.mutate(r.id)
             },
           },
@@ -77,7 +78,7 @@ export function WhatsAppFlowsView() {
             label: "Open preview",
             icon: <ExternalLink />,
             hidden: !r.preview_url,
-            onSelect: () => (r.preview_url ? window.open(r.preview_url, "_blank", "noopener") : toast.error("No preview available")),
+            onSelect: () => (r.preview_url ? window.open(r.preview_url, "_blank", "noopener") : toast.error(t("No preview available"))),
           },
         ]}
         empty={{ title: "No forms yet", description: "Make a form here, or sync the ones you built in Meta." }}
@@ -91,7 +92,7 @@ export function WhatsAppFlowsView() {
               <span className="flex flex-wrap gap-1">
                 {(r.categories ?? []).map((c) => (
                   <Badge key={c} tone="accent">
-                    {humanize(c.toLowerCase())}
+                    {t(humanize(c.toLowerCase()))}
                   </Badge>
                 ))}
               </span>
@@ -102,7 +103,7 @@ export function WhatsAppFlowsView() {
             key: "answers",
             header: "Answers",
             cell: (r) => (
-              <Link href={answers(r)} onClick={(e) => e.stopPropagation()} className="font-medium tabular-nums text-primary hover:underline" aria-label={`Answers to ${r.name}`}>
+              <Link href={answers(r)} onClick={(e) => e.stopPropagation()} className="font-medium tabular-nums text-primary hover:underline" aria-label={t("Answers to {name}", { name: r.name })}>
                 {formatNumber(r.submissions_count ?? 0)}
               </Link>
             ),
@@ -113,7 +114,7 @@ export function WhatsAppFlowsView() {
       <ResourceFormDialog
         open={!!testing}
         onClose={() => setTesting(null)}
-        title={`Send a test: ${testing?.name ?? ""}`}
+        title={t("Send a test: {name}", { name: testing?.name ?? "" })}
         description="The answers are marked as a test and left out of the count."
         submitLabel="Send test"
         fields={TEST_FIELDS}

@@ -160,6 +160,49 @@ export interface AdBudget {
   bid_amount?: number
 }
 
+/** A hand-picked place where ads show. Which ones a goal allows: GET /ads/placements. */
+export type AdPlacement = "facebook_feed" | "facebook_story" | "facebook_reels" | "instagram_feed" | "instagram_story" | "instagram_reels" | "whatsapp_status"
+
+export interface AdInterest {
+  id: string
+  name: string
+  audience?: { lower: number; upper: number } | null
+  path?: string[]
+}
+
+/** A city or region. Cities may have a radius in km (17–80). */
+export interface AdLocation {
+  key: string
+  name: string
+  type: "city" | "region"
+  country_code?: string | null
+  country_name?: string | null
+  region?: string | null
+  radius?: number | null
+}
+
+export interface AdAudienceRef {
+  id: string
+  name?: string
+}
+
+/** Who sees an ad set beyond countries, age and gender, and where the ads show. Kept with drafts too. */
+export interface AdTargeting {
+  interests?: AdInterest[]
+  locations?: AdLocation[]
+  /** Its own targeting replaces countries, places, ages, gender and interests. */
+  saved_audience_id?: string | null
+  audiences?: AdAudienceRef[]
+  excluded_audiences?: AdAudienceRef[]
+  /** automatic = Advantage+ placements. */
+  placements?: { mode: "automatic" | "manual"; positions: AdPlacement[] }
+}
+
+export interface AdAudiences {
+  saved: { id: string; name: string; size: { lower: number; upper: number } | null }[]
+  custom: { id: string; name: string; kind: "custom" | "lookalike"; size: { lower: number; upper: number } | null }[]
+}
+
 /** POST /ads/campaigns with ad_sets: a whole campaign, created switched off. */
 export interface AdCampaignBody {
   account_id: string
@@ -174,7 +217,7 @@ export interface AdCampaignBody {
   conversion_event?: string
   lead_form_id?: string
   draft_id?: string
-  ad_sets: {
+  ad_sets: (AdTargeting & {
     name: string
     countries: string[]
     age_min: number
@@ -183,7 +226,7 @@ export interface AdCampaignBody {
     /** With budget level ad_set. */
     budget?: number
     ads: { name?: string; media_id: string; cover_media_id?: string | null; text: string; headline: string; description?: string; cta?: string; link?: string; url_tags?: string }[]
-  }[]
+  })[]
 }
 
 export interface AdEstimate {
@@ -233,7 +276,7 @@ export interface AdDraftPlan {
   pixel_id?: string
   conversion_event?: string
   lead_form_id?: string
-  ad_sets?: {
+  ad_sets?: (AdTargeting & {
     name?: string
     countries?: string[]
     age_min?: string
@@ -241,14 +284,19 @@ export interface AdDraftPlan {
     gender?: "all" | "men" | "women"
     budget?: string
     ads?: { name?: string; media_id?: string | null; cover_media_id?: string | null; text?: string; headline?: string; description?: string; cta?: string; link?: string; url_tags?: string }[]
-  }[]
+  })[]
 }
 
 export const adBuilderApi = {
   create: (body: AdCampaignBody) => http.post<{ id: string; ad_sets: { id: string; ads: string[] }[] }>("/ads/campaigns", body),
-  estimate: (body: { account_id: string; objective: AdGoal; page_id?: string; pixel_id?: string; conversion_event?: string; countries: string[]; age_min: number; age_max: number; gender: string; daily_budget?: number }) =>
+  estimate: (
+    body: AdTargeting & { account_id: string; objective: AdGoal; page_id?: string; pixel_id?: string; conversion_event?: string; special_ad_category?: string | null; countries: string[]; age_min: number; age_max: number; gender: string; daily_budget?: number },
+  ) =>
     http.post<AdEstimate>("/ads/estimate", body),
   pixels: (account_id: string) => http.get<{ id: string; name: string }[]>("/ads/pixels", { account_id }),
+  searchInterests: (q: string) => http.get<AdInterest[]>("/ads/targeting/search", { type: "interest", q }),
+  searchLocations: (q: string) => http.get<AdLocation[]>("/ads/targeting/search", { type: "location", q }),
+  audiences: (account_id: string) => http.get<AdAudiences>("/ads/audiences", { account_id }),
   permissions: () => http.get<AdPermissions>("/ads/permissions"),
   leadForms: (page_id: string) => http.get<LeadForm[]>("/ads/lead-forms", { page_id }),
   createLeadForm: (body: LeadFormBody) => http.post<LeadForm>("/ads/lead-forms", body),

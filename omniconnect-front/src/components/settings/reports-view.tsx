@@ -7,18 +7,20 @@ import { accountReportSchedulesApi, type ReportSchedule } from "@/api/settings.a
 import { browserTimezone, canonicalTimezone, timezoneOptions } from "@/lib/timezones"
 import { formatDate, humanize } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
+import { useT, type Translate } from "@/lib/i18n"
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 const REPEAT_LABEL: Record<string, string> = { day: "Every day", week: "Every week", month: "Every month (1st)" }
 
-function when(r: ReportSchedule) {
+function when(r: ReportSchedule, t: Translate) {
   const at = r.send_time ?? "09:00"
-  if (r.repeat_every === "week") return `${humanize(r.report_day ?? "monday")}s at ${at}`
-  if (r.repeat_every === "month") return `1st of the month at ${at}`
-  return `Daily at ${at}`
+  if (r.repeat_every === "week") return t("Every {day} at {time}", { day: t(humanize(r.report_day ?? "monday")), time: at })
+  if (r.repeat_every === "month") return t("1st of the month at {time}", { time: at })
+  return t("Daily at {time}", { time: at })
 }
 
 export function ReportsView() {
+  const t = useT()
   const businessTz = canonicalTimezone(useAuthStore((s) => s.business?.timezone)) ?? browserTimezone()
   return (
     <>
@@ -68,8 +70,8 @@ export function ReportsView() {
           { name: "is_active", label: "Active", type: "switch", defaultValue: true },
         ]}
         columns={[
-          { key: "repeat_every", header: "Frequency", cell: (r) => <Badge tone="primary">{REPEAT_LABEL[r.repeat_every] ?? humanize(r.repeat_every)}</Badge> },
-          { key: "when", header: "Sends", cell: (r) => <span>{when(r)}</span> },
+          { key: "repeat_every", header: "Frequency", cell: (r) => <Badge tone="primary">{t(REPEAT_LABEL[r.repeat_every] ?? humanize(r.repeat_every))}</Badge> },
+          { key: "when", header: "Sends", cell: (r) => <span>{when(r, t)}</span> },
           { key: "timezone", header: "Timezone", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.timezone ?? businessTz}</span> },
           { key: "recipients", header: "Recipients", hideOnMobile: true, cell: (r) => <span className="text-muted">{(r.recipients ?? []).join(", ")}</span> },
           {

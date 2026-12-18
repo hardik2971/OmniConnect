@@ -27,6 +27,7 @@ import { canAccess } from "@/lib/rbac"
 import { formatCurrency, formatDate, formatNumber } from "@/lib/utils"
 import { useRoles } from "@/store/auth-store"
 import type { Deal, Pipeline } from "@/types/crm"
+import { useT } from "@/lib/i18n"
 
 const NEW_PIPELINE: FieldDef[] = [{ name: "name", label: "Pipeline name", required: true, max: 100, placeholder: "Renewals", hint: "It starts with a standard set of stages you can change." }]
 
@@ -36,6 +37,7 @@ export function PipelinesView() {
   const router = useRouter()
   const params = useSearchParams()
   const canSetUp = canAccess(useRoles(), "contacts")
+  const t = useT()
   const pipelines = useQuery({ queryKey: ["pipelines"], queryFn: pipelinesApi.list })
   const [creating, setCreating] = useState(false)
   const create = useMutate((name: string) => pipelinesApi.create({ name }), {
@@ -55,7 +57,7 @@ export function PipelinesView() {
         actions={
           current && (
             <>
-              <Select aria-label="Pipeline" value={current.id} onChange={(e) => router.replace(`/pipelines?id=${e.target.value}`)} className="w-52">
+              <Select aria-label={t("Pipeline")} value={current.id} onChange={(e) => router.replace(`/pipelines?id=${e.target.value}`)} className="w-52">
                 {list.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -84,6 +86,7 @@ function PipelineWorkspace({ pipeline, canSetUp, onDeleted }: { pipeline: Pipeli
   const [priority, setPriority] = useState("")
   const [owner, setOwner] = useState("")
   const [settings, setSettings] = useState(false)
+  const t = useT()
   const [editing, setEditing] = useState<{ deal?: Deal; stageId?: string } | null>(null)
   const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names })
   const stats = useQuery({ queryKey: ["pipeline-stats", pipeline.id], queryFn: () => pipelinesApi.stats(pipeline.id) })
@@ -99,9 +102,9 @@ function PipelineWorkspace({ pipeline, canSetUp, onDeleted }: { pipeline: Pipeli
   return (
     <>
       <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Open deals" value={s?.open_value} format={total} loading={stats.isLoading} icon={<CircleDollarSign />} hint={s ? `${formatNumber(s.open_count)} open, average ${money(s.average_open_value)}` : undefined} />
+        <StatCard label="Open deals" value={s?.open_value} format={total} loading={stats.isLoading} icon={<CircleDollarSign />} hint={s ? t("{n} open, average {amount}", { n: formatNumber(s.open_count), amount: money(s.average_open_value) }) : undefined} />
         <StatCard label="Weighted forecast" value={s?.weighted_forecast} format={total} loading={stats.isLoading} tone="info" icon={<TrendingUp />} hint="Value times chance of winning" />
-        <StatCard label="Won" value={s?.won_value} format={total} loading={stats.isLoading} tone="accent" icon={<Trophy />} hint={s ? `${formatNumber(s.won_count)} ${s.won_count === 1 ? "deal" : "deals"}` : undefined} />
+        <StatCard label="Won" value={s?.won_value} format={total} loading={stats.isLoading} tone="accent" icon={<Trophy />} hint={s ? t(s.won_count === 1 ? "{n} deal" : "{n} deals", { n: formatNumber(s.won_count) }) : undefined} />
         <StatCard
           label="Win rate"
           value={s?.win_rate ?? 0}
@@ -109,25 +112,25 @@ function PipelineWorkspace({ pipeline, canSetUp, onDeleted }: { pipeline: Pipeli
           loading={stats.isLoading}
           tone="warning"
           icon={<Target />}
-          hint={s ? (s.win_rate === null ? "No closed deals yet" : `${formatNumber(s.won_count)} won, ${formatNumber(s.lost_count)} lost`) : undefined}
+          hint={s ? (s.win_rate === null ? "No closed deals yet" : t("{won} won, {lost} lost", { won: formatNumber(s.won_count), lost: formatNumber(s.lost_count) })) : undefined}
         />
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Tabs<View> size="sm" value={view} onChange={setView} items={[{ value: "board", label: "Board" }, { value: "table", label: "Table" }]} />
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search deals or contacts" aria-label="Search deals" className="h-9 w-full sm:w-56" />
-        <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-32">
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search deals or contacts" aria-label={t("Search deals")} className="h-9 w-full sm:w-56" />
+        <Select aria-label={t("Status")} value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-32">
           <option value="">Any status</option>
           <option value="open">Open</option>
           <option value="won">Won</option>
           <option value="lost">Lost</option>
         </Select>
-        <Select aria-label="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} className="h-9 w-32">
+        <Select aria-label={t("Priority")} value={priority} onChange={(e) => setPriority(e.target.value)} className="h-9 w-32">
           <option value="">Any priority</option>
           <option value="high">High</option>
           <option value="medium">Medium</option>
           <option value="low">Low</option>
         </Select>
-        <Select aria-label="Owner" value={owner} onChange={(e) => setOwner(e.target.value)} className="h-9 w-40">
+        <Select aria-label={t("Owner")} value={owner} onChange={(e) => setOwner(e.target.value)} className="h-9 w-40">
           <option value="">Any owner</option>
           <option value="none">Unassigned</option>
           {users.data?.map((u) => (
@@ -169,6 +172,7 @@ function PipelineWorkspace({ pipeline, canSetUp, onDeleted }: { pipeline: Pipeli
 }
 
 function DealsTable({ pipelineId, filters, currency, onOpen }: { pipelineId: string; filters: Record<string, string | undefined>; currency: string; onOpen: (d: Deal) => void }) {
+  const t = useT()
   const list = useList<Deal>(["deals", pipelineId], (p) => dealsApi.list({ ...p, ...filters }), { filters: { pipeline_id: pipelineId, ...filters } })
   return (
     <DataTable<Deal>
@@ -206,8 +210,8 @@ function DealsTable({ pipelineId, filters, currency, onOpen }: { pipelineId: str
           ),
         },
         { key: "value", header: "Value", sortable: true, cell: (d) => <span className="tabular-nums">{formatCurrency(d.value, currency)}</span> },
-        { key: "status", header: "Status", hideOnMobile: true, cell: (d) => (d.status === "open" ? <StatusBadge status="open" /> : <Badge tone={d.status === "won" ? "success" : "danger"}>{d.status === "won" ? "Won" : "Lost"}</Badge>) },
-        { key: "owner", header: "Owner", hideOnMobile: true, cell: (d) => d.owner_name ?? <span className="text-muted">Unassigned</span> },
+        { key: "status", header: "Status", hideOnMobile: true, cell: (d) => (d.status === "open" ? <StatusBadge status="open" /> : <Badge tone={d.status === "won" ? "success" : "danger"}>{d.status === "won" ? t("Won") : t("Lost")}</Badge>) },
+        { key: "owner", header: "Owner", hideOnMobile: true, cell: (d) => d.owner_name ?? <span className="text-muted">{t("Unassigned")}</span> },
         {
           key: "expected_close_date",
           header: "Expected close",

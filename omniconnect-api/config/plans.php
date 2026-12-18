@@ -16,7 +16,7 @@
 |            campaigns_per_month          campaigns published in the last 30 days
 |            campaign_messages_per_month  campaign recipients sent to this month
 |            automation_triggers_per_month automation rule runs this month
-|            ai_replies_per_month         AI agent replies (chat + phone) this month
+|            ai_replies_per_month         AI agent replies (chat + phone) and Comment to DM AI checks this month
 |            chatbots_max                 chatbot flows
 |            knowledge_bases_max          AI knowledge bases
 |            segments_max                 contact segments

@@ -21,6 +21,7 @@ import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import { fillCannedText, type CannedVariable } from "@/lib/canned-text"
 import { AttachmentChip } from "@/components/shared/media-field"
 import type { CannedResponse, Message, UploadedMedia } from "@/types/models"
+import { useT } from "@/lib/i18n"
 
 const TONES: { value: RewriteTone; label: string }[] = [
   { value: "professional", label: "More professional" },
@@ -91,6 +92,7 @@ export function Composer({
   const [rewriting, setRewriting] = useState(false)
   const [recording, setRecording] = useState(false)
   const [quick, setQuick] = useState(false)
+  const t = useT()
   const [quickSearch, setQuickSearch] = useState("")
   const [quickTab, setQuickTab] = useState<"all" | "frequent">("all")
   // AI reply options waiting for the agent to pick one.
@@ -181,9 +183,9 @@ export function Composer({
       const r = await aiApi.rewrite({ text: draft, tone })
       setText(r.text)
       requestAnimationFrame(resize)
-      toast.success("Draft rewritten", { action: { label: "Undo", onClick: () => setText(draft) } })
+      toast.success(t("Draft rewritten"), { action: { label: t("Undo"), onClick: () => setText(draft) } })
     } catch (e) {
-      if (isAiUnavailable(e)) toast.info(AI_NOT_CONFIGURED)
+      if (isAiUnavailable(e)) toast.info(t(AI_NOT_CONFIGURED))
       else toast.error(errorMessage(e))
     } finally {
       setRewriting(false)
@@ -223,11 +225,11 @@ export function Composer({
       const r = await aiApi.suggestReply({ conversation_id: conversationId })
       const list = (r.suggestions?.length ? r.suggestions : [r.suggestion]).map((s) => s.trim()).filter(Boolean)
       if (!r.available) {
-        toast.info(AI_NOT_CONFIGURED)
+        toast.info(t(AI_NOT_CONFIGURED))
       } else if (!r.hasKnowledge) {
-        toast.info("Add knowledge base entries or AI agent notes so the AI can draft replies.")
+        toast.info(t("Add knowledge base entries or AI agent notes so the AI can draft replies."))
       } else if (!list.length) {
-        toast.info("The AI couldn't draft a reply for this conversation yet.")
+        toast.info(t("The AI couldn't draft a reply for this conversation yet."))
       } else if (list.length === 1) {
         pickOption(list[0])
       } else {
@@ -236,7 +238,7 @@ export function Composer({
         setOptions(list)
       }
     } catch (e) {
-      if (isAiUnavailable(e)) toast.info(AI_NOT_CONFIGURED)
+      if (isAiUnavailable(e)) toast.info(t(AI_NOT_CONFIGURED))
       else toast.error(errorMessage(e))
     } finally {
       setSuggesting(false)
@@ -248,8 +250,8 @@ export function Composer({
       <div className="flex flex-col items-center gap-2 border-t border-border bg-surface px-4 py-4 text-center sm:flex-row sm:text-left">
         <p className="flex-1 text-sm text-muted">
           {other
-            ? `The 24-hour reply window has closed. ${CHANNELS[channel].label} lets you answer again when the customer writes.`
-            : "The 24-hour reply window has closed. Send an approved template to restart the conversation."}
+            ? t("The 24-hour reply window has closed. {channel} lets you answer again when the customer writes.", { channel: CHANNELS[channel].label })
+            : t("The 24-hour reply window has closed. Send an approved template to restart the conversation.")}
         </p>
         {!other && (
           <Button onClick={onOpenTemplates}>
@@ -269,8 +271,8 @@ export function Composer({
             exit={{ height: 0, opacity: 0 }}
             className="mb-2 flex items-center gap-2 overflow-hidden rounded-lg border-l-2 border-primary bg-surface-2 px-3 py-1.5 text-xs"
           >
-            <span className="flex-1 truncate text-muted">Replying to: {replyTo.text ?? "media"}</span>
-            <button onClick={onCancelReply} aria-label="Cancel reply">
+            <span className="flex-1 truncate text-muted">{t("Replying to:")} {replyTo.text ?? t("media")}</span>
+            <button onClick={onCancelReply} aria-label={t("Cancel reply")}>
               <X className="size-3.5" />
             </button>
           </motion.div>
@@ -283,7 +285,7 @@ export function Composer({
             className="absolute bottom-full left-3 right-3 mb-2 scrollbar-thin max-h-80 overflow-y-auto rounded-xl border border-border bg-surface p-1 shadow-float"
           >
             <div className="flex items-center justify-between gap-2 px-2.5 py-1">
-              <span className="text-[11px] text-muted">Pick a suggested reply</span>
+              <span className="text-[11px] text-muted">{t("Pick a suggested reply")}</span>
               <span className="flex items-center gap-0.5">
                 <Button variant="ghost" size="icon-sm" aria-label="Suggest other replies" loading={suggesting} onClick={suggest}>
                   {!suggesting && <RefreshCw />}
@@ -324,7 +326,7 @@ export function Composer({
                   className="h-9 min-w-40 flex-1"
                 />
               ) : (
-                <span className="flex-1 px-1.5 text-[11px] text-muted">Canned responses</span>
+                <span className="flex-1 px-1.5 text-[11px] text-muted">{t("Canned responses")}</span>
               )}
               <Tabs
                 size="sm"
@@ -339,12 +341,12 @@ export function Composer({
             <ul>
               {!canned.isLoading && matches.length === 0 && (
                 <li className="px-2.5 py-4 text-center text-sm text-muted">
-                  {quickTab === "frequent" && !term ? "Responses your team uses show up here." : "No canned responses match."}
+                  {t(quickTab === "frequent" && !term ? "Responses your team uses show up here." : "No canned responses match.")}
                 </li>
               )}
               {matches.map((c) => (
                 <li key={c.id} className="group flex items-start gap-1 rounded-lg hover:bg-surface-2">
-                  <button onClick={() => insertCanned(c)} title="Add to the reply" className="flex min-w-0 flex-1 items-start gap-2 px-2.5 py-2 text-left">
+                  <button onClick={() => insertCanned(c)} title={t("Add to the reply")} className="flex min-w-0 flex-1 items-start gap-2 px-2.5 py-2 text-left">
                     <Zap className="mt-0.5 size-3.5 shrink-0 text-accent" />
                     <span className="min-w-0">
                       <span className="block text-sm font-medium">
@@ -352,7 +354,7 @@ export function Composer({
                         {quickTab === "frequent" && !!c.usage_count && <span className="ml-1.5 text-xs font-normal text-muted">used {c.usage_count}×</span>}
                       </span>
                       <span className="flex items-center gap-1 text-xs text-muted">
-                        {c.media && <Paperclip className="size-3 shrink-0" aria-label="Has a file" />}
+                        {c.media && <Paperclip className="size-3 shrink-0" aria-label={t("Has a file")} />}
                         <span className="truncate">{c.body}</span>
                       </span>
                     </span>
@@ -362,7 +364,7 @@ export function Composer({
                     size="sm"
                     disabled={disabled}
                     onClick={() => sendCanned(c)}
-                    aria-label={`Send ${c.title} now`}
+                    aria-label={t("Send {name} now", { name: c.title })}
                     className="m-1 shrink-0 opacity-70 group-hover:opacity-100"
                   >
                     <SendHorizonal /> Send now
@@ -413,7 +415,7 @@ export function Composer({
       {staged && (
         <div className="mb-2 flex items-center gap-2">
           <AttachmentChip media={staged} onRemove={() => setStaged(null)} />
-          <span className="text-xs text-muted">Sent with your reply</span>
+          <span className="text-xs text-muted">{t("Sent with your reply")}</span>
         </div>
       )}
       {pickEmailTemplate && <EmailTemplatePicker conversationId={conversationId} onClose={() => setPickEmailTemplate(false)} />}
@@ -492,8 +494,8 @@ export function Composer({
               send()
             }
           }}
-          placeholder="Write a reply. Type / for canned responses"
-          aria-label="Message"
+          placeholder={t("Write a reply. Type / for canned responses")}
+          aria-label={t("Message")}
           className="scrollbar-thin max-h-[180px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:truncate placeholder:text-muted/70"
         />
         {aiEnabled && text.trim() && slash === null && (

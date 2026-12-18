@@ -21,6 +21,7 @@ import { shopifyApi, type ShopifyCart, type ShopifySettings } from "@/api/commer
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatCurrency, formatDate, humanize, timeAgo } from "@/lib/utils"
+import { T, useT } from "@/lib/i18n"
 
 const CART_STATUSES = ["pending", "processing", "recovered", "completed", "cancelled", "failed"]
 const MIN_DELAY = 5
@@ -28,6 +29,7 @@ const MAX_DELAY = 1440
 
 /** Keyed on the saved values, so it starts from them and resets after each save. */
 function RecoveryForm({ settings, locked }: { settings: ShopifySettings; locked: boolean }) {
+  const t = useT()
   const [enabled, setEnabled] = useState(!!settings.abandoned_cart_enabled)
   const [delay, setDelay] = useState(String(settings.abandoned_cart_delay_minutes ?? 60))
   const save = useMutate(
@@ -44,10 +46,10 @@ function RecoveryForm({ settings, locked }: { settings: ShopifySettings; locked:
       }}
     >
       <label className="flex h-10 items-center gap-3 text-sm sm:flex-1">
-        <Switch checked={enabled} disabled={locked} onCheckedChange={setEnabled} label="Send cart recovery reminders" />
-        Send a reminder to shoppers who leave checkout
+        <Switch checked={enabled} disabled={locked} onCheckedChange={setEnabled} label={t("Send cart recovery reminders")} />
+        <T>Send a reminder to shoppers who leave checkout</T>
       </label>
-      <Field label="Send it after (minutes)" htmlFor="cart-delay" hint={`Between ${MIN_DELAY} and ${MAX_DELAY}.`}>
+      <Field label="Send it after (minutes)" htmlFor="cart-delay" hint={t("Between {min} and {max}.", { min: MIN_DELAY, max: MAX_DELAY })}>
         <Input id="cart-delay" type="number" min={MIN_DELAY} max={MAX_DELAY} value={delay} disabled={locked} onChange={(e) => setDelay(e.target.value)} className="w-32" />
       </Field>
       <Button type="submit" loading={save.isPending} disabled={locked || !dirty}>
@@ -58,18 +60,19 @@ function RecoveryForm({ settings, locked }: { settings: ShopifySettings; locked:
 }
 
 function RecoveryCard({ currency }: { currency: string }) {
+  const t = useT()
   const settings = useQuery({ queryKey: ["shopify", "settings"], queryFn: shopifyApi.settings })
   const templates = useQuery({ queryKey: ["shopify", "templates"], queryFn: shopifyApi.templates })
   const addon = useShopifyAddon(true)
   const locked = addon.data && !addon.data.automations_active
   const canManage = useCanManageStore() // the store settings are administrator-only
-  const template = (Array.isArray(templates.data) ? templates.data : []).find((t) => t.key === "abandonedCart")
+  const template = (Array.isArray(templates.data) ? templates.data : []).find((x) => x.key === "abandonedCart")
 
   return (
     <Card className="mb-6">
       <CardHeader
         title="Cart recovery message"
-        description={`A WhatsApp reminder with a link back to the shopper's cart. Amounts show in ${currency}.`}
+        description={t("A WhatsApp reminder with a link back to the shopper's cart. Amounts show in {currency}.", { currency })}
         action={template ? <StatusBadge status={template.status} /> : undefined}
       />
       <CardBody>
@@ -79,20 +82,20 @@ function RecoveryCard({ currency }: { currency: string }) {
           <ErrorState error={settings.error} onRetry={() => settings.refetch()} />
         ) : (
           <div className="space-y-3">
-            {!canManage && <p className="rounded-lg bg-surface-2/60 px-3 py-2 text-sm text-muted">Only administrators can change cart recovery.</p>}
+            {!canManage && <p className="rounded-lg bg-surface-2/60 px-3 py-2 text-sm text-muted"><T>Only administrators can change cart recovery.</T></p>}
             {locked && (
               <p className="flex flex-wrap items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
-                <Lock className="size-4" /> Cart recovery needs Shopify automations.
+                <Lock className="size-4" /> <T>Cart recovery needs Shopify automations.</T>
                 <Link href="/commerce/shopify" className="font-medium underline">
-                  Turn them on
+                  <T>Turn them on</T>
                 </Link>
               </p>
             )}
             {template && template.status !== "approved" && (
               <p className="rounded-lg bg-surface-2/60 px-3 py-2 text-sm text-muted">
-                The reminder template ({template.name}) is {template.status}. Reminders go out once Meta approves it.{" "}
+                {t("The reminder template ({name}) is {status}. Reminders go out once Meta approves it.", { name: template.name, status: t(humanize(template.status)).toLowerCase() })}{" "}
                 <Link href="/commerce/shopify" className="font-medium text-primary hover:underline">
-                  Manage templates
+                  <T>Manage templates</T>
                 </Link>
               </p>
             )}
@@ -111,6 +114,7 @@ function RecoveryCard({ currency }: { currency: string }) {
 }
 
 export function AbandonedCartsView() {
+  const t = useT()
   const status = useShopifyStatus()
   const connected = !!status.data?.connected
   const [filter, setFilter] = useState("")
@@ -149,7 +153,7 @@ export function AbandonedCartsView() {
             onSearch={list.setSearch}
             searchPlaceholder="Search shoppers by name, phone or email"
             toolbar={
-              <Select aria-label="Status" value={filter} onChange={(e) => { setFilter(e.target.value); list.setPage(1) }} className="h-9 w-40">
+              <Select aria-label={t("Status")} value={filter} onChange={(e) => { setFilter(e.target.value); list.setPage(1) }} className="h-9 w-40">
                 <option value="">All carts</option>
                 {CART_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
               </Select>
@@ -161,7 +165,7 @@ export function AbandonedCartsView() {
                 header: "Shopper",
                 cell: (r) => (
                   <div>
-                    <p className="font-medium">{r.customer_name ?? "Guest"}</p>
+                    <p className="font-medium">{r.customer_name ?? t("Guest")}</p>
                     {(r.customer_phone || r.email) && <p className="text-xs text-muted">{r.customer_phone ?? r.email}</p>}
                   </div>
                 ),
@@ -176,23 +180,23 @@ export function AbandonedCartsView() {
                 header: "Reminder",
                 cell: (r) =>
                   r.recovery_sent_at ? (
-                    <span className="text-muted">Sent {timeAgo(r.recovery_sent_at)}</span>
+                    <span className="text-muted">{t("Sent {time}", { time: timeAgo(r.recovery_sent_at) })}</span>
                   ) : r.scheduled_for && r.status === "pending" ? (
-                    <span className="text-muted">Due {formatDate(r.scheduled_for, true)}</span>
+                    <span className="text-muted">{t("Due {date}", { date: formatDate(r.scheduled_for, true) })}</span>
                   ) : (
-                    <span className="text-muted">Not sent</span>
+                    <span className="text-muted">{t("Not sent")}</span>
                   ),
               },
               { key: "status", header: "Outcome", cell: (r) => <StatusBadge status={r.status} /> },
               { key: "date", header: "Abandoned", hideOnMobile: true, cell: (r) => <span className="text-muted">{formatDate(r.created_at, true)}</span> },
               {
                 key: "link",
-                header: <span className="sr-only">Cart link</span>,
+                header: <span className="sr-only">{t("Cart link")}</span>,
                 className: "text-right",
                 cell: (r) =>
                   r.recovery_url ? (
                     <a href={r.recovery_url} target="_blank" rel="noreferrer" className={buttonClass("ghost", "sm")}>
-                      <ExternalLink /> Cart
+                      <ExternalLink /> {t("Cart")}
                     </a>
                   ) : null,
               },

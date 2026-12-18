@@ -23,7 +23,7 @@ import { ErrorState } from "@/components/shared/states"
 import { callingApi } from "@/api/calling.api"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
-import { T, useT } from "@/lib/i18n"
+import { T, translate, useT } from "@/lib/i18n"
 import { cn, formatDate, formatDuration, humanize } from "@/lib/utils"
 import { onRealtime } from "@/providers/realtime"
 import { useCallManager } from "@/components/calling/call-provider"
@@ -34,6 +34,7 @@ import type { Call } from "@/types/models"
 const LIVE = ["initiated", "ringing", "answered"]
 
 function ReadinessCard() {
+  const t = useT()
   const q = useQuery({ queryKey: ["calls", "readiness"], queryFn: callingApi.readiness })
   const perms = useQuery({ queryKey: ["calls", "permissions"], queryFn: callingApi.permissions })
   return (
@@ -54,23 +55,23 @@ function ReadinessCard() {
               <li key={c.key} className="flex items-start gap-2.5 text-sm">
                 {c.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />}
                 <span>
-                  <span className={cn("font-medium", !c.ok && "text-fg")}>{c.label}</span>
-                  {!c.ok && c.hint && <span className="block text-xs text-muted">{c.hint}</span>}
+                  <span className={cn("font-medium", !c.ok && "text-fg")}>{t(c.label)}</span>
+                  {!c.ok && c.hint && <span className="block text-xs text-muted">{t(c.hint)}</span>}
                 </span>
               </li>
             ))}
-            {(q.data?.checks ?? []).length === 0 && <li className="text-sm text-muted">{q.data?.ready ? "Everything is set up." : "No checks reported yet."}</li>}
+            {(q.data?.checks ?? []).length === 0 && <li className="text-sm text-muted">{t(q.data?.ready ? "Everything is set up." : "No checks reported yet.")}</li>}
           </ul>
         )}
         {perms.data && Object.keys(perms.data).length > 0 && (
           <div>
             <p className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-muted">
-              <ShieldCheck className="size-3.5" /> Your permissions
+              <ShieldCheck className="size-3.5" /> <T>Your permissions</T>
             </p>
             <div className="flex flex-wrap gap-1.5">
               {Object.entries(perms.data).map(([k, v]) => (
                 <Badge key={k} tone={v ? "success" : "neutral"}>
-                  {humanize(k)}
+                  {t(humanize(k))}
                 </Badge>
               ))}
             </div>
@@ -82,6 +83,7 @@ function ReadinessCard() {
 }
 
 function LiveCallBanner({ call, onAnswer, onEnd, busy, canAnswer }: { call: Call; onAnswer: () => void; onEnd: () => void; busy: boolean; canAnswer: boolean }) {
+  const t = useT()
   const ringing = call.status === "ringing" && call.direction === "inbound"
   return (
     <motion.div
@@ -95,10 +97,10 @@ function LiveCallBanner({ call, onAnswer, onEnd, busy, canAnswer }: { call: Call
         <PhoneCall className="relative size-5" />
       </span>
       <div className="flex-1">
-        <p className="font-medium">{call.contact?.name ?? call.contact?.phone ?? "Unknown caller"}</p>
+        <p className="font-medium">{call.contact?.name ?? call.contact?.phone ?? t("Unknown caller")}</p>
         <p className="text-xs text-muted">
-          {ringing ? "Incoming call" : humanize(call.status)}
-          {call.agent ? `, with ${call.agent.name}` : ""}
+          {t(ringing ? "Incoming call" : humanize(call.status))}
+          {call.agent ? `, ${t("with {name}", { name: call.agent.name })}` : ""}
         </p>
       </div>
       <div className="flex gap-2">
@@ -137,7 +139,7 @@ function CallTranscript({ id }: { id: string }) {
       ) : !c ? (
         <SkeletonRows rows={2} />
       ) : c.transcript_status === "ready" ? (
-        <Transcript lines={(c.transcript ?? []).map((l) => ({ ours: l.speaker === "agent", who: l.speaker === "agent" ? "Agent" : "Customer", text: l.text, time: `${Math.floor(l.at / 60)}:${String(Math.floor(l.at % 60)).padStart(2, "0")}` }))} />
+        <Transcript lines={(c.transcript ?? []).map((l) => ({ ours: l.speaker === "agent", who: t(l.speaker === "agent" ? "Agent" : "Customer"), text: l.text, time: `${Math.floor(l.at / 60)}:${String(Math.floor(l.at % 60)).padStart(2, "0")}` }))} />
       ) : (
         <p className={cn("text-sm", c.transcript_status === "failed" ? "text-danger" : "text-muted")}>{c.transcript_status === "failed" ? t(c.transcript_error ?? "This call couldn't be written out.") : t("The call is being written out. This takes a minute or two.")}</p>
       )}
@@ -146,21 +148,22 @@ function CallTranscript({ id }: { id: string }) {
 }
 
 function CallDetails({ call, onClose }: { call: Call; onClose: () => void }) {
+  const t = useT()
   const rows: [string, React.ReactNode][] = [
-    ["Direction", call.direction === "inbound" ? "Incoming" : "Outgoing"],
+    ["Direction", t(call.direction === "inbound" ? "Incoming" : "Outgoing")],
     ["Status", <StatusBadge key="s" status={call.status} />],
     ["Agent", call.agent?.name ?? "—"],
     ["Started", formatDate(call.started_at ?? call.created_at, true)],
-    ["Answered", call.answered_at ? formatDate(call.answered_at, true) : "Not answered"],
+    ["Answered", call.answered_at ? formatDate(call.answered_at, true) : t("Not answered")],
     ["Ended", formatDate(call.ended_at, true)],
     ["Length", call.duration_seconds ? formatDuration(call.duration_seconds) : "—"],
-    ["How it ended", call.end_reason ? (END_REASONS[call.end_reason] ?? humanize(call.end_reason)) : "—"],
+    ["How it ended", call.end_reason ? t(END_REASONS[call.end_reason] ?? humanize(call.end_reason)) : "—"],
   ]
   return (
     <Dialog
       open
       onClose={onClose}
-      title={call.contact?.name ?? "Call"}
+      title={call.contact?.name ?? t("Call")}
       description={call.contact?.phone}
       footer={
         call.conversation_id ? (
@@ -173,13 +176,13 @@ function CallDetails({ call, onClose }: { call: Call; onClose: () => void }) {
       <dl className="grid grid-cols-[120px_1fr] gap-y-2.5 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
-            <dt className="text-muted">{label}</dt>
+            <dt className="text-muted">{t(label)}</dt>
             <dd>{value}</dd>
           </div>
         ))}
         {call.meta_call_id && (
           <>
-            <dt className="text-muted">Call ID</dt>
+            <dt className="text-muted"><T>Call ID</T></dt>
             <dd className="flex min-w-0 items-center gap-1">
               <code className="truncate text-xs">{call.meta_call_id}</code>
               <CopyButton value={call.meta_call_id} />
@@ -295,7 +298,7 @@ export function CallingView() {
                       {c.direction === "inbound" ? <PhoneIncoming className="size-4" /> : <PhoneOutgoing className="size-4" />}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate font-medium">{c.contact?.name ?? "Unknown"}</span>
+                      <span className="block truncate font-medium">{c.contact?.name ?? <T>Unknown</T>}</span>
                       {c.contact?.phone && <span className="block truncate text-xs text-muted">{c.contact.phone}</span>}
                     </span>
                   </span>
@@ -307,7 +310,7 @@ export function CallingView() {
               { key: "at", header: "When", hideOnMobile: true, cell: (c) => <span className="text-muted">{formatDate(c.started_at ?? c.created_at, true)}</span> },
               {
                 key: "actions",
-                header: <span className="sr-only">Actions</span>,
+                header: <span className="sr-only"><T>Actions</T></span>,
                 className: "text-right",
                 cell: (c) =>
                   LIVE.includes(c.status) ? (
@@ -386,7 +389,7 @@ export function CallingView() {
           const phone = typeof v.phone === "string" ? v.phone.trim() : ""
           const contactId = typeof v.contact_id === "string" ? v.contact_id.trim() : ""
           if (!phone && !contactId) {
-            toast.error("Enter a phone number or a contact ID")
+            toast.error(translate("Enter a phone number or a contact ID"))
             return Promise.reject(new Error("missing callee"))
           }
           // The call panel takes over from here (mic prompt, ringing, controls).

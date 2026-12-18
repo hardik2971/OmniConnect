@@ -43,6 +43,8 @@ class CampaignChannels
 
     public const ADDRESS_TAKEN = 'address_taken';
 
+    public const EMAIL_UNSUBSCRIBED = 'email_unsubscribed';
+
     public function __construct(private AudienceResolver $audience) {}
 
     public static function supports(string $type): bool
@@ -217,6 +219,10 @@ class CampaignChannels
                         }
                     }
                 }
+                if ($ch['type'] === Conversation::EMAIL && $ok) {
+                    $unsubscribed = Contact::query()->whereIn('id', array_keys($ok))->where('email_opted_out', true)->pluck('id')->flip()->all();
+                    $ok = array_diff_key($ok, $unsubscribed);
+                }
             }
             if ($needsWindow && $ok) {
                 $open = Conversation::withTrashed()->whereIn('contact_id', array_keys($ok))->where('channel', $ch['type'])
@@ -236,6 +242,9 @@ class CampaignChannels
     /** Why a step on this channel can't reach the contact now, or null when it can. */
     public function reason(array $ch, Contact $contact, bool $needsWindow): ?string
     {
+        if ($ch['type'] === Conversation::EMAIL && $contact->email_opted_out) {
+            return self::EMAIL_UNSUBSCRIBED; // the mail unsubscribe link: only this channel is passed over
+        }
         if ($ch['type'] === self::WHATSAPP) {
             if (AudienceResolver::normalizeNumber($contact->wa_id) === null) {
                 return self::NO_NUMBER;

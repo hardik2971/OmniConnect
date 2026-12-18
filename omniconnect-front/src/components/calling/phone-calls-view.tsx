@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { Download, Mic, PhoneCall as PhoneCallIcon, PhoneIncoming, PhoneOutgoing, Play, Trash2 } from "lucide-react"
 import { toast } from "sonner"
@@ -284,6 +285,15 @@ export function PhoneCallsTable({ campaignId }: { campaignId?: string }) {
   )
 }
 
+/** Opens the call named in the link (?call=…), as notifications such as "New voicemail" point to. */
+function CallFromLink() {
+  const params = useSearchParams()
+  const router = useRouter()
+  const id = params.get("call")
+  if (!id) return null
+  return <PhoneCallDialog id={id} onClose={() => router.replace("/calling/phone")} />
+}
+
 export function PhoneCallsView() {
   const canCall = useCanPhoneCall()
   const [calling, setCalling] = useState(false)
@@ -303,6 +313,9 @@ export function PhoneCallsView() {
       {calling && <ClickToCallDialog onClose={() => setCalling(false)} />}
       <CallsNav />
       <PhoneCallsTable />
+      <Suspense fallback={null}>
+        <CallFromLink />
+      </Suspense>
     </>
   )
 }

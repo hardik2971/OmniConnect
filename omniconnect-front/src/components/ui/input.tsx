@@ -39,9 +39,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   ref,
 ) {
   const options = useOptionTexts()
+  const t = useT()
   return (
     <div className="relative">
-      <select ref={ref} className={cn(field, "h-10 appearance-none pr-9", className)} {...props}>
+      <select ref={ref} className={cn(field, "h-10 appearance-none pr-9", className)} {...props} aria-label={props["aria-label"] && t(props["aria-label"])}>
         {options(children)}
       </select>
       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" />

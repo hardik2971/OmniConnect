@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useSyncExternalStore } from "react"
+import { translate } from "@/lib/i18n"
 
 /**
  * The plan a visitor picked on the marketing site (`/signup?plan=pro&cycle=yearly`).
@@ -65,7 +66,7 @@ export function planIntentHref(intent: PlanIntent) {
 
 export function planIntentLabel(intent: PlanIntent) {
   const name = intent.plan.charAt(0).toUpperCase() + intent.plan.slice(1)
-  return `${name} ${intent.cycle === "annual" ? "Yearly" : "Monthly"}`
+  return `${name} ${translate(intent.cycle === "annual" ? "Yearly" : "Monthly")}`
 }
 
 /** The plan in the URL (`plan`/`cycle`), without touching storage. */

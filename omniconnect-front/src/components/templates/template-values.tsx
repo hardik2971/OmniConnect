@@ -3,6 +3,7 @@
 import { Field, Input, Select } from "@/components/ui/input"
 import { MediaField } from "@/components/shared/media-field"
 import { templateVariables } from "@/components/templates/whatsapp-preview"
+import { T, useT } from "@/lib/i18n"
 import type { TemplateComponent } from "@/types/models"
 
 interface BlockValues {
@@ -75,12 +76,13 @@ function BlockFields({
   const keys = templateVariables(components)
   const links = dynamicLinks(components)
   const header = part(components, "HEADER")
-  const media = header?.format === "VIDEO" ? "video" : header?.format === "DOCUMENT" ? "file" : "picture"
+  const t = useT()
+  const media = t(header?.format === "VIDEO" ? "video" : header?.format === "DOCUMENT" ? "file" : "picture")
   return (
     <>
       {isMedia(header) && (
-        <Field label={where ? `Card ${media}` : `Header ${media}`} hint={where ? undefined : "Everyone sees this above the message."} required>
-          <MediaField label={where ? `${where} ${media}` : `Header ${media}`} format={header?.format} folder="campaigns" value={value.media} onChange={(media) => onChange({ ...value, media })} />
+        <Field label={where ? t("Card {media}", { media }) : t("Header {media}", { media })} hint={where ? undefined : "Everyone sees this above the message."} required>
+          <MediaField label={where ? `${where} ${media}` : t("Header {media}", { media })} format={header?.format} folder="campaigns" value={value.media} onChange={(media) => onChange({ ...value, media })} />
         </Field>
       )}
       {keys.map((k) => (
@@ -90,10 +92,10 @@ function BlockFields({
             value={value.vars[k] ?? ""}
             onChange={(e) => onChange({ ...value, vars: { ...value.vars, [k]: e.target.value } })}
             placeholder={fields ? "Text or a contact field" : "Text"}
-            aria-label={`${where ? `${where}: value` : "Value"} for ${k}`}
+            aria-label={where ? t("{name}: value for {var}", { name: where, var: k }) : t("Value for {var}", { var: k })}
           />
           {fields && (
-            <Select aria-label={`${where ? `${where}: contact field` : "Contact field"} for ${k}`} value="" onChange={(e) => e.target.value && onChange({ ...value, vars: { ...value.vars, [k]: e.target.value } })}>
+            <Select aria-label={where ? t("{name}: contact field for {var}", { name: where, var: k }) : t("Contact field for {var}", { var: k })} value="" onChange={(e) => e.target.value && onChange({ ...value, vars: { ...value.vars, [k]: e.target.value } })}>
               <option value="">Insert contact field</option>
               {fields.map((f) => (
                 <option key={f.value} value={f.value}>
@@ -105,9 +107,9 @@ function BlockFields({
         </div>
       ))}
       {links.map((l, i) => (
-        <Field key={i} label={`End of the "${l.text}" link`} hint={`Added to ${l.url.replace(/\{\{.*$/, "")}`} required>
+        <Field key={i} label={t("End of the \"{text}\" link", { text: l.text })} hint={t("Added to {url}", { url: l.url.replace(/\{\{.*$/, "") })} required>
           <Input
-            aria-label={`${where ? `${where}: end` : "End"} of the ${l.text} link`}
+            aria-label={where ? t("{name}: end of the {text} link", { name: where, text: l.text }) : t("End of the {text} link", { text: l.text })}
             value={value.links[i] ?? ""}
             onChange={(e) => onChange({ ...value, links: value.links.map((x, j) => (j === i ? e.target.value : x)) })}
           />
@@ -131,6 +133,7 @@ export function TemplateValueFields({
   onChange: (v: TemplateValues) => void
   fields?: { value: string; label: string }[]
 }) {
+  const t = useT()
   const cards = cardsOf(components)
   const top = needsInput(components)
   if (!top && !cards.some((c) => needsInput(c.components))) return null
@@ -138,16 +141,16 @@ export function TemplateValueFields({
     <div className="space-y-4 rounded-xl bg-surface-2/50 p-4">
       {top && (
         <div className="space-y-3">
-          <p className="text-sm font-medium">Fill in the message</p>
+          <p className="text-sm font-medium"><T>Fill in the message</T></p>
           <BlockFields components={components} value={value} fields={fields} onChange={(b) => onChange({ ...value, ...b })} />
         </div>
       )}
       {cards.map((c, i) =>
         needsInput(c.components) && value.cards[i] ? (
           <div key={i} className="space-y-3">
-            <p className="text-sm font-medium">Card {i + 1}</p>
+            <p className="text-sm font-medium">{t("Card {n}", { n: i + 1 })}</p>
             <BlockFields
-              where={`Card ${i + 1}`}
+              where={t("Card {n}", { n: i + 1 })}
               components={c.components}
               value={value.cards[i]}
               fields={fields}

@@ -19,6 +19,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { confirm } from "@/components/shared/confirm"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { ContactFormDialog } from "@/components/contacts/contact-form"
+import { saveContact } from "@/components/contacts/number-change"
 import { LIFECYCLE } from "@/components/contacts/lifecycle"
 import { AppointmentDialog, APPOINTMENT_STATUS } from "@/components/crm/appointment-dialog"
 import { TintDot } from "@/components/crm/crm-shared"
@@ -28,6 +29,7 @@ import { useWorkspaceZone } from "@/hooks/use-workspace-zone"
 import { errorMessage } from "@/lib/http"
 import { attributesToList, contactPhone } from "@/lib/phone"
 import { canAccess } from "@/lib/rbac"
+import { useT } from "@/lib/i18n"
 import { formatCurrency, formatDate, timeAgo } from "@/lib/utils"
 import { dateIn, formatDay, formatTimeIn } from "@/lib/zoned"
 import { useRoles } from "@/store/auth-store"
@@ -46,6 +48,7 @@ const ACTIVITY_ICON: Record<ActivityType, React.ReactNode> = {
 type Tab = "activity" | "deals" | "appointments"
 
 export function ContactDetailsView() {
+  const tr = useT()
   const id = useSearchParams().get("id")
   const router = useRouter()
   const zone = useWorkspaceZone()
@@ -64,7 +67,7 @@ export function ContactDetailsView() {
   const stats = useQuery({ queryKey: ["pipeline-stats", pipeline?.id], queryFn: () => pipelinesApi.stats(pipeline!.id), enabled: !!pipeline })
   const currency = stats.data?.currency ?? "INR"
 
-  const update = useMutate((body: Parameters<typeof contactsApi.update>[1]) => contactsApi.update(id!, body), {
+  const update = useMutate((body: Parameters<typeof contactsApi.update>[1]) => saveContact(id!, body), {
     success: "Contact saved",
     invalidate: [["contacts"], ["contact", id]],
   })
@@ -110,7 +113,7 @@ export function ContactDetailsView() {
             <Button
               variant="outline"
               loading={update.isPending}
-              title={c.is_muted ? "Alerts for this contact are off" : "Stop alerts for this contact's messages"}
+              title={tr(c.is_muted ? "Alerts for this contact are off" : "Stop alerts for this contact's messages")}
               onClick={() => update.mutate({ is_muted: !c.is_muted })}
             >
               {c.is_muted ? <BellRing /> : <BellOff />} {c.is_muted ? "Unmute" : "Mute"}
@@ -121,7 +124,7 @@ export function ContactDetailsView() {
                 size="icon"
                 aria-label="Delete contact"
                 onClick={async () => {
-                  if (await confirm({ title: `Delete ${c.name}?`, description: "Their chats, notes and appointments are deleted too. Deals are kept.", danger: true, confirmLabel: "Delete" }))
+                  if (await confirm({ title: tr("Delete {name}?", { name: c.name }), description: "Their chats, notes and appointments are deleted too. Deals are kept.", danger: true, confirmLabel: "Delete" }))
                     remove.mutate(undefined)
                 }}
               >
@@ -137,10 +140,10 @@ export function ContactDetailsView() {
             <CardHeader title="Details" />
             <CardBody>
               <dl className="grid grid-cols-[104px_1fr] items-center gap-y-3 text-sm">
-                <dt className="text-muted">Stage</dt>
+                <dt className="text-muted">{tr("Stage")}</dt>
                 <dd>
                   <Select
-                    aria-label="Lifecycle stage"
+                    aria-label={tr("Lifecycle stage")}
                     className="h-9"
                     value={c.lifecycle_stage ?? ""}
                     disabled={update.isPending}
@@ -154,21 +157,32 @@ export function ContactDetailsView() {
                     ))}
                   </Select>
                 </dd>
-                <dt className="text-muted">Company</dt>
+                <dt className="text-muted">{tr("Company")}</dt>
                 <dd className="truncate">{c.company || "—"}</dd>
-                <dt className="text-muted">Email</dt>
+                <dt className="text-muted">{tr("Email")}</dt>
                 <dd className="truncate">{c.email || "—"}</dd>
-                <dt className="text-muted">Source</dt>
+                <dt className="text-muted">{tr("Source")}</dt>
                 <dd>{c.source || "—"}</dd>
-                <dt className="text-muted">Added</dt>
+                <dt className="text-muted">{tr("Added")}</dt>
                 <dd>{formatDate(c.created_at)}</dd>
-                <dt className="self-start text-muted">Tags</dt>
+                <dt className="self-start text-muted">{tr("Tags")}</dt>
                 <dd className="flex flex-wrap gap-1">{c.tags?.length ? c.tags.map((t) => <Badge key={t} tone="accent">{t}</Badge>) : "—"}</dd>
-                <dt className="self-start text-muted">Messages</dt>
+                <dt className="self-start text-muted">{tr("Messages")}</dt>
                 <dd className="flex flex-wrap gap-1">
-                  <Badge tone={c.allow_campaign === false ? "warning" : "success"}>{c.allow_campaign === false ? "Opted out of campaigns" : "Can receive campaigns"}</Badge>
-                  {c.is_muted && <Badge>Muted</Badge>}
-                  {c.is_blocked && <Badge tone="danger">Blocked</Badge>}
+                  <Badge tone={c.allow_campaign === false ? "warning" : "success"}>{tr(c.allow_campaign === false ? "Opted out of campaigns" : "Can receive campaigns")}</Badge>
+                  {c.email_opted_out && <Badge tone="warning">{tr("Unsubscribed from email")}</Badge>}
+                  {c.is_muted && <Badge>{tr("Muted")}</Badge>}
+                  {c.is_blocked && <Badge tone="danger">{tr("Blocked")}</Badge>}
+                  {c.email && (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-primary hover:underline disabled:opacity-60"
+                      disabled={update.isPending}
+                      onClick={() => update.mutate({ email_opted_out: !c.email_opted_out })}
+                    >
+                      {c.email_opted_out ? tr("Send marketing email again") : tr("Stop marketing email")}
+                    </button>
+                  )}
                 </dd>
               </dl>
             </CardBody>
@@ -254,13 +268,13 @@ export function ContactDetailsView() {
                       <button type="button" onClick={() => setAppointment({ appointment: a })} className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-surface-2/60">
                         <TintDot color={a.staff_color} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{a.service_name ?? "Appointment"}</span>
+                          <span className="block truncate text-sm font-medium">{a.service_name ?? tr("Appointment")}</span>
                           <span className="block truncate text-xs text-muted">
                             {formatDay(dateIn(a.starts_at, zone), { weekday: "short", month: "short", day: "numeric", year: "numeric" })}, {formatTimeIn(a.starts_at, zone)}
-                            {a.staff_name ? ` with ${a.staff_name}` : ""}
+                            {a.staff_name ? ` ${tr("with {name}", { name: a.staff_name })}` : ""}
                           </span>
                         </span>
-                        <Badge tone={APPOINTMENT_STATUS[a.status].tone}>{APPOINTMENT_STATUS[a.status].label}</Badge>
+                        <Badge tone={APPOINTMENT_STATUS[a.status].tone}>{tr(APPOINTMENT_STATUS[a.status].label)}</Badge>
                       </button>
                     </li>
                   ))}
@@ -280,6 +294,7 @@ export function ContactDetailsView() {
 
 function ActivityFeed({ contactId }: { contactId: string }) {
   const [note, setNote] = useState("")
+  const t = useT()
   const key = ["contact-activity", contactId]
   const feed = useInfiniteQuery({
     queryKey: key,
@@ -300,7 +315,7 @@ function ActivityFeed({ contactId }: { contactId: string }) {
           if (note.trim()) add.mutate(note.trim())
         }}
       >
-        <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note. Only your team sees it." aria-label="New note" className="min-h-[72px]" maxLength={5000} />
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note. Only your team sees it." aria-label={t("New note")} className="min-h-[72px]" maxLength={5000} />
         <div className="mt-2 flex justify-end">
           <Button type="submit" size="sm" loading={add.isPending} disabled={!note.trim()}>
             <StickyNote /> Add note
@@ -328,7 +343,7 @@ function ActivityFeed({ contactId }: { contactId: string }) {
                   {i.type === "note" && (
                     <button
                       type="button"
-                      aria-label="Delete note"
+                      aria-label={t("Delete note")}
                       className="text-muted opacity-0 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                       onClick={async () => {
                         if (await confirm({ title: "Delete this note?", danger: true, confirmLabel: "Delete" })) remove.mutate(i.id)

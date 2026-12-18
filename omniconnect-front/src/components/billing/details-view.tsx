@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { SettingsFormCard } from "@/components/shared/settings-form"
 import { BillingNav } from "@/components/billing/billing-nav"
 import { billingApi, type BillingInfo } from "@/api/billing.api"
+import { T } from "@/lib/i18n"
 
 const PROVIDER_NOTE: Record<string, string> = {
   razorpay: "You're billed in INR through Razorpay. GST is added to Indian invoices.",
@@ -27,7 +28,7 @@ function ContactCard() {
           <div className="space-y-1">
             <p className="font-medium">{c?.name || "—"}</p>
             <p className="text-muted">{[c?.email, c?.phone_number].filter(Boolean).join(" · ") || "—"}</p>
-            {q.data?.checkout_provider && <p className="pt-2 text-muted">{PROVIDER_NOTE[q.data.checkout_provider]}</p>}
+            {q.data?.checkout_provider && <p className="pt-2 text-muted"><T>{PROVIDER_NOTE[q.data.checkout_provider]}</T></p>}
           </div>
         )}
       </CardBody>

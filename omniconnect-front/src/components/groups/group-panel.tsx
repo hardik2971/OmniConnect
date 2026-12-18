@@ -13,12 +13,14 @@ import { groupsApi } from "@/api/groups.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { timeAgo } from "@/lib/utils"
+import { T, useT } from "@/lib/i18n"
 
 /** Participants, invite link and join requests for one group. */
 export function GroupPanel({ groupId }: { groupId: string }) {
   const detail = useQuery({ queryKey: ["groups", groupId, "detail"], queryFn: () => groupsApi.get(groupId) })
   const invite = useQuery({ queryKey: ["groups", groupId, "invite"], queryFn: () => groupsApi.inviteLink(groupId) })
   const requests = useQuery({ queryKey: ["groups", groupId, "requests"], queryFn: () => groupsApi.joinRequests(groupId) })
+  const t = useT()
   const inv = [["groups", groupId]]
   const resetLink = useMutate(() => groupsApi.resetInviteLink(groupId), { success: "New invite link created; the old one no longer works", invalidate: inv })
   const removeP = useMutate((wa: string) => groupsApi.removeParticipants(groupId, [wa]), { success: "Participant removed", invalidate: inv })
@@ -31,12 +33,12 @@ export function GroupPanel({ groupId }: { groupId: string }) {
     <div className="space-y-6 p-5">
       <section>
         <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-          <Link2 className="size-4 text-primary" /> Invite link
+          <Link2 className="size-4 text-primary" /> <T>Invite link</T>
         </h3>
         {invite.isLoading ? (
           <Skeleton className="h-10" />
         ) : invite.error ? (
-          <p className="text-sm text-muted">{errorMessage(invite.error) || "Invite links aren't available for this group."}</p>
+          <p className="text-sm text-muted">{t(errorMessage(invite.error) || "Invite links aren't available for this group.")}</p>
         ) : (
           <div className="space-y-2">
             <code className="block break-all rounded-lg bg-surface-2 px-3 py-2 text-xs">{invite.data?.link}</code>
@@ -61,7 +63,7 @@ export function GroupPanel({ groupId }: { groupId: string }) {
       {reqs.length > 0 && (
         <section>
           <h3 className="mb-2 flex items-center justify-between text-sm font-semibold">
-            Join requests <Badge tone="accent">{reqs.length}</Badge>
+            <T>Join requests</T> <Badge tone="accent">{reqs.length}</Badge>
           </h3>
           <ul className="space-y-1.5">
             {reqs.map((r) => (
@@ -89,13 +91,13 @@ export function GroupPanel({ groupId }: { groupId: string }) {
       )}
 
       <section>
-        <h3 className="mb-2 text-sm font-semibold">Participants {participants.length > 0 && <span className="font-normal text-muted">({participants.length})</span>}</h3>
+        <h3 className="mb-2 text-sm font-semibold"><T>Participants</T> {participants.length > 0 && <span className="font-normal text-muted">({participants.length})</span>}</h3>
         {detail.isLoading ? (
           <Skeleton className="h-40" />
         ) : detail.error ? (
           <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
         ) : participants.length === 0 ? (
-          <p className="text-sm text-muted">No participants yet. Share the invite link to add people.</p>
+          <p className="text-sm text-muted"><T>No participants yet. Share the invite link to add people.</T></p>
         ) : (
           <ul className="space-y-1">
             {participants.map((p) => (
@@ -105,15 +107,15 @@ export function GroupPanel({ groupId }: { groupId: string }) {
                   <p className="truncate text-sm">{p.name ?? `+${p.wa_id}`}</p>
                   {p.name && <p className="text-[11px] text-muted">+{p.wa_id}</p>}
                 </div>
-                {p.is_admin && <Badge tone="primary">Admin</Badge>}
-                {p.status === "pending" && <Badge tone="warning">Invited</Badge>}
+                {p.is_admin && <Badge tone="primary"><T>Admin</T></Badge>}
+                {p.status === "pending" && <Badge tone="warning"><T>Invited</T></Badge>}
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`Remove ${p.name ?? p.wa_id}`}
+                  aria-label={t("Remove {name}", { name: p.name ?? p.wa_id })}
                   className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
                   onClick={async () => {
-                    if (await confirm({ title: `Remove ${p.name ?? `+${p.wa_id}`} from the group?`, danger: true, confirmLabel: "Remove" })) removeP.mutate(p.wa_id)
+                    if (await confirm({ title: t("Remove {name} from the group?", { name: p.name ?? `+${p.wa_id}` }), danger: true, confirmLabel: "Remove" })) removeP.mutate(p.wa_id)
                   }}
                 >
                   <UserMinus />

@@ -17,11 +17,13 @@ import { TICKET_CATEGORY } from "@/components/help/tickets-view"
 import { DESK_STATUS } from "@/components/support-desk/desk-tickets-view"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatDate, humanize } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 export function DeskTicketDetailsView() {
   const id = useSearchParams().get("id")
   const q = useQuery({ queryKey: ["support-desk", "one", id], queryFn: () => supportDeskApi.get(id!), enabled: !!id, refetchInterval: 60_000 })
   const [body, setBody] = useState("")
+  const tr = useT()
   const reply = useMutate((resolve: boolean) => supportDeskApi.reply(id!, { body: body.trim(), resolve }), {
     success: "Answer sent",
     invalidate: [["support-desk"]],
@@ -35,19 +37,19 @@ export function DeskTicketDetailsView() {
 
   const facts: [string, string][] = [
     ["Workspace", [t.workspace.name, t.workspace.code].filter(Boolean).join(", ")],
-    ["From", [t.requested_by ?? "Former member", t.requester_email].filter(Boolean).join(", ")],
-    ["Topic", TICKET_CATEGORY[t.category]],
-    ["Priority", humanize(t.priority)],
+    ["From", [t.requested_by ?? tr("Former member"), t.requester_email].filter(Boolean).join(", ")],
+    ["Topic", tr(TICKET_CATEGORY[t.category])],
+    ["Priority", tr(humanize(t.priority))],
   ]
   return (
     <>
       <PageHeader
         back="/support-desk"
         title={t.subject}
-        description={`Ticket #${t.number}, sent ${formatDate(t.created_at, true)}`}
+        description={tr("Ticket #{number}, sent {date}", { number: t.number, date: formatDate(t.created_at, true) })}
         actions={
           <Badge tone={DESK_STATUS[t.status].tone} dot>
-            {DESK_STATUS[t.status].label}
+            {tr(DESK_STATUS[t.status].label)}
           </Badge>
         }
       />
@@ -56,7 +58,7 @@ export function DeskTicketDetailsView() {
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             {facts.map(([label, value]) => (
               <div key={label} className="min-w-0">
-                <dt className="text-xs text-muted">{label}</dt>
+                <dt className="text-xs text-muted">{tr(label)}</dt>
                 <dd className="break-words">{value}</dd>
               </div>
             ))}
@@ -70,7 +72,7 @@ export function DeskTicketDetailsView() {
               if (body.trim()) reply.mutate(false)
             }}
           >
-            <Textarea value={body} maxLength={10000} onChange={(e) => setBody(e.target.value)} placeholder="Write an answer. The customer sees your name." aria-label="Answer" />
+            <Textarea value={body} maxLength={10000} onChange={(e) => setBody(e.target.value)} placeholder="Write an answer. The customer sees your name." aria-label={tr("Answer")} />
             <div className="mt-3 flex flex-wrap justify-end gap-2">
               <Button type="button" variant="outline" disabled={!body.trim() || reply.isPending} onClick={() => reply.mutate(true)}>
                 <CheckCheck /> Send and mark as resolved

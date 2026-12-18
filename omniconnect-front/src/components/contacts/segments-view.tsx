@@ -23,6 +23,7 @@ import { errorMessage } from "@/lib/http"
 import { contactPhone } from "@/lib/phone"
 import { formatNumber, timeAgo } from "@/lib/utils"
 import type { Segment } from "@/types/models"
+import { T, useT } from "@/lib/i18n"
 
 interface Condition {
   field: string
@@ -88,6 +89,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
   const [rules, setRules] = useState<Rules>({ match: "all", conditions: [] })
   const [count, setCount] = useState<number | null>(null)
   const [previewing, setPreviewing] = useState(false)
+  const t = useT()
   const tags = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names, enabled: open })
   const attrs = useQuery({ queryKey: ["attribute-keys", "names"], queryFn: attributeKeysApi.names, enabled: open })
 
@@ -164,7 +166,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
         </div>
         <div className="rounded-xl border border-border bg-surface-2/40 p-4">
           <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-            Include contacts that match
+            <T>Include contacts that match</T>
             <Tabs<"all" | "any">
               size="sm"
               value={rules.match}
@@ -189,7 +191,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
                     className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1.2fr_auto]"
                   >
                     <Select
-                      aria-label="Field"
+                      aria-label={t("Field")}
                       value={c.field}
                       onChange={(e) => {
                         const k = kindOf(e.target.value)
@@ -202,7 +204,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
                         </option>
                       ))}
                     </Select>
-                    <Select aria-label="Operator" value={c.operator} onChange={(e) => setCond(i, { operator: e.target.value })}>
+                    <Select aria-label={t("Operator")} value={c.operator} onChange={(e) => setCond(i, { operator: e.target.value })}>
                       {OPERATORS[kind].map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label}
@@ -210,7 +212,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
                       ))}
                     </Select>
                     {kind === "tag" ? (
-                      <Select aria-label="Tag" value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}>
+                      <Select aria-label={t("Tag")} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}>
                         <option value="">Choose a tag</option>
                         {(Array.isArray(tags.data) ? tags.data : []).map((t) => (
                           <option key={t} value={t}>
@@ -219,7 +221,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
                         ))}
                       </Select>
                     ) : kind === "bool" ? (
-                      <Select aria-label="Value" value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}>
+                      <Select aria-label={t("Value")} value={c.value} onChange={(e) => setCond(i, { value: e.target.value })}>
                         <option value="true">Subscribed</option>
                         <option value="false">Opted out</option>
                       </Select>
@@ -253,15 +255,15 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
         <div className="flex items-center justify-between rounded-xl bg-primary-soft/50 px-4 py-3">
           <span className="text-sm">
             {incomplete ? (
-              "Fill in every rule to preview who matches."
+              t("Fill in every rule to preview who matches.")
             ) : count === null ? (
-              "Preview how many contacts match."
+              t("Preview how many contacts match.")
             ) : (
               <>
                 <span className="font-display text-xl font-semibold tabular-nums">
                   <AnimatedCounter key={count} value={count} />
                 </span>{" "}
-                contacts match
+                <T>contacts match</T>
               </>
             )}
           </span>
@@ -276,6 +278,7 @@ function SegmentDialog({ open, onClose, segment }: { open: boolean; onClose: () 
 
 function SegmentContacts({ segment, onClose }: { segment: Segment | null; onClose: () => void }) {
   const q = useQuery({ queryKey: ["segments", segment?.id, "contacts"], queryFn: () => segmentsApi.contacts(segment!.id, { per_page: 100 }), enabled: !!segment })
+  const t = useT()
   const remove = useMutate((cid: string) => segmentsApi.removeContact(segment!.id, cid), {
     success: "Removed from segment",
     invalidate: [["segments"]],
@@ -297,7 +300,7 @@ function SegmentContacts({ segment, onClose }: { segment: Segment | null; onClos
                 <span className="block truncate text-sm font-medium">{c.name}</span>
                 <span className="text-xs text-muted">{contactPhone(c)}</span>
               </span>
-              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${c.name}`} onClick={() => remove.mutate(c.id)} className="opacity-0 group-hover:opacity-100">
+              <Button variant="ghost" size="icon-sm" aria-label={t("Remove {name}", { name: c.name })} onClick={() => remove.mutate(c.id)} className="opacity-0 group-hover:opacity-100">
                 <Trash2 />
               </Button>
             </li>

@@ -18,7 +18,7 @@ import { ChangeEmailDialog } from "@/components/settings/change-email-dialog"
 import { authApi } from "@/api/auth.api"
 import { usersApi } from "@/api/settings.api"
 import { ApiError, errorMessage } from "@/lib/http"
-import { LANGUAGES, useI18n, type Language } from "@/lib/i18n"
+import { LANGUAGES, useI18n, useT, type Language } from "@/lib/i18n"
 import { ROLE_LABELS } from "@/lib/rbac"
 import { useAuthStore } from "@/store/auth-store"
 
@@ -40,6 +40,7 @@ const passwordSchema = z
   .refine((v) => v.password === v.password_confirmation, { path: ["password_confirmation"], message: "Passwords don't match" })
 
 export function ProfileView() {
+  const t = useT()
   const user = useAuthStore((s) => s.user)
   const roles = useAuthStore((s) => s.roles)
   const updateUser = useAuthStore((s) => s.updateUser)
@@ -66,7 +67,7 @@ export function ProfileView() {
       const updated = await usersApi.updateMe({ name: v.name.trim(), phone: v.phone?.trim() || null })
       updateUser({ name: updated?.name ?? v.name, phone: updated?.phone ?? (v.phone || null) })
       qc.setQueryData(["users", "me"], updated)
-      toast.success("Profile saved")
+      toast.success(t("Profile saved"))
       profile.reset(v)
     } catch (e) {
       toast.error(errorMessage(e))
@@ -76,7 +77,7 @@ export function ProfileView() {
   const savePassword = pw.handleSubmit(async (v) => {
     try {
       await authApi.changePassword(v)
-      toast.success("Password changed")
+      toast.success(t("Password changed"))
       pw.reset()
     } catch (e) {
       if (e instanceof ApiError && e.errors) {
@@ -87,13 +88,13 @@ export function ProfileView() {
 
   const upload = async (file?: File) => {
     if (!file) return
-    if (!file.type.startsWith("image/")) return toast.error("Choose an image file")
+    if (!file.type.startsWith("image/")) return toast.error(t("Choose an image file"))
     setUploading(true)
     try {
       const res = await usersApi.uploadPicture(file)
       updateUser({ avatar_url: res.url })
       qc.invalidateQueries({ queryKey: ["users", "me"] })
-      toast.success("Photo updated")
+      toast.success(t("Photo updated"))
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -107,7 +108,7 @@ export function ProfileView() {
       await usersApi.removePicture()
       updateUser({ avatar_url: null, profile_picture: null })
       qc.invalidateQueries({ queryKey: ["users", "me"] })
-      toast.success("Photo removed")
+      toast.success(t("Photo removed"))
     } catch (e) {
       toast.error(errorMessage(e))
     }
@@ -125,7 +126,7 @@ export function ProfileView() {
               <Avatar name={user?.name} src={photo} size={76} />
               <button
                 onClick={() => fileRef.current?.click()}
-                aria-label="Change photo"
+                aria-label={t("Change photo")}
                 className="absolute -bottom-1 -right-1 flex size-8 items-center justify-center rounded-full border-2 border-surface bg-primary text-primary-fg shadow-lift transition-transform hover:scale-105"
               >
                 <Camera className="size-4" />
@@ -133,12 +134,12 @@ export function ProfileView() {
               <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => upload(e.target.files?.[0])} />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="font-display text-xl font-semibold">{user?.name ?? "Your profile"}</p>
+              <p className="font-display text-xl font-semibold">{user?.name ?? t("Your profile")}</p>
               <p className="text-sm text-muted">{user?.email}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {roles.map((r) => (
                   <Badge key={r} tone="primary">
-                    {ROLE_LABELS[r] ?? r}
+                    {ROLE_LABELS[r] ? t(ROLE_LABELS[r]) : r}
                   </Badge>
                 ))}
               </div>

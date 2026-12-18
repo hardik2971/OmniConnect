@@ -52,6 +52,7 @@ function ContactPicker({ value, onChange }: { value: string[]; onChange: (v: str
 
 /** The segment, tags or people that belong to the chosen kind of audience. */
 export function AudienceFields({ value: d, onChange }: { value: AudienceDraft; onChange: (patch: Partial<AudienceDraft>) => void }) {
+  const t = useT()
   const segments = useQuery({ queryKey: ["segments", "all"], queryFn: () => segmentsApi.list({ per_page: 100 }), enabled: d.audience_type === "segment" })
   const tags = useQuery({ queryKey: ["tags", "options"], queryFn: tagsApi.options, enabled: d.audience_type === "tags" })
   if (d.audience_type === "segment")
@@ -82,7 +83,7 @@ export function AudienceFields({ value: d, onChange }: { value: AudienceDraft; o
           .
         </p>
       ) : (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Tags">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t("Tags")}>
           {(tags.data ?? []).map((t) => {
             const on = d.tag_ids.includes(t.id)
             return (

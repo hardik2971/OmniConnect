@@ -242,6 +242,8 @@ export const subscriptionsApi = {
   /** Emails the invoice again (billing email, else the account owner). At most 3 an hour per invoice. */
   emailInvoice: (paymentId: string) => http.post<{ sent_to: string }>(`/subscriptions/payments/${paymentId}/invoice/email`),
   invoiceHtml: (paymentId: string) => http.blob(`/subscriptions/payments/${paymentId}/invoice`, { format: "html" }),
+  /** Our invoice as a PDF file (paid and refunded payments). */
+  invoicePdf: (paymentId: string) => http.blob(`/subscriptions/payments/${paymentId}/invoice`, { format: "pdf" }),
   verifyPayment: (body: Record<string, string>) => http.post<{ verified: boolean; starts_at: string | null }>("/subscriptions/verify-payment", body),
   verifyCreem: (body: Record<string, string>) => http.post<{ verified: boolean }>("/subscriptions/verify-creem-payment", body),
   verifyShopifyAddon: (addonId: string) => http.post<{ id: string; status: string }>("/connectors/shopify/addon/verify", { addon_id: addonId }),

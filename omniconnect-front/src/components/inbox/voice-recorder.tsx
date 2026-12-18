@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { errorMessage } from "@/lib/http"
 import { recordingType, toVoiceFile } from "@/lib/voice-note"
+import { T, translate, useT } from "@/lib/i18n"
 
 const MAX_SECONDS = 15 * 60
 
@@ -18,6 +19,7 @@ export function VoiceRecorder({ onClose, onSend }: { onClose: () => void; onSend
   const [seconds, setSeconds] = useState(0)
   const [take, setTake] = useState<{ file: File; url: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const t = useT()
   const recorder = useRef<MediaRecorder | null>(null)
 
   useEffect(() => {
@@ -27,7 +29,7 @@ export function VoiceRecorder({ onClose, onSend }: { onClose: () => void; onSend
     const start = async () => {
       const type = recordingType()
       if (!type) {
-        toast.error("This browser can't record sound. Attach an audio file instead.")
+        toast.error(translate("This browser can't record sound. Attach an audio file instead."))
         return onClose()
       }
       try {
@@ -36,7 +38,7 @@ export function VoiceRecorder({ onClose, onSend }: { onClose: () => void; onSend
         if (cancelled) return
         const missing = e instanceof DOMException && e.name === "NotFoundError"
         if (!missing) return setState("denied")
-        toast.error("No microphone found.")
+        toast.error(translate("No microphone found."))
         return onClose()
       }
       if (cancelled) return stream.getTracks().forEach((t) => t.stop())
@@ -104,21 +106,21 @@ export function VoiceRecorder({ onClose, onSend }: { onClose: () => void; onSend
           </>
         }
       >
-        <p className="text-sm text-muted">Your browser is blocking the microphone for this site. Allow it in the site settings next to the address bar, then try again.</p>
+        <p className="text-sm text-muted"><T>Your browser is blocking the microphone for this site. Allow it in the site settings next to the address bar, then try again.</T></p>
       </Dialog>
     )
 
   return (
-    <div className="flex min-h-[50px] items-center gap-2 rounded-2xl border border-border bg-bg/60 p-1.5" role="group" aria-label="Voice note">
+    <div className="flex min-h-[50px] items-center gap-2 rounded-2xl border border-border bg-bg/60 p-1.5" role="group" aria-label={t("Voice note")}>
       <Button variant="ghost" size="icon-sm" aria-label="Discard voice note" disabled={state === "sending"} onClick={onClose} className="hover:text-danger">
         <Trash2 />
       </Button>
       {take ? (
-        <audio src={take.url} controls className="h-9 min-w-0 flex-1" aria-label="Listen to your voice note" />
+        <audio src={take.url} controls className="h-9 min-w-0 flex-1" aria-label={t("Listen to your voice note")} />
       ) : (
         <p className="flex flex-1 items-center gap-2 text-sm" aria-live="polite">
           <span className={state === "recording" ? "size-2.5 animate-pulse rounded-full bg-danger" : "size-2.5 rounded-full bg-border"} />
-          {state === "recording" ? <span>Recording <span className="tabular-nums">{clock(seconds)}</span></span> : "Waiting for the microphone"}
+          {state === "recording" ? <span><T>Recording</T> <span className="tabular-nums">{clock(seconds)}</span></span> : t("Waiting for the microphone")}
         </p>
       )}
       {take ? (

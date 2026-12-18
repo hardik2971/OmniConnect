@@ -4,6 +4,8 @@
  *  NEXT_PUBLIC_META_CONFIG_ID; returns null config when not set so the UI falls
  *  back to manual credentials. */
 
+import { translate } from "@/lib/i18n"
+
 interface FBLoginResponse {
   authResponse?: { code?: string } | null
   status?: string
@@ -45,7 +47,7 @@ function loadSdk(): Promise<FBSdk> {
     s.crossOrigin = "anonymous"
     s.onerror = () => {
       sdkPromise = null
-      reject(new Error("Couldn't load the Facebook SDK. Check your network or ad blocker."))
+      reject(new Error(translate("Couldn't load the Facebook SDK. Check your network or ad blocker.")))
     }
     document.body.appendChild(s)
   })
@@ -71,7 +73,7 @@ export async function runEmbeddedSignup(): Promise<{ code: string; waba_id?: str
   try {
     const code = await new Promise<string>((resolve, reject) => {
       FB.login(
-        (r) => (r.authResponse?.code ? resolve(r.authResponse.code) : reject(new Error("Signup was closed before it finished."))),
+        (r) => (r.authResponse?.code ? resolve(r.authResponse.code) : reject(new Error(translate("Signup was closed before it finished.")))),
         { config_id: metaConfig.configId, response_type: "code", override_default_response_type: true, extras: { setup: {}, sessionInfoVersion: "3" } },
       )
     })

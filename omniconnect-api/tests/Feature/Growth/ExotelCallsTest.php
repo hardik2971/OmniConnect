@@ -198,6 +198,14 @@ class ExotelCallsTest extends CoreTestCase
         $this->assertSame(['+919876500000', '+919812345678', self::EXOPHONE, 'true', $call->id, 'application/json', ['terminal', 'answered']],
             [$sent['data']['From'], $sent['data']['To'], $sent['data']['CallerId'], $sent['data']['Record'], $sent['data']['CustomField'], $sent['data']['StatusCallbackContentType'], $sent['data']['StatusCallbackEvents']]);
         $this->assertSame("https://api.test/api/v1/webhooks/exotel/{$line->id}/".$line->secret('webhook_token').'/status', $sent['data']['StatusCallback']);
+        $this->assertSame('dual', $sent['data']['RecordingChannels']);
+
+        // Exotel refuses RecordingChannels on a call that isn't recorded, so it is only sent when recording.
+        $line->update(['record_calls' => false]);
+        $this->as($this->token)->postJson('/api/v1/phone/calls/connect', ['phone_line_id' => $line->id, 'contact_id' => $contact->id])->assertCreated();
+        $sent = $this->exotelRequests('/Calls/connect.json')[1];
+        $this->assertSame('false', $sent['data']['Record']);
+        $this->assertArrayNotHasKey('RecordingChannels', $sent['data']);
 
         // A plain number works too, and a refusal from Exotel marks the call failed.
         $this->connectStatus = 400;

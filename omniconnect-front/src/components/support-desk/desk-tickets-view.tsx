@@ -13,6 +13,7 @@ import { TICKET_CATEGORY } from "@/components/help/tickets-view"
 import { useDebounce } from "@/hooks/use-debounce"
 import { humanize, timeAgo } from "@/lib/utils"
 import type { DeskTicket, TicketStatus } from "@/types/crm"
+import { useT } from "@/lib/i18n"
 
 /** The same statuses as the customer's page, from the support team's side. */
 export const DESK_STATUS: Record<TicketStatus, { label: string; tone: Tone }> = {
@@ -26,6 +27,7 @@ type Filter = TicketStatus | "all"
 
 export function DeskTicketsView() {
   const router = useRouter()
+  const tr = useT()
   const [status, setStatus] = useState<Filter>("open")
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
@@ -80,10 +82,10 @@ export function DeskTicketsView() {
               </span>
             ),
           },
-          { key: "from", header: "From", hideOnMobile: true, cell: (t) => <span className="text-muted">{t.requested_by ?? "Former member"}</span> },
-          { key: "category", header: "Topic", hideOnMobile: true, cell: (t) => <span className="text-muted">{TICKET_CATEGORY[t.category]}</span> },
-          { key: "priority", header: "Priority", hideOnMobile: true, cell: (t) => <Badge tone={t.priority === "high" ? "danger" : "neutral"}>{humanize(t.priority)}</Badge> },
-          { key: "status", header: "Status", cell: (t) => <Badge tone={DESK_STATUS[t.status].tone}>{DESK_STATUS[t.status].label}</Badge> },
+          { key: "from", header: "From", hideOnMobile: true, cell: (t) => <span className="text-muted">{t.requested_by ?? tr("Former member")}</span> },
+          { key: "category", header: "Topic", hideOnMobile: true, cell: (t) => <span className="text-muted">{tr(TICKET_CATEGORY[t.category])}</span> },
+          { key: "priority", header: "Priority", hideOnMobile: true, cell: (t) => <Badge tone={t.priority === "high" ? "danger" : "neutral"}>{tr(humanize(t.priority))}</Badge> },
+          { key: "status", header: "Status", cell: (t) => <Badge tone={DESK_STATUS[t.status].tone}>{tr(DESK_STATUS[t.status].label)}</Badge> },
           { key: "updated", header: "Last message", hideOnMobile: true, cell: (t) => <span className="text-muted">{timeAgo(t.last_reply_at ?? t.created_at)}</span> },
         ]}
       />

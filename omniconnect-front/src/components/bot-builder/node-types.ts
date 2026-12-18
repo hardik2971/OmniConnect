@@ -4,6 +4,7 @@ import {
   ShoppingBag, Tags, UserRoundCheck, Users, Voicemail, Volume2, Workflow, type LucideIcon,
 } from "lucide-react"
 import type { BotTrigger } from "@/types/models"
+import { translate } from "@/lib/i18n"
 
 /** The engine's node types (BotNode::TYPES) plus the builder-only Start node. */
 export type EngineNodeType =
@@ -214,10 +215,14 @@ export interface Condition {
 const ruleReady = (c: Condition) => (c.source === "tag" ? text(c.value) !== "" : text(c.variable) !== "")
 
 function ruleLabel(c: Condition, i: number) {
-  if (!ruleReady(c)) return `Rule ${i + 1}`
-  const start = i === 0 ? "If" : "Else if"
-  if (c.source === "tag") return `${start} ${c.operator === "has_not" ? "not tagged" : "tagged"} “${c.value}”`
-  return `${start} ${c.variable} ${CONDITION_OPERATORS[c.operator] ?? c.operator} “${c.value ?? ""}”`
+  if (!ruleReady(c)) return translate("Rule {n}", { n: i + 1 })
+  if (c.source === "tag") {
+    const not = c.operator === "has_not"
+    const key = i === 0 ? (not ? "If not tagged “{value}”" : "If tagged “{value}”") : not ? "Else if not tagged “{value}”" : "Else if tagged “{value}”"
+    return translate(key, { value: c.value })
+  }
+  const op = CONDITION_OPERATORS[c.operator] ? translate(CONDITION_OPERATORS[c.operator]) : c.operator
+  return translate(i === 0 ? "If {variable} {operator} “{value}”" : "Else if {variable} {operator} “{value}”", { variable: c.variable, operator: op, value: c.value ?? "" })
 }
 
 export function manualChoices(d: Data): string[] {
@@ -227,7 +232,7 @@ export function manualChoices(d: Data): string[] {
 }
 
 /** Options without a path of their own (or a flow wired before per-option paths) continue here. */
-const ANY_OPTION = { id: "default", label: "Any other option" }
+const anyOption = () => ({ id: "default", label: translate("Any other option") })
 
 /**
  * Output handles. The handle id is the edge's condition_value ("next" = none): options → opt_N,
@@ -244,31 +249,31 @@ export function outputsFor(kind: BotNodeKind, d: Data): { id: string; label?: st
       return []
     case "voice_menu":
       return [
-        ...menuOptions(d).map((o) => ({ id: o.key, label: `Press ${o.key}${text(o.label) ? `: ${text(o.label)}` : ""}` })),
-        { id: "invalid", label: "Wrong key" },
-        { id: "timeout", label: "No key pressed" },
+        ...menuOptions(d).map((o) => ({ id: o.key, label: text(o.label) ? translate("Press {key}: {label}", { key: o.key, label: text(o.label) }) : translate("Press {key}", { key: o.key }) })),
+        { id: "invalid", label: translate("Wrong key") },
+        { id: "timeout", label: translate("No key pressed") },
       ]
     case "voice_digits":
-      return [{ id: "next", label: "Keys entered" }, { id: "timeout", label: "Nothing entered" }]
+      return [{ id: "next", label: translate("Keys entered") }, { id: "timeout", label: translate("Nothing entered") }]
     case "voice_speech":
-      return [{ id: "next", label: "Answered" }, { id: "timeout", label: "No answer" }]
+      return [{ id: "next", label: translate("Answered") }, { id: "timeout", label: translate("No answer") }]
     case "voice_hours":
-      return [{ id: "open", label: "Open" }, { id: "closed", label: "Closed" }]
+      return [{ id: "open", label: translate("Open") }, { id: "closed", label: translate("Closed") }]
     case "voice_transfer":
-      return [{ id: "no_answer", label: "Nobody answers" }]
+      return [{ id: "no_answer", label: translate("Nobody answers") }]
     case "wait_reply":
-      return [{ id: "replied", label: "Replied" }, { id: "timeout", label: "No reply in time" }]
+      return [{ id: "replied", label: translate("Replied") }, { id: "timeout", label: translate("No reply in time") }]
     case "search_product":
-      return [{ id: "found", label: "Products found" }, { id: "not_found", label: "Nothing found" }]
+      return [{ id: "found", label: translate("Products found") }, { id: "not_found", label: translate("Nothing found") }]
     case "create_deal":
-      return [{ id: "created", label: "Deal created" }, { id: "error", label: "Couldn't create it" }]
+      return [{ id: "created", label: translate("Deal created") }, { id: "error", label: translate("Couldn't create it") }]
     case "message": {
       const buttons = strings(d.buttons).filter((b) => b.trim())
-      return buttons.length ? [...buttons.map((b, i) => ({ id: `opt_${i + 1}`, label: b })), ANY_OPTION] : [{ id: "next" }]
+      return buttons.length ? [...buttons.map((b, i) => ({ id: `opt_${i + 1}`, label: b })), anyOption()] : [{ id: "next" }]
     }
     case "question": {
       const choices = manualChoices(d)
-      return choices.length ? [...choices.map((c, i) => ({ id: `opt_${i + 1}`, label: c })), ANY_OPTION] : [{ id: "next" }]
+      return choices.length ? [...choices.map((c, i) => ({ id: `opt_${i + 1}`, label: c })), anyOption()] : [{ id: "next" }]
     }
     case "condition":
       return [
@@ -276,17 +281,17 @@ export function outputsFor(kind: BotNodeKind, d: Data): { id: string; label?: st
           id: String(i),
           label: ruleLabel(c, i),
         })),
-        { id: "default", label: "Else" },
+        { id: "default", label: translate("Else") },
       ]
     case "webhook": {
       const statuses = strings(d.webhook_expected_statuses)
-      return statuses.length ? [...statuses.map((s) => ({ id: s, label: `Status ${s}` })), { id: "default", label: "Any other result" }] : [{ id: "next" }]
+      return statuses.length ? [...statuses.map((s) => ({ id: s, label: translate("Status {status}", { status: s }) })), { id: "default", label: translate("Any other result") }] : [{ id: "next" }]
     }
     case "collect_payment":
     case "collect_payment_creem":
       return text(d.payment_source) === "saved"
         ? [{ id: "next" }]
-        : [{ id: "paid", label: "Paid" }, { id: "expired", label: "Expired or not paid" }, { id: "default", label: "Couldn't send" }]
+        : [{ id: "paid", label: translate("Paid") }, { id: "expired", label: translate("Expired or not paid") }, { id: "default", label: translate("Couldn't send") }]
     default:
       return [{ id: "next" }]
   }
@@ -297,148 +302,148 @@ export function missingConfig(kind: BotNodeKind, d: Data): string | null {
   const has = (v: unknown) => (Array.isArray(v) ? v.some((x) => x !== null && x !== "" && !(Array.isArray(x) && !x.length)) : text(v) !== "")
   switch (kind) {
     case "message":
-      return !has(d.content_text) && !has(d.media_items) && !has(d.bot_media_id) ? "a message or media" : null
+      return !has(d.content_text) && !has(d.media_items) && !has(d.bot_media_id) ? translate("a message or media") : null
     case "question":
-      if (!has(d.content_text)) return "the question text"
-      return text(d.input_type) === "choice" && ["", "manual"].includes(text(d.choice_source)) && !manualChoices(d).length ? "answer choices" : null
+      if (!has(d.content_text)) return translate("the question text")
+      return text(d.input_type) === "choice" && ["", "manual"].includes(text(d.choice_source)) && !manualChoices(d).length ? translate("answer choices") : null
     case "condition":
-      return !rows<Condition>(d.conditions).some(ruleReady) ? "at least one rule" : null
+      return !rows<Condition>(d.conditions).some(ruleReady) ? translate("at least one rule") : null
     case "wait_reply":
-      return !(Number(d.wait_minutes) > 0) ? "a waiting time" : null
+      return !(Number(d.wait_minutes) > 0) ? translate("a waiting time") : null
     case "search_product":
-      return text(d.search_source) === "variable" && !has(d.search_variable) ? "the answer to search with" : null
+      return text(d.search_source) === "variable" && !has(d.search_variable) ? translate("the answer to search with") : null
     case "webhook":
-      return !has(d.webhook_url) ? "a URL" : null
+      return !has(d.webhook_url) ? translate("a URL") : null
     case "google_sheet":
-      return !has(d.spreadsheet_id) || !has(d.sheet_name) || !rows<{ name: string }>(d.row_values).some((r) => text(r.name)) ? "a spreadsheet, sheet and columns" : null
+      return !has(d.spreadsheet_id) || !has(d.sheet_name) || !rows<{ name: string }>(d.row_values).some((r) => text(r.name)) ? translate("a spreadsheet, sheet and columns") : null
     case "whatsapp_flow":
-      return !has(d.whatsapp_flow_id) ? "a WhatsApp Flow" : null
+      return !has(d.whatsapp_flow_id) ? translate("a WhatsApp Flow") : null
     case "template":
-      return !has(d.template_id) ? "a template" : null
+      return !has(d.template_id) ? translate("a template") : null
     case "trigger_chatbot":
-      return !has(d.trigger_flow_id) ? "a chatbot to start" : null
+      return !has(d.trigger_flow_id) ? translate("a chatbot to start") : null
     case "assign_team":
-      return !has(d.team_ids) ? "a team" : null
+      return !has(d.team_ids) ? translate("a team") : null
     case "assign_user":
-      return !has(d.assigned_user_id) ? "an agent" : null
+      return !has(d.assigned_user_id) ? translate("an agent") : null
     case "update_chat_status":
-      return !has(d.chat_status) ? "a status" : null
+      return !has(d.chat_status) ? translate("a status") : null
     case "set_tags":
-      return !strings(d.tags).some((t) => t.trim()) ? "at least one tag" : null
+      return !strings(d.tags).some((t) => t.trim()) ? translate("at least one tag") : null
     case "update_attribute":
-      return !rows<{ attribute: string }>(d.attribute_updates).some((u) => text(u.attribute)) ? "an attribute to update" : null
+      return !rows<{ attribute: string }>(d.attribute_updates).some((u) => text(u.attribute)) ? translate("an attribute to update") : null
     case "time_delay":
-      return !(Number(d.delay_seconds) > 0) ? "a delay" : null
+      return !(Number(d.delay_seconds) > 0) ? translate("a delay") : null
     case "catalog":
-      return !has(d.catalog_set_ids) ? "a product set" : null
+      return !has(d.catalog_set_ids) ? translate("a product set") : null
     case "product":
-      return !has(d.product_ids) ? "at least one product" : null
+      return !has(d.product_ids) ? translate("at least one product") : null
     case "notify_number":
-      if (!has(d.notify_phone)) return "a phone number"
-      return text(d.notify_message_type) === "template" ? (!has(d.notify_template_id) ? "a template" : null) : !has(d.content_text) ? "the alert text" : null
+      if (!has(d.notify_phone)) return translate("a phone number")
+      return text(d.notify_message_type) === "template" ? (!has(d.notify_template_id) ? translate("a template") : null) : !has(d.content_text) ? translate("the alert text") : null
     case "collect_payment":
     case "collect_payment_creem":
-      if (text(d.payment_source) === "saved") return !has(d.payment_request_id) ? "a saved payment request" : null
-      if (text(d.payment_amount_mode) === "variable") return !has(d.payment_amount_variable) ? "an amount variable" : null
-      return !(Number(d.payment_amount) > 0) ? "an amount" : null
+      if (text(d.payment_source) === "saved") return !has(d.payment_request_id) ? translate("a saved payment request") : null
+      if (text(d.payment_amount_mode) === "variable") return !has(d.payment_amount_variable) ? translate("an amount variable") : null
+      return !(Number(d.payment_amount) > 0) ? translate("an amount") : null
     case "voice_say":
-      return !has(d.content_text) ? "the words to say" : null
+      return !has(d.content_text) ? translate("the words to say") : null
     case "voice_play":
-      return !rows<{ media_type?: string }>(d.media_items).some((m) => m.media_type === "audio") ? "an audio file" : null
+      return !rows<{ media_type?: string }>(d.media_items).some((m) => m.media_type === "audio") ? translate("an audio file") : null
     case "voice_menu":
-      return !has(d.content_text) ? "the words to say before the options" : !menuOptions(d).length ? "at least one option" : null
+      return !has(d.content_text) ? translate("the words to say before the options") : !menuOptions(d).length ? translate("at least one option") : null
     case "voice_digits":
-      return !has(d.save_variable) ? "a variable to save the keys in" : null
+      return !has(d.save_variable) ? translate("a variable to save the keys in") : null
     case "voice_speech":
-      return !has(d.content_text) ? "the question" : !has(d.save_variable) ? "a variable to save the answer in" : null
+      return !has(d.content_text) ? translate("the question") : !has(d.save_variable) ? translate("a variable to save the answer in") : null
     case "voice_bot":
-      return !text(voiceSettings(d).voice_bot_id) ? "a voice bot" : null
+      return !text(voiceSettings(d).voice_bot_id) ? translate("a voice bot") : null
     case "voice_transfer":
-      return !isPhoneNumber(voiceSettings(d).number) ? "a phone number with its country code" : null
+      return !isPhoneNumber(voiceSettings(d).number) ? translate("a phone number with its country code") : null
     default:
       return null
   }
 }
 
 export function formatDelay(s: number) {
-  if (s >= 3600 && s % 3600 === 0) return `${s / 3600} hour${s === 3600 ? "" : "s"}`
-  if (s >= 60 && s % 60 === 0) return `${s / 60} minute${s === 60 ? "" : "s"}`
-  return `${s} second${s === 1 ? "" : "s"}`
+  if (s >= 3600 && s % 3600 === 0) return translate(s === 3600 ? "{n} hour" : "{n} hours", { n: s / 3600 })
+  if (s >= 60 && s % 60 === 0) return translate(s === 60 ? "{n} minute" : "{n} minutes", { n: s / 60 })
+  return translate(s === 1 ? "{n} second" : "{n} seconds", { n: s })
 }
 
 export function summary(kind: BotNodeKind, d: Data): string {
   switch (kind) {
     case "start":
-      return "Conversation starts"
+      return translate("Conversation starts")
     case "message": {
       const media = rows(d.media_items).length
-      return text(d.content_text) || (media ? `${media} media file${media > 1 ? "s" : ""}` : "No text yet")
+      return text(d.content_text) || (media ? translate(media > 1 ? "{n} media files" : "{n} media file", { n: media }) : translate("No text yet"))
     }
     case "question":
-      return text(d.content_text) || "No question yet"
+      return text(d.content_text) || translate("No question yet")
     case "whatsapp_flow":
-      return text(d.content_text) || "Pick a published Flow"
+      return text(d.content_text) || translate("Pick a published Flow")
     case "condition":
-      return rows<Condition>(d.conditions).length ? "Routes on the rules below" : "Add a rule"
+      return rows<Condition>(d.conditions).length ? translate("Routes on the rules below") : translate("Add a rule")
     case "time_delay":
-      return `Wait ${formatDelay(Number(d.delay_seconds ?? 0))}`
+      return translate("Wait {time}", { time: formatDelay(Number(d.delay_seconds ?? 0)) })
     case "wait_reply":
-      return `Wait up to ${formatDelay(Number(d.wait_minutes ?? 0) * 60)}`
+      return translate("Wait up to {time}", { time: formatDelay(Number(d.wait_minutes ?? 0) * 60) })
     case "end_session":
-      return text(d.content_text) || "Stops without a message"
+      return text(d.content_text) || translate("Stops without a message")
     case "search_product":
-      return text(d.search_source) === "variable" ? `Looks up ${text(d.search_variable) || "a saved answer"}` : "Looks up the customer's last message"
+      return text(d.search_source) === "variable" ? translate("Looks up {what}", { what: text(d.search_variable) || translate("a saved answer") }) : translate("Looks up the customer's last message")
     case "create_deal":
-      return `${text(d.deal_title) || "Deal with the customer"}${text(d.deal_value) ? `, worth ${text(d.deal_value)}` : ""}`
+      return text(d.deal_value) ? translate("{title}, worth {value}", { title: text(d.deal_title) || translate("Deal with the customer"), value: text(d.deal_value) }) : text(d.deal_title) || translate("Deal with the customer")
     case "set_tags":
-      return strings(d.tags).length ? `Tag ${strings(d.tags).map((t) => `“${t}”`).join(", ")}` : "Choose tags"
+      return strings(d.tags).length ? translate("Tag {tags}", { tags: strings(d.tags).map((t) => `“${t}”`).join(", ") }) : translate("Choose tags")
     case "update_attribute":
       return (
         rows<{ attribute: string; value: string }>(d.attribute_updates)
           .filter((u) => text(u.attribute))
           .map((u) => `${u.attribute} = ${u.value ?? ""}`)
-          .join(", ") || "Choose an attribute"
+          .join(", ") || translate("Choose an attribute")
       )
     case "update_chat_status":
-      return d.chat_status ? `Mark the chat ${text(d.chat_status)}` : "Choose a status"
+      return d.chat_status ? translate("Mark the chat {status}", { status: translate(text(d.chat_status).charAt(0).toUpperCase() + text(d.chat_status).slice(1)).toLowerCase() }) : translate("Choose a status")
     case "webhook":
-      return text(d.webhook_url) ? `${text(d.webhook_method) || "POST"} ${text(d.webhook_url)}` : "Set a URL"
+      return text(d.webhook_url) ? `${text(d.webhook_method) || "POST"} ${text(d.webhook_url)}` : translate("Set a URL")
     case "google_sheet":
-      return text(d.spreadsheet_id) ? `Append a row to ${text(d.spreadsheet_name) || "the spreadsheet"} › ${text(d.sheet_name)}` : "Choose a spreadsheet"
+      return text(d.spreadsheet_id) ? translate("Append a row to {spreadsheet} › {sheet}", { spreadsheet: text(d.spreadsheet_name) || translate("the spreadsheet"), sheet: text(d.sheet_name) }) : translate("Choose a spreadsheet")
     case "notify_number":
-      return text(d.notify_phone) ? `Alert +${text(d.notify_country_code)} ${text(d.notify_phone)}` : "Set a phone number"
+      return text(d.notify_phone) ? translate("Alert {number}", { number: `+${text(d.notify_country_code)} ${text(d.notify_phone)}` }) : translate("Set a phone number")
     case "collect_payment":
     case "collect_payment_creem":
-      if (text(d.payment_source) === "saved") return "Sends a saved payment request"
-      if (text(d.payment_amount_mode) === "variable") return `Collect ${text(d.payment_amount_variable) || "an amount"}`
-      return Number(d.payment_amount) > 0 ? `Collect ${d.payment_amount}` : "Set an amount"
+      if (text(d.payment_source) === "saved") return translate("Sends a saved payment request")
+      if (text(d.payment_amount_mode) === "variable") return translate("Collect {amount}", { amount: text(d.payment_amount_variable) || translate("an amount") })
+      return Number(d.payment_amount) > 0 ? translate("Collect {amount}", { amount: String(d.payment_amount) }) : translate("Set an amount")
     case "subscribe":
-      return "Opts the contact in to campaigns"
+      return translate("Opts the contact in to campaigns")
     case "unsubscribe":
-      return "Opts the contact out of campaigns"
+      return translate("Opts the contact out of campaigns")
     case "start-ai-agent":
-      return "The AI agent takes over the chat"
+      return translate("The AI agent takes over the chat")
     case "voice_say":
     case "voice_menu":
     case "voice_speech":
-      return text(d.content_text) || "No words yet"
+      return text(d.content_text) || translate("No words yet")
     case "voice_digits":
-      return text(d.save_variable) ? `Saves up to ${voiceSettings(d).max_digits ?? 6} keys in ${text(d.save_variable)}` : "Choose a variable"
+      return text(d.save_variable) ? translate("Saves up to {n} keys in {variable}", { n: voiceSettings(d).max_digits ?? 6, variable: text(d.save_variable) }) : translate("Choose a variable")
     case "voice_play": {
       const audio = rows<{ filename?: string; media_type?: string }>(d.media_items).find((m) => m.media_type === "audio")
-      return audio ? `Plays ${audio.filename ?? "the audio file"}` : "Upload an audio file"
+      return audio ? translate("Plays {file}", { file: audio.filename ?? translate("the audio file") }) : translate("Upload an audio file")
     }
     case "voice_transfer":
-      return isPhoneNumber(voiceSettings(d).number) ? `Calls ${text(voiceSettings(d).number)}` : "Set a phone number"
+      return isPhoneNumber(voiceSettings(d).number) ? translate("Calls {number}", { number: text(voiceSettings(d).number) }) : translate("Set a phone number")
     case "voice_record":
-      return text(d.content_text) || "Records a message"
+      return text(d.content_text) || translate("Records a message")
     case "voice_hangup":
-      return text(d.content_text) || "Ends the call"
+      return text(d.content_text) || translate("Ends the call")
     case "voice_hours":
-      return "Uses your business hours"
+      return translate("Uses your business hours")
     default: {
       const missing = missingConfig(kind, d)
-      return missing ? `Needs ${missing}` : NODE_SPECS[kind].description
+      return missing ? translate("Needs {what}", { what: missing }) : translate(NODE_SPECS[kind].description)
     }
   }
 }

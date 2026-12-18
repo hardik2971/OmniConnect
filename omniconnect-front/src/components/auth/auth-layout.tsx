@@ -16,6 +16,7 @@ const THREAD = [
 
 /** A live-looking WhatsApp thread: the product, shown rather than described. */
 function ThreadDemo() {
+  const t = useT()
   return (
     <div className="relative w-full max-w-sm space-y-2.5">
       {THREAD.map((m, i) => (
@@ -35,8 +36,8 @@ function ThreadDemo() {
                   : "max-w-[80%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm text-white"
             }
           >
-            {m.from === "bot" && <span className="mb-0.5 block text-[10px] font-medium text-white/70">Chatbot</span>}
-            {m.text}
+            {m.from === "bot" && <span className="mb-0.5 block text-[10px] font-medium text-white/70">{t("Chatbot")}</span>}
+            {t(m.text)}
             {m.from !== "in" && (
               <span className="ml-2 inline-flex translate-y-0.5 text-white/70">
                 {m.from === "out" ? <CheckCheck className="size-3.5" /> : <Check className="size-3.5" />}

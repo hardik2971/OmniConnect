@@ -14,6 +14,7 @@ import { messageTemplatesApi } from "@/api/templates.api"
 import type { AutomationTemplateRow, TemplateStatusRow } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { humanize } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 /** Lists the WhatsApp templates a commerce feature needs and lets the user create the missing ones in one click. */
 export function TemplatesProvisionCard({
@@ -32,6 +33,7 @@ export function TemplatesProvisionCard({
   /** Shows the list without the create button (the member may not create them). */
   readOnly?: boolean
 }) {
+  const tr = useT()
   const q = useQuery({ queryKey, queryFn: load })
   const m = useMutate(() => provision(), { success: "Templates submitted to WhatsApp for approval", invalidate: [queryKey] })
   const rows = Array.isArray(q.data) ? q.data : []
@@ -61,7 +63,7 @@ export function TemplatesProvisionCard({
             {rows.map((t) => (
               <li key={t.key} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{t.label ?? humanize(t.key)}</p>
+                  <p className="truncate text-sm font-medium">{tr(t.label ?? humanize(t.key))}</p>
                   <p className="truncate font-mono text-xs text-muted">{t.name}</p>
                 </div>
                 <StatusBadge status={t.status} />
@@ -120,17 +122,18 @@ function VariableMapping({
   mapping: Record<string, string>
   onChange: (m: Record<string, string>) => void
 }) {
+  const tr = useT()
   const q = useQuery({ queryKey: ["message-templates", templateId], queryFn: () => messageTemplatesApi.get(templateId) })
   const tokens = bodyTokens(q.data?.components)
   if (q.isLoading) return <SkeletonRows rows={1} />
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
-  if (tokens.length === 0) return <p className="text-xs text-muted">This template has no variables.</p>
+  if (tokens.length === 0) return <p className="text-xs text-muted">{tr("This template has no variables.")}</p>
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       {tokens.map((t) => (
         <label key={t} className="flex items-center gap-2 text-xs">
           <span className="w-16 shrink-0 font-mono text-muted">{`{{${t}}}`}</span>
-          <Select aria-label={`Value for {{${t}}}`} value={mapping[t] ?? ""} onChange={(e) => onChange({ ...mapping, [t]: e.target.value })} className="h-8 text-[13px]">
+          <Select aria-label={tr("Value for {token}", { token: `{{${t}}}` })} value={mapping[t] ?? ""} onChange={(e) => onChange({ ...mapping, [t]: e.target.value })} className="h-8 text-[13px]">
             <option value="">Leave blank</option>
             {vars.map((v) => (
               <option key={v} value={v}>
@@ -164,6 +167,7 @@ export function AutomationTemplatesCard({
   /** Rendered above the list, and disables editing, when the feature is unavailable (e.g. add-on inactive). */
   locked?: React.ReactNode
 }) {
+  const tr = useT()
   const s = useQuery({ queryKey: settings.queryKey, queryFn: settings.load })
   const t = useQuery({ queryKey: templates.queryKey, queryFn: templates.load })
   const names = useQuery({ queryKey: ["message-templates", "names"], queryFn: messageTemplatesApi.names })
@@ -238,18 +242,18 @@ export function AutomationTemplatesCard({
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="flex flex-1 items-center gap-3">
                       <Switch
-                        label={`Send ${e.label}`}
+                        label={tr("Send {message}", { message: tr(e.label) })}
                         checked={Boolean(toggles[e.settingKey])}
                         disabled={!!locked || toggle.isPending}
                         onCheckedChange={(on) => toggle.mutate({ [e.settingKey]: on })}
                       />
                       <div className="min-w-0">
-                        <p className="text-sm font-medium">{e.label}</p>
-                        <p className="text-xs text-muted">{e.hint}</p>
+                        <p className="text-sm font-medium">{tr(e.label)}</p>
+                        <p className="text-xs text-muted">{tr(e.hint)}</p>
                       </div>
                     </div>
                     <Select
-                      aria-label={`Template for ${e.label}`}
+                      aria-label={tr("Template for {message}", { message: tr(e.label) })}
                       value={row.mode === "custom" && row.template_name ? row.template_name : ""}
                       disabled={!!locked}
                       onChange={(ev) =>

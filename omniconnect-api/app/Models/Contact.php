@@ -18,6 +18,9 @@ class Contact extends TenantModel
         return [
             'attributes' => 'array',
             'allow_campaign' => 'boolean',
+            // Unsubscribed from campaign mail only (the email unsubscribe link); other channels still send.
+            'email_opted_out' => 'boolean',
+            'email_opted_out_at' => 'datetime',
             'is_blocked' => 'boolean',
             'last_message_at' => 'datetime',
             'muted_at' => 'datetime',

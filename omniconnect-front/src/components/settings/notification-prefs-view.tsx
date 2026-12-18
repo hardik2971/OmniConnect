@@ -22,6 +22,7 @@ import {
 import { callingApi } from "@/api/calling.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
+import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 const EVENTS: { key: NotificationEvent; label: string }[] = [
@@ -61,11 +62,12 @@ function toState(p: NotificationPreferences | null | undefined): State {
 }
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  const t = useT()
   return (
     <div className="flex items-center justify-between gap-4 rounded-xl bg-surface-2/60 px-4 py-3">
       <div>
-        <p className="text-sm font-medium">{title}</p>
-        {hint && <p className="text-xs text-muted">{hint}</p>}
+        <p className="text-sm font-medium">{t(title)}</p>
+        {hint && <p className="text-xs text-muted">{t(hint)}</p>}
       </div>
       {children}
     </div>
@@ -73,6 +75,7 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
 }
 
 function PrefsEditor({ initial }: { initial: NotificationPreferences | null }) {
+  const t = useT()
   const [state, setState] = useState<State>(() => toState(initial))
   // Call settings only matter to members who can answer WhatsApp calls.
   const perms = useQuery({ queryKey: ["calls", "permissions"], queryFn: callingApi.permissions })
@@ -92,13 +95,13 @@ function PrefsEditor({ initial }: { initial: NotificationPreferences | null }) {
         <CardHeader title="Where alerts reach you" />
         <CardBody className="space-y-3">
           <Row title="Notification bell" hint="Alerts inside OmniConnect.">
-            <Switch label="Notification bell" checked={state.in_app_enabled} onCheckedChange={(v) => setState((s) => ({ ...s, in_app_enabled: v }))} />
+            <Switch label={t("Notification bell")} checked={state.in_app_enabled} onCheckedChange={(v) => setState((s) => ({ ...s, in_app_enabled: v }))} />
           </Row>
           <Row title="Push notifications" hint="On every browser and phone where you turned them on.">
-            <Switch label="Push notifications" checked={state.allow_desktop} onCheckedChange={(v) => setState((s) => ({ ...s, allow_desktop: v }))} />
+            <Switch label={t("Push notifications")} checked={state.allow_desktop} onCheckedChange={(v) => setState((s) => ({ ...s, allow_desktop: v }))} />
           </Row>
           <Row title="Play a sound with push notifications" hint="Otherwise they arrive silently.">
-            <Switch label="Push sound" checked={state.allow_sound} onCheckedChange={(v) => setState((s) => ({ ...s, allow_sound: v }))} />
+            <Switch label={t("Push sound")} checked={state.allow_sound} onCheckedChange={(v) => setState((s) => ({ ...s, allow_sound: v }))} />
           </Row>
         </CardBody>
       </Card>
@@ -109,14 +112,14 @@ function PrefsEditor({ initial }: { initial: NotificationPreferences | null }) {
           <CardBody className="space-y-3">
             <Row title="Available to take calls" hint="When off, new incoming calls don't ring for you. Other available teammates still get them.">
               <Switch
-                label="Available to take calls"
+                label={t("Available to take calls")}
                 checked={state.available_to_take_calls}
                 onCheckedChange={(v) => setState((s) => ({ ...s, available_to_take_calls: v }))}
               />
             </Row>
             <Row title="Ringtone for incoming calls" hint="Play a ring in this browser while a call waits. Otherwise only the call card appears.">
               <Switch
-                label="Ringtone for incoming calls"
+                label={t("Ringtone for incoming calls")}
                 checked={state.call_sound}
                 disabled={!state.available_to_take_calls}
                 onCheckedChange={(v) => setState((s) => ({ ...s, call_sound: v }))}
@@ -133,21 +136,21 @@ function PrefsEditor({ initial }: { initial: NotificationPreferences | null }) {
             <table className="w-full min-w-[480px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted">
-                  <th className="pb-2 font-medium">Event</th>
-                  <th className="w-24 pb-2 text-center font-medium">Push</th>
-                  <th className="w-24 pb-2 text-center font-medium">Sound</th>
+                  <th className="pb-2 font-medium">{t("Event")}</th>
+                  <th className="w-24 pb-2 text-center font-medium">{t("Push")}</th>
+                  <th className="w-24 pb-2 text-center font-medium">{t("Sound")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {EVENTS.map((e) => (
                   <tr key={e.key}>
-                    <td className="py-3 pr-4">{e.label}</td>
+                    <td className="py-3 pr-4">{t(e.label)}</td>
                     <td className="py-3 text-center">
-                      <Switch label={`${e.label}: push`} checked={state.events[e.key].desktop} onCheckedChange={(v) => setEvent(e.key, "desktop", v)} />
+                      <Switch label={t("{event}: push", { event: t(e.label) })} checked={state.events[e.key].desktop} onCheckedChange={(v) => setEvent(e.key, "desktop", v)} />
                     </td>
                     <td className="py-3 text-center">
                       <Switch
-                        label={`${e.label}: sound`}
+                        label={t("{event}: sound", { event: t(e.label) })}
                         checked={state.events[e.key].sound}
                         disabled={!state.allow_sound || !state.events[e.key].desktop}
                         onCheckedChange={(v) => setEvent(e.key, "sound", v)}
@@ -164,10 +167,10 @@ function PrefsEditor({ initial }: { initial: NotificationPreferences | null }) {
       <Card>
         <CardHeader title="Alert types" description="Turn a type off to keep it out of your bell and off your devices." />
         <CardBody className={cn("grid grid-cols-1 gap-2 sm:grid-cols-2", !state.in_app_enabled && !state.allow_desktop && "pointer-events-none opacity-50")}>
-          {TYPES.map((t) => (
-            <div key={t.key} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <span className="text-sm">{t.label}</span>
-              <Switch label={t.label} checked={!state.muted_types.includes(t.key)} onCheckedChange={(v) => setType(t.key, v)} />
+          {TYPES.map((ty) => (
+            <div key={ty.key} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+              <span className="text-sm">{t(ty.label)}</span>
+              <Switch label={t(ty.label)} checked={!state.muted_types.includes(ty.key)} onCheckedChange={(v) => setType(ty.key, v)} />
             </div>
           ))}
         </CardBody>
@@ -189,6 +192,7 @@ function urlBase64ToUint8Array(base64: string) {
 }
 
 function PushCard({ serverKey }: { serverKey?: string | null }) {
+  const t = useT()
   const vapid = serverKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ""
   const supported = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
   const [perm, setPerm] = useState<NotificationPermission | "unsupported">(() => (supported ? Notification.permission : "unsupported"))
@@ -200,11 +204,11 @@ function PushCard({ serverKey }: { serverKey?: string | null }) {
     try {
       const p = await Notification.requestPermission()
       setPerm(p)
-      if (p !== "granted") throw new Error("Notifications are blocked. Allow them in your browser's site settings.")
+      if (p !== "granted") throw new Error(t("Notifications are blocked. Allow them in your browser's site settings."))
       const reg = (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register("/sw.js"))
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapid) })
       await pushApi.subscribe(sub.toJSON())
-      toast.success("Browser notifications are on")
+      toast.success(t("Browser notifications are on"))
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -221,7 +225,7 @@ function PushCard({ serverKey }: { serverKey?: string | null }) {
         await pushApi.unsubscribe({ endpoint: sub.endpoint })
         await sub.unsubscribe()
       }
-      toast.success("Browser notifications are off for this device")
+      toast.success(t("Browser notifications are off for this device"))
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -234,13 +238,13 @@ function PushCard({ serverKey }: { serverKey?: string | null }) {
       <CardHeader
         title="Browser notifications"
         description="Get alerts on this device even when the tab is in the background."
-        action={<Badge tone={perm === "granted" ? "success" : perm === "denied" ? "danger" : "neutral"} dot>{perm === "unsupported" ? "Not supported" : perm === "default" ? "Not set up" : perm === "granted" ? "Allowed" : "Blocked"}</Badge>}
+        action={<Badge tone={perm === "granted" ? "success" : perm === "denied" ? "danger" : "neutral"} dot>{t(perm === "unsupported" ? "Not supported" : perm === "default" ? "Not set up" : perm === "granted" ? "Allowed" : "Blocked")}</Badge>}
       />
       <CardBody>
         {!supported ? (
-          <p className="text-sm text-muted">This browser doesn&apos;t support web push.</p>
+          <p className="text-sm text-muted">{t("This browser doesn't support web push.")}</p>
         ) : !vapid ? (
-          <p className="text-sm text-muted">Browser push isn&apos;t configured for this workspace yet. Ask your administrator to set the push key.</p>
+          <p className="text-sm text-muted">{t("Browser push isn't configured for this workspace yet. Ask your administrator to set the push key.")}</p>
         ) : (
           <div className="flex flex-wrap gap-2">
             <Button loading={busy} onClick={enable}>

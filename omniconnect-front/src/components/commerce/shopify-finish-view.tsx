@@ -9,7 +9,7 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react"
 import { buttonClass } from "@/components/ui/button"
 import { shopifyApi } from "@/api/commerce.api"
 import { ApiError, errorMessage } from "@/lib/http"
-import { T } from "@/lib/i18n"
+import { T, translate, useT } from "@/lib/i18n"
 
 type State = { kind: "claiming" } | { kind: "ok"; shop: string } | { kind: "failed"; message: string }
 
@@ -18,6 +18,7 @@ type State = { kind: "claiming" } | { kind: "ok"; shop: string } | { kind: "fail
  * `?error=1`). Claims the one-time token for the current business with `POST /connectors/shopify/claim`.
  */
 export function ShopifyFinishView() {
+  const t = useT()
   const params = useSearchParams()
   const qc = useQueryClient()
   const token = params.get("token")
@@ -37,7 +38,7 @@ export function ShopifyFinishView() {
       .claim({ token: token! })
       .then((r) => {
         qc.invalidateQueries({ queryKey: ["shopify"] })
-        setState({ kind: "ok", shop: r?.shop_domain ?? shopParam ?? "your store" })
+        setState({ kind: "ok", shop: r?.shop_domain ?? shopParam ?? translate("your store") })
       })
       .catch((e) =>
         setState({
@@ -60,14 +61,14 @@ export function ShopifyFinishView() {
       </motion.div>
       <div>
         <h1 className="text-2xl font-semibold">
-          {state.kind === "claiming" ? "Connecting your Shopify store" : state.kind === "ok" ? "Shopify store connected" : "We couldn't connect your store"}
+          {t(state.kind === "claiming" ? "Connecting your Shopify store" : state.kind === "ok" ? "Shopify store connected" : "We couldn't connect your store")}
         </h1>
         <p className="mt-1 max-w-md text-sm text-muted">
           {state.kind === "claiming"
-            ? "This takes a few seconds. Keep this tab open."
+            ? t("This takes a few seconds. Keep this tab open.")
             : state.kind === "ok"
-              ? `${state.shop} is linked to this workspace. Orders sync automatically and the WhatsApp templates are being created.`
-              : `${state.message} Try connecting again.`}
+              ? t("{shop} is linked to this workspace. Orders sync automatically and the WhatsApp templates are being created.", { shop: state.shop })
+              : `${t(state.message)} ${t("Try connecting again.")}`}
         </p>
       </div>
       {state.kind !== "claiming" && (

@@ -24,7 +24,7 @@ import { channelMeta } from "@/components/campaigns/campaign-channels"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { downloadBlob, formatDate, formatNumber, formatPercent, humanize } from "@/lib/utils"
 import type { Campaign } from "@/types/models"
 
@@ -33,6 +33,7 @@ type StatusTab = "" | "draft" | "scheduled" | "sending" | "sent" | "failed"
 
 export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boolean }) {
   const router = useRouter()
+  const t = useT()
   const [status, setStatus] = useState<StatusTab>(scheduledOnly ? "scheduled" : "")
   const [exporting, setExporting] = useState(false)
   const list = useList<Campaign>(["campaigns"], (p) => campaignsApi.list(p), { filters: { status: status || undefined } })
@@ -102,17 +103,17 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
             <CardBody className="space-y-3">
               <div className="flex items-center justify-between">
                 <p className="flex items-center gap-2 text-sm font-medium">
-                  <Gauge className="size-4 text-primary" /> Daily sending limit
+                  <Gauge className="size-4 text-primary" /> <T>Daily sending limit</T>
                 </p>
                 {quality && <StatusBadge status={quality} />}
               </div>
               <p className="font-display text-2xl font-semibold tabular-nums">
                 {formatNumber(daily?.used ?? 0)}{" "}
-                <span className="text-base font-normal text-muted">/ {daily ? (daily.limit === null ? "Unlimited" : formatNumber(daily.limit)) : "—"}</span>
+                <span className="text-base font-normal text-muted">/ {daily ? (daily.limit === null ? t("Unlimited") : formatNumber(daily.limit)) : "—"}</span>
               </p>
               <Progress value={usedPct} tone={usedPct > 85 ? "warning" : "primary"} />
               <p className="text-xs text-muted">
-                {daily?.tier ? `Meta messaging tier: ${humanize(daily.tier)}. ` : ""}Unique contacts you can start conversations with today.
+                {daily?.tier ? `${t("Meta messaging tier: {tier}.", { tier: t(humanize(daily.tier)) })} ` : ""}{t("Unique contacts you can start conversations with today.")}
               </p>
             </CardBody>
           </Card>
@@ -169,8 +170,8 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
             sortable: true,
             cell: (r) => (
               <span>
-                <span className="block font-medium">{r.name || "Untitled campaign"}</span>
-                <span className="text-xs text-muted">{r.message_template?.name ?? "No template"}</span>
+                <span className="block font-medium">{r.name || t("Untitled campaign")}</span>
+                <span className="text-xs text-muted">{r.message_template?.name ?? t("No template")}</span>
               </span>
             ),
           },
@@ -187,7 +188,7 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
                 <span className="flex items-center gap-1.5 text-[13px]">
                   <Icon className="size-3.5 text-muted" />
                   <span className="max-w-[160px] truncate">{first?.name ?? label}</span>
-                  {more > 0 && <span className="text-xs text-muted">+{more} fallback{more > 1 ? "s" : ""}</span>}
+                  {more > 0 && <span className="text-xs text-muted">{more > 1 ? t("+{count} fallbacks", { count: more }) : t("+1 fallback")}</span>}
                 </span>
               )
             },
@@ -219,7 +220,7 @@ export function CampaignsView({ scheduledOnly = false }: { scheduledOnly?: boole
                       icon: <Send />,
                       hidden: !["draft", "scheduled"].includes(r.status),
                       onSelect: async () => {
-                        if (await confirm({ title: "Send this campaign now?", description: r.total_recipients ? `It goes to ${formatNumber(r.total_recipients)} recipients immediately.` : "It goes to everyone in its audience immediately.", confirmLabel: "Send now" }))
+                        if (await confirm({ title: "Send this campaign now?", description: r.total_recipients ? t("It goes to {count} recipients immediately.", { count: formatNumber(r.total_recipients) }) : "It goes to everyone in its audience immediately.", confirmLabel: "Send now" }))
                           sendNow.mutate(r.id)
                       },
                     },

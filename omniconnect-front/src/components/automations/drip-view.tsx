@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { AutomationsNav } from "@/components/automations/automations-nav"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatNumber, timeAgo, uid } from "@/lib/utils"
+import { translate, useT } from "@/lib/i18n"
 import type { Paginated } from "@/types/api"
 import type { Drip, Sequence, SequenceStep } from "@/types/models"
 
@@ -113,11 +114,11 @@ function toDrafts(kind: Kind, item: Item | null): Draft[] {
 }
 
 function stepProblem(kind: Kind, s: Draft, i: number): string | null {
-  const n = `Step ${i + 1}`
-  if (s.step_type === "template" && !s.message_template_id) return `${n}: choose an approved template.`
-  if (kind === "sequence" && s.step_type === "text" && !s.text_material_id && !s.text.trim()) return `${n}: write the message or pick saved text.`
-  if (kind === "sequence" && ["image", "video", "sticker"].includes(s.step_type) && !s.media_material_id) return `${n}: choose a file.`
-  if ((s.send_between_start && !s.send_between_end) || (!s.send_between_start && s.send_between_end)) return `${n}: set both ends of the send window.`
+  const n = i + 1
+  if (s.step_type === "template" && !s.message_template_id) return translate("Step {n}: choose an approved template.", { n })
+  if (kind === "sequence" && s.step_type === "text" && !s.text_material_id && !s.text.trim()) return translate("Step {n}: write the message or pick saved text.", { n })
+  if (kind === "sequence" && ["image", "video", "sticker"].includes(s.step_type) && !s.media_material_id) return translate("Step {n}: choose a file.", { n })
+  if ((s.send_between_start && !s.send_between_end) || (!s.send_between_start && s.send_between_end)) return translate("Step {n}: set both ends of the send window.", { n })
   return null
 }
 
@@ -139,11 +140,12 @@ function TemplateVariables({ templateId, value, onChange }: { templateId: string
 }
 
 function MediaPicker({ type, value, onChange }: { type: StepType; value: string; onChange: (v: string) => void }) {
+  const t = useT()
   const media = useQuery({ queryKey: ["media-materials", type, "titles"], queryFn: () => mediaMaterialsApi.titles(type as MediaType) })
   const list = Array.isArray(media.data) ? media.data : []
   return (
-    <Field hint={list.length || media.isLoading ? undefined : <>No {type} files yet. Upload one in <Link className="text-primary underline" href="/settings/materials">materials</Link>.</>}>
-      <Select aria-label="File" value={value} onChange={(e) => onChange(e.target.value)}>
+    <Field hint={list.length || media.isLoading ? undefined : <>{t("No {type} files yet. Upload one in", { type: t(type) })} <Link className="text-primary underline" href="/settings/materials">{t("materials")}</Link>.</>}>
+      <Select aria-label={t("File")} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Choose a file</option>
         {list.map((m) => (
           <option key={m.id} value={m.id}>
@@ -156,6 +158,7 @@ function MediaPicker({ type, value, onChange }: { type: StepType; value: string;
 }
 
 function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean; item: Item | null; onClose: () => void }) {
+  const t = useT()
   const [name, setName] = useState("")
   const [stopOnReply, setStopOnReply] = useState(true)
   const [active, setActive] = useState(true)
@@ -230,11 +233,11 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
       open={open}
       onClose={onClose}
       size="lg"
-      title={item ? `Edit ${COPY[kind].entity.toLowerCase()}` : `New ${COPY[kind].entity.toLowerCase()}`}
+      title={item ? (kind === "drip" ? "Edit drip" : "Edit sequence") : kind === "drip" ? "New drip" : "New sequence"}
       description={COPY[kind].stepHint}
       footer={
         <>
-          {problem && <p className="mr-auto self-center text-xs text-warning">{problem}</p>}
+          {problem && <p className="mr-auto self-center text-xs text-warning">{t(problem)}</p>}
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
@@ -250,15 +253,15 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
         </Field>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <label className="flex items-center gap-2">
-            <Switch checked={stopOnReply} onCheckedChange={setStopOnReply} label="Stop when the contact replies" /> Stop when the contact replies
+            <Switch checked={stopOnReply} onCheckedChange={setStopOnReply} label={t("Stop when the contact replies")} /> {t("Stop when the contact replies")}
           </label>
           <label className="flex items-center gap-2">
-            <Switch checked={active} onCheckedChange={setActive} label="Active" /> {active ? "Active" : "Paused"}
+            <Switch checked={active} onCheckedChange={setActive} label={t("Active")} /> {active ? t("Active") : t("Paused")}
           </label>
         </div>
         {kind === "drip" && templates.isSuccess && !approved.length && (
           <p className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
-            You have no approved templates yet. <Link className="font-medium underline" href="/campaigns/templates/your">Create a template</Link> and wait for Meta&apos;s approval first.
+            {t("You have no approved templates yet.")} <Link className="font-medium underline" href="/campaigns/templates/your">{t("Create a template")}</Link> {t("and wait for Meta's approval first.")}
           </p>
         )}
         <ol className="relative space-y-3 pl-8">
@@ -270,23 +273,23 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
                 <div className="space-y-2 rounded-xl border border-border bg-surface p-3">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <Clock className="size-4 text-muted" />
-                    {i === 0 ? "Send" : "Then wait"}
-                    <Input type="number" min={0} className="h-9 w-20" aria-label="Delay" value={s.delay_value} onChange={(e) => set(i, { delay_value: Number(e.target.value) })} />
-                    <Select className="h-9 w-28" aria-label="Delay unit" value={s.delay_unit} onChange={(e) => set(i, { delay_unit: e.target.value as DelayUnit })}>
+                    {i === 0 ? t("Send") : t("Then wait")}
+                    <Input type="number" min={0} className="h-9 w-20" aria-label={t("Delay")} value={s.delay_value} onChange={(e) => set(i, { delay_value: Number(e.target.value) })} />
+                    <Select className="h-9 w-28" aria-label={t("Delay unit")} value={s.delay_unit} onChange={(e) => set(i, { delay_unit: e.target.value as DelayUnit })}>
                       <option value="minutes">minutes</option>
                       <option value="hours">hours</option>
                       <option value="days">days</option>
                     </Select>
-                    {i === 0 ? "after enrolment" : "and send"}
+                    {i === 0 ? t("after enrolment") : t("and send")}
                     <span className="ml-auto flex items-center gap-1">
-                      <Switch checked={s.is_enabled} onCheckedChange={(v) => set(i, { is_enabled: v })} label={`Step ${i + 1} enabled`} />
+                      <Switch checked={s.is_enabled} onCheckedChange={(v) => set(i, { is_enabled: v })} label={t("Step {n} enabled", { n: i + 1 })} />
                       <Button variant="ghost" size="icon-sm" aria-label="Remove step" disabled={steps.length === 1} onClick={() => setSteps(steps.filter((_, j) => j !== i))}>
                         <Trash2 />
                       </Button>
                     </span>
                   </div>
                   {kind === "sequence" && (
-                    <Select aria-label="Step type" value={s.step_type} onChange={(e) => set(i, { step_type: e.target.value as StepType, media_material_id: "" })}>
+                    <Select aria-label={t("Step type")} value={s.step_type} onChange={(e) => set(i, { step_type: e.target.value as StepType, media_material_id: "" })}>
                       {STEP_TYPES.map((t) => (
                         <option key={t.value} value={t.value}>
                           {t.label}
@@ -296,7 +299,7 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
                   )}
                   {s.step_type === "template" && (
                     <>
-                      <Select aria-label="Template" value={s.message_template_id} onChange={(e) => set(i, { message_template_id: e.target.value, template_variables: {} })}>
+                      <Select aria-label={t("Template")} value={s.message_template_id} onChange={(e) => set(i, { message_template_id: e.target.value, template_variables: {} })}>
                         <option value="">Choose an approved template</option>
                         {approved.map((t) => (
                           <option key={t.id} value={t.id}>
@@ -309,7 +312,7 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
                   )}
                   {kind === "sequence" && s.step_type === "text" && (
                     <>
-                      <Select aria-label="Saved text" value={s.text_material_id} onChange={(e) => set(i, { text_material_id: e.target.value })}>
+                      <Select aria-label={t("Saved text")} value={s.text_material_id} onChange={(e) => set(i, { text_material_id: e.target.value })}>
                         <option value="">Write a new message</option>
                         {(Array.isArray(texts.data) ? texts.data : []).map((t) => (
                           <option key={t.id} value={t.id}>
@@ -318,7 +321,7 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
                         ))}
                       </Select>
                       {!s.text_material_id && (
-                        <Textarea aria-label="Message" className="min-h-[64px]" value={s.text} onChange={(e) => set(i, { text: e.target.value })} placeholder="How is everything going with your order?" />
+                        <Textarea aria-label={t("Message")} className="min-h-[64px]" value={s.text} onChange={(e) => set(i, { text: e.target.value })} placeholder="How is everything going with your order?" />
                       )}
                     </>
                   )}
@@ -326,12 +329,12 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
                     <MediaPicker type={s.step_type} value={s.media_material_id} onChange={(v) => set(i, { media_material_id: v })} />
                   )}
                   <details className="text-sm">
-                    <summary className="cursor-pointer text-xs text-muted">Send window {s.send_between_start || s.days_of_week.length ? "(set)" : "(any time)"}</summary>
+                    <summary className="cursor-pointer text-xs text-muted">{t("Send window")} {s.send_between_start || s.days_of_week.length ? t("(set)") : t("(any time)")}</summary>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      Only between
-                      <Input type="time" className="h-9 w-28" aria-label="From" value={s.send_between_start} onChange={(e) => set(i, { send_between_start: e.target.value })} />
-                      and
-                      <Input type="time" className="h-9 w-28" aria-label="To" value={s.send_between_end} onChange={(e) => set(i, { send_between_end: e.target.value })} />
+                      {t("Only between")}
+                      <Input type="time" className="h-9 w-28" aria-label={t("From")} value={s.send_between_start} onChange={(e) => set(i, { send_between_start: e.target.value })} />
+                      {t("and")}
+                      <Input type="time" className="h-9 w-28" aria-label={t("To")} value={s.send_between_end} onChange={(e) => set(i, { send_between_end: e.target.value })} />
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {DAYS.map((d, j) => {
@@ -345,11 +348,11 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
                             onClick={() => set(i, { days_of_week: on ? s.days_of_week.filter((x) => x !== day) : [...s.days_of_week, day] })}
                             className={on ? "rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-fg" : "rounded-md bg-surface-2 px-2 py-1 text-xs font-medium text-muted"}
                           >
-                            {d}
+                            {t(d)}
                           </button>
                         )
                       })}
-                      <span className="self-center text-xs text-muted">No days selected = every day</span>
+                      <span className="self-center text-xs text-muted">{t("No days selected = every day")}</span>
                     </div>
                   </details>
                 </div>
@@ -366,11 +369,12 @@ function StepsEditor({ kind, open, item, onClose }: { kind: Kind; open: boolean;
 }
 
 function EnrollDialog({ sequence, onClose }: { sequence: Sequence | null; onClose: () => void }) {
+  const t = useT()
   const [search, setSearch] = useState("")
   const [picked, setPicked] = useState<Map<string, string>>(new Map())
   const contacts = useQuery({ queryKey: ["contacts", "enroll", search], queryFn: () => contactsApi.list({ search, per_page: 20 }), enabled: !!sequence })
   const enroll = useMutate(() => sequencesApi.enroll(sequence!.id, Array.from(picked.keys())), {
-    success: (r) => `${r.enrolled} contact${r.enrolled === 1 ? "" : "s"} enrolled`,
+    success: (r) => (r.enrolled === 1 ? "1 contact enrolled" : translate("{count} contacts enrolled", { count: r.enrolled })),
     invalidate: [["sequence"]],
     onSuccess: onClose,
   })
@@ -385,7 +389,7 @@ function EnrollDialog({ sequence, onClose }: { sequence: Sequence | null; onClos
     <Dialog
       open={!!sequence}
       onClose={onClose}
-      title={`Enrol contacts in ${sequence?.name ?? ""}`}
+      title={t("Enrol contacts in {name}", { name: sequence?.name ?? "" })}
       description="Each contact starts at step 1 now. A contact already in another sequence is moved to this one."
       footer={
         <>
@@ -414,12 +418,12 @@ function EnrollDialog({ sequence, onClose }: { sequence: Sequence | null; onClos
             <li key={c.id}>
               <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2">
                 <input type="checkbox" checked={picked.has(c.id)} onChange={() => togglePick(c.id, c.name || c.wa_id || c.id)} />
-                <span className="font-medium">{c.name || "Unnamed"}</span>
+                <span className="font-medium">{c.name || t("Unnamed")}</span>
                 <span className="ml-auto text-xs text-muted">{c.wa_id ?? c.phone}</span>
               </label>
             </li>
           ))}
-          {contacts.isSuccess && !contacts.data.items.length && <li className="px-3 py-4 text-center text-sm text-muted">No contacts found.</li>}
+          {contacts.isSuccess && !contacts.data.items.length && <li className="px-3 py-4 text-center text-sm text-muted">{t("No contacts found.")}</li>}
         </ul>
       </div>
     </Dialog>
@@ -428,6 +432,7 @@ function EnrollDialog({ sequence, onClose }: { sequence: Sequence | null; onClos
 
 /** Drips and template steps need a connected number and approved templates; say so before the user builds one. */
 function SetupNotice({ kind }: { kind: Kind }) {
+  const t = useT()
   const channel = useQuery({
     queryKey: ["waba", "channel-status", "cached"],
     queryFn: () => http.get<{ connected: boolean }>("/settings/whatsapp-business-account/channel-status", { cached: 1 }),
@@ -448,23 +453,23 @@ function SetupNotice({ kind }: { kind: Kind }) {
       <div className="space-y-1">
         {notConnected ? (
           <>
-            <p className="font-medium">Connect a WhatsApp number first</p>
+            <p className="font-medium">{t("Connect a WhatsApp number first")}</p>
             <p className="text-muted">
-              {kind === "drip" ? "Drips" : "Sequences"} send from your WhatsApp Business number, and templates are approved for that account.{" "}
+              {kind === "drip" ? t("Drips send from your WhatsApp Business number, and templates are approved for that account.") : t("Sequences send from your WhatsApp Business number, and templates are approved for that account.")}{" "}
               <Link className="font-medium text-primary underline" href="/settings/channel">
-                Open Settings › WhatsApp channel
+                {t("Open Settings › WhatsApp channel")}
               </Link>
             </p>
           </>
         ) : (
           <>
-            <p className="font-medium">You need an approved template</p>
+            <p className="font-medium">{t("You need an approved template")}</p>
             <p className="text-muted">
-              Every drip step is a Meta-approved template.{" "}
+              {t("Every drip step is a Meta-approved template.")}{" "}
               <Link className="font-medium text-primary underline" href="/campaigns/templates/your">
-                Create a template
+                {t("Create a template")}
               </Link>{" "}
-              and wait for approval, then build your drip.
+              {t("and wait for approval, then build your drip.")}
             </p>
           </>
         )}
@@ -474,6 +479,7 @@ function SetupNotice({ kind }: { kind: Kind }) {
 }
 
 export function DripView({ kind }: { kind: Kind }) {
+  const t = useT()
   const c = COPY[kind]
   const [dialog, setDialog] = useState<{ open: boolean; item: Item | null }>({ open: false, item: null })
   const [enrolling, setEnrolling] = useState<Sequence | null>(null)
@@ -500,7 +506,7 @@ export function DripView({ kind }: { kind: Kind }) {
         description={c.description}
         actions={
           <Button onClick={() => setDialog({ open: true, item: null })}>
-            <Plus /> New {c.entity.toLowerCase()}
+            <Plus /> {kind === "drip" ? t("New drip") : t("New sequence")}
           </Button>
         }
       >
@@ -520,7 +526,7 @@ export function DripView({ kind }: { kind: Kind }) {
             : { label: "Enrol an audience", icon: <Users />, hidden: !r.is_active, onSelect: () => router.push(`/campaigns/new?type=drip&drip_id=${encodeURIComponent(r.id)}`) },
         ]}
         empty={{
-          title: `No ${c.title.toLowerCase()} yet`,
+          title: kind === "drip" ? "No drips yet" : "No sequences yet",
           description: kind === "drip" ? "Build a series of approved templates, then send it to an audience as a drip campaign." : "Build a follow-up, then start it from a rule or enrol contacts by hand.",
         }}
         columns={[
@@ -543,19 +549,19 @@ export function DripView({ kind }: { kind: Kind }) {
                   cell: (r: Item) => (
                     <span className="tabular-nums">
                       {formatNumber((r as Sequence).active_count ?? 0)}
-                      <span className="text-xs text-muted"> / {formatNumber((r as Sequence).enrolled_count ?? 0)} total</span>
+                      <span className="text-xs text-muted"> / {t("{count} total", { count: formatNumber((r as Sequence).enrolled_count ?? 0) })}</span>
                     </span>
                   ),
                 },
               ]
             : []),
-          { key: "stop_on_reply", header: "Stops on reply", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.stop_on_reply ? "Yes" : "No"}</span> },
+          { key: "stop_on_reply", header: "Stops on reply", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.stop_on_reply ? t("Yes") : t("No")}</span> },
           {
             key: "is_active",
             header: "Status",
             cell: (r) => (
               <span onClick={(e) => e.stopPropagation()} className="flex items-center gap-2">
-                <Switch checked={r.is_active} disabled={setActive.isPending} onCheckedChange={(v) => setActive.mutate({ id: r.id, is_active: v })} label={r.is_active ? `Pause ${r.name}` : `Resume ${r.name}`} />
+                <Switch checked={r.is_active} disabled={setActive.isPending} onCheckedChange={(v) => setActive.mutate({ id: r.id, is_active: v })} label={r.is_active ? t("Pause {name}", { name: r.name }) : t("Resume {name}", { name: r.name })} />
                 <StatusBadge status={r.is_active ? "active" : "paused"} />
               </span>
             ),
@@ -565,9 +571,9 @@ export function DripView({ kind }: { kind: Kind }) {
       />
       {kind === "drip" && (
         <p className="mt-3 text-xs text-muted">
-          To send a drip, create a campaign and choose <span className="font-medium">Drip</span> as its type.{" "}
+          {t("To send a drip, create a campaign and choose")} <span className="font-medium">{t("Drip")}</span> {t("as its type.")}{" "}
           <Link className="text-primary underline" href="/campaigns/new?type=drip">
-            New campaign
+            {t("New campaign")}
           </Link>
         </p>
       )}

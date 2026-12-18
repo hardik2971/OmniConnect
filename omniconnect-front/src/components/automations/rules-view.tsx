@@ -24,6 +24,7 @@ import { confirm } from "@/components/shared/confirm"
 import { AutomationsNav } from "@/components/automations/automations-nav"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatNumber, humanize, timeAgo, uid } from "@/lib/utils"
+import { T, translate, useT } from "@/lib/i18n"
 import type { Rule, RuleCondition, RuleFilterConditions } from "@/types/models"
 
 // ─── Vocabulary (AutomationRule::TRIGGER_TYPES / ACTION_TYPES, RuleFilter conditions) ──────────
@@ -145,24 +146,25 @@ function conditionSummary(c: RuleCondition): string {
   switch (c.type) {
     case "incoming-message": {
       const kws = (Array.isArray(v.keywords) ? v.keywords : []) as string[]
-      return kws.length ? `Message ${v.matchingMethod === "exact" ? "is" : "contains"} ${kws.map((k) => `“${k}”`).join(" or ")}` : "Message keywords (none set)"
+      const list = kws.map((k) => `“${k}”`).join(translate(" or "))
+      return kws.length ? (v.matchingMethod === "exact" ? translate("Message is {keywords}", { keywords: list }) : translate("Message contains {keywords}", { keywords: list })) : translate("Message keywords (none set)")
     }
     case "message-type":
-      return `Message is ${((Array.isArray(v.types) ? v.types : []) as string[]).join(" or ") || "any type"}`
+      return translate("Message is {types}", { types: ((Array.isArray(v.types) ? v.types : []) as string[]).map((x) => translate(humanize(x))).join(translate(" or ")) || translate("any type") })
     case "contact-initiates-chat":
-      return "Contact's first message"
+      return translate("Contact's first message")
     case "no-keyword-match":
-      return "No keyword rule replied"
+      return translate("No keyword rule replied")
     case "timestamp": {
       if (str(v.timePeriod) === "specific-time") {
-        if (v.operator === "is-after") return `After ${str(v.time)}`
-        if (v.operator === "is-before") return `Before ${str(v.time)}`
-        return `${v.operator === "is-not-within" ? "Outside" : "Between"} ${str(v.from)}–${str(v.to)}`
+        if (v.operator === "is-after") return translate("After {time}", { time: str(v.time) })
+        if (v.operator === "is-before") return translate("Before {time}", { time: str(v.time) })
+        return v.operator === "is-not-within" ? translate("Outside {from}–{to}", { from: str(v.from), to: str(v.to) }) : translate("Between {from}–{to}", { from: str(v.from), to: str(v.to) })
       }
-      return v.operator === "is-not-within" ? "Outside working hours" : "During working hours"
+      return v.operator === "is-not-within" ? translate("Outside working hours") : translate("During working hours")
     }
     case "contact-attribute": {
-      const op = labelOf(ATTR_OPERATORS, str(v.operator) || "=")
+      const op = translate(labelOf(ATTR_OPERATORS, str(v.operator) || "="))
       return ["exists", "does-not-exist"].includes(str(v.operator)) ? `${str(v.attribute)} ${op}` : `${str(v.attribute)} ${op} “${str(v.value)}”`
     }
     default:
@@ -178,11 +180,11 @@ function conditionsOf(fc?: RuleFilterConditions | null): RuleCondition[] {
 function legacySummary(fc?: RuleFilterConditions | null): string | null {
   if (!fc || Array.isArray(fc.groups)) return null
   const match = str(fc.match)
-  if (match === "keyword" || (!match && fc.keyword)) return `Message contains “${str(fc.keyword)}”`
-  if (match === "first_message") return "Contact's first message"
-  if (match === "no_agent_reply") return "No agent has replied"
-  if (match === "outside_hours") return "Outside working hours"
-  if (match === "any") return "Any message"
+  if (match === "keyword" || (!match && fc.keyword)) return translate("Message contains {keywords}", { keywords: `“${str(fc.keyword)}”` })
+  if (match === "first_message") return translate("Contact's first message")
+  if (match === "no_agent_reply") return translate("No agent has replied")
+  if (match === "outside_hours") return translate("Outside working hours")
+  if (match === "any") return translate("Any message")
   return null
 }
 
@@ -199,6 +201,7 @@ function ConditionEditor({
   onRemove: () => void
   attributes: { id: string; name: string }[]
 }) {
+  const t = useT()
   const v = (c.value ?? {}) as Record<string, unknown>
   const set = (patch: Record<string, unknown>) => onChange({ ...c, value: { ...v, ...patch } })
   if (c.locked)
@@ -211,7 +214,7 @@ function ConditionEditor({
   return (
     <div className="space-y-2 rounded-lg bg-surface p-3 shadow-soft">
       <div className="flex items-center gap-2">
-        <Select aria-label="Condition" className="h-9" value={c.type} onChange={(e) => onChange(newCondition(e.target.value))}>
+        <Select aria-label={t("Condition")} className="h-9" value={c.type} onChange={(e) => onChange(newCondition(e.target.value))}>
           {CONDITIONS.map((x) => (
             <option key={x.value} value={x.value}>
               {x.label}
@@ -224,8 +227,8 @@ function ConditionEditor({
       </div>
       {c.type === "incoming-message" && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_170px]">
-          <ChipInput value={(Array.isArray(v.keywords) ? v.keywords : []) as string[]} onChange={(keywords) => set({ keywords })} placeholder="price, menu, hours" />
-          <Select aria-label="Matching" value={str(v.matchingMethod) || "contains"} onChange={(e) => set({ matchingMethod: e.target.value })}>
+          <ChipInput value={(Array.isArray(v.keywords) ? v.keywords : []) as string[]} onChange={(keywords) => set({ keywords })} placeholder={t("price, menu, hours")} />
+          <Select aria-label={t("Matching")} value={str(v.matchingMethod) || "contains"} onChange={(e) => set({ matchingMethod: e.target.value })}>
             <option value="contains">Contains</option>
             <option value="exact">Exact match</option>
             <option value="fuzzy">Close match (typos)</option>
@@ -234,17 +237,17 @@ function ConditionEditor({
       )}
       {c.type === "message-type" && (
         <div className="flex flex-wrap gap-1.5">
-          {MESSAGE_TYPES.map((t) => {
-            const on = types.includes(t)
+          {MESSAGE_TYPES.map((mt) => {
+            const on = types.includes(mt)
             return (
               <button
-                key={t}
+                key={mt}
                 type="button"
                 aria-pressed={on}
-                onClick={() => set({ types: on ? types.filter((x) => x !== t) : [...types, t] })}
+                onClick={() => set({ types: on ? types.filter((x) => x !== mt) : [...types, mt] })}
                 className={on ? "rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-fg" : "rounded-md bg-surface-2 px-2 py-1 text-xs font-medium text-muted"}
               >
-                {humanize(t)}
+                {t(humanize(mt))}
               </button>
             )
           })}
@@ -252,11 +255,11 @@ function ConditionEditor({
       )}
       {c.type === "timestamp" && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Select aria-label="Period" className="h-9" value={str(v.timePeriod) || "working-hours"} onChange={(e) => set({ timePeriod: e.target.value, operator: "is-within" })}>
+          <Select aria-label={t("Period")} className="h-9" value={str(v.timePeriod) || "working-hours"} onChange={(e) => set({ timePeriod: e.target.value, operator: "is-within" })}>
             <option value="working-hours">Working hours</option>
             <option value="specific-time">A specific time</option>
           </Select>
-          <Select aria-label="Operator" className="h-9" value={str(v.operator) || "is-within"} onChange={(e) => set({ operator: e.target.value })}>
+          <Select aria-label={t("Operator")} className="h-9" value={str(v.operator) || "is-within"} onChange={(e) => set({ operator: e.target.value })}>
             <option value="is-within">{v.timePeriod === "specific-time" ? "Between" : "During"}</option>
             <option value="is-not-within">Outside</option>
             {v.timePeriod === "specific-time" && <option value="is-after">After</option>}
@@ -273,9 +276,9 @@ function ConditionEditor({
             ))}
           {v.timePeriod !== "specific-time" && (
             <p className="text-xs text-muted sm:col-span-2">
-              Uses your{" "}
+              {t("Uses your")}{" "}
               <Link className="text-primary underline" href="/settings/business-hours">
-                business hours
+                {t("business hours")}
               </Link>
               .
             </p>
@@ -284,7 +287,7 @@ function ConditionEditor({
       )}
       {c.type === "contact-attribute" && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <Select aria-label="Attribute" className="h-9" value={str(v.attribute)} onChange={(e) => set({ attribute: e.target.value })}>
+          <Select aria-label={t("Attribute")} className="h-9" value={str(v.attribute)} onChange={(e) => set({ attribute: e.target.value })}>
             <option value="">Choose an attribute</option>
             {attributes.map((a) => (
               <option key={a.id} value={a.name}>
@@ -292,17 +295,17 @@ function ConditionEditor({
               </option>
             ))}
           </Select>
-          <Select aria-label="Operator" className="h-9" value={str(v.operator) || "="} onChange={(e) => set({ operator: e.target.value })}>
+          <Select aria-label={t("Operator")} className="h-9" value={str(v.operator) || "="} onChange={(e) => set({ operator: e.target.value })}>
             {ATTR_OPERATORS.map((o) => (
               <option key={o.value} value={o.value}>
-                {o.label}
+                {t(o.label)}
               </option>
             ))}
           </Select>
           {!["exists", "does-not-exist"].includes(str(v.operator)) && <Input aria-label="Value" className="h-9" value={str(v.value)} onChange={(e) => set({ value: e.target.value })} />}
         </div>
       )}
-      {c.type === "no-keyword-match" && <p className="text-xs text-muted">Runs only when no other keyword rule answered the message. Good for a fallback reply.</p>}
+      {c.type === "no-keyword-match" && <p className="text-xs text-muted">{t("Runs only when no other keyword rule answered the message. Good for a fallback reply.")}</p>}
     </div>
   )
 }
@@ -317,6 +320,7 @@ const opts = (list?: { id: string; name?: string; title?: string }[]) =>
   ))
 
 function ActionEditor({ action, config, set, open, trigger }: { action: string; config: Config; set: (p: Config) => void; open: boolean; trigger: string }) {
+  const t = useT()
   const on = (a: string) => open && a === action
   const mediaType = str(config.messageType) || "text"
   const templateId = str(config.message_template_id)
@@ -336,7 +340,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
   })
   const google = useQuery({ queryKey: ["connectors", "google", "status"], queryFn: googleApi.status, enabled: on("append-google-sheet") })
 
-  const vars = trigger === "payment-received" ? "{{name}}, {{phone}}, {{amount}}, {{currency}}, {{payment_id}}" : "{{name}}, {{phone}} or a contact attribute"
+  const vars = trigger === "payment-received" ? "{{name}}, {{phone}}, {{amount}}, {{currency}}, {{payment_id}}" : t("{{name}}, {{phone}} or a contact attribute")
   const placeholders = useMemo(() => {
     const body = template.data?.components?.find((c) => c.type === "BODY")?.text ?? ""
     return Array.from(new Set(Array.from(body.matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)).map((m) => m[1])))
@@ -344,7 +348,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
   const tplVars = (config.template_variables ?? {}) as Record<string, string>
   const materialsLink = (
     <Link className="text-primary underline" href="/settings/materials">
-      materials
+      {t("materials")}
     </Link>
   )
 
@@ -352,19 +356,19 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
     case "send-message":
       return (
         <div className="space-y-2">
-          <Select aria-label="Message type" value={mediaType} onChange={(e) => set({ messageType: e.target.value, media_material_id: null })}>
+          <Select aria-label={t("Message type")} value={mediaType} onChange={(e) => set({ messageType: e.target.value, media_material_id: null })}>
             <option value="text">Text</option>
             <option value="image">Image</option>
             <option value="video">Video</option>
             <option value="document">Document</option>
           </Select>
           {mediaType === "text" ? (
-            <Field hint={`Personalise with ${vars}.`}>
-              <Textarea aria-label="Message" className="min-h-[80px]" value={str(config.text)} onChange={(e) => set({ text: e.target.value })} placeholder="Thanks for reaching out! We'll reply shortly." />
+            <Field hint={t("Personalise with {vars}.", { vars })}>
+              <Textarea aria-label={t("Message")} className="min-h-[80px]" value={str(config.text)} onChange={(e) => set({ text: e.target.value })} placeholder="Thanks for reaching out! We'll reply shortly." />
             </Field>
           ) : (
-            <Field hint={<>Files come from your {materialsLink}.</>}>
-              <Select aria-label="Media" value={str(config.media_material_id)} onChange={(e) => set({ media_material_id: e.target.value || null })}>
+            <Field hint={<>{t("Files come from your")} {materialsLink}.</>}>
+              <Select aria-label={t("Media")} value={str(config.media_material_id)} onChange={(e) => set({ media_material_id: e.target.value || null })}>
                 <option value="">Choose a file</option>
                 {opts(media.data)}
               </Select>
@@ -375,7 +379,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
     case "send-template-message":
       return (
         <div className="space-y-2">
-          <Select aria-label="Template" value={templateId} onChange={(e) => set({ message_template_id: e.target.value, template_variables: {} })}>
+          <Select aria-label={t("Template")} value={templateId} onChange={(e) => set({ message_template_id: e.target.value, template_variables: {} })}>
             <option value="">Choose an approved template</option>
             {(templates.data ?? [])
               .filter((t) => (t as { status?: string }).status === undefined || (t as { status?: string }).status === "APPROVED")
@@ -386,7 +390,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
               ))}
           </Select>
           {placeholders.map((p) => (
-            <Field key={p} label={`Variable {{${p}}}`} hint={`Text or ${vars}.`}>
+            <Field key={p} label={t("Variable {placeholder}", { placeholder: `{{${p}}}` })} hint={t("Text or {vars}.", { vars })}>
               <Input value={tplVars[p] ?? ""} onChange={(e) => set({ template_variables: { ...tplVars, [p]: e.target.value } })} />
             </Field>
           ))}
@@ -394,7 +398,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
       )
     case "start-chatbot":
       return (
-        <Select aria-label="Chatbot" value={str(config.flow_id)} onChange={(e) => set({ flow_id: e.target.value })}>
+        <Select aria-label={t("Chatbot")} value={str(config.flow_id)} onChange={(e) => set({ flow_id: e.target.value })}>
           <option value="">Choose a chatbot</option>
           {opts(bots.data?.items.filter((b) => b.trigger_type !== "phone_call"))}
         </Select>
@@ -403,32 +407,32 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
       return (
         <div className="space-y-2">
           <AiBotSelect value={str(config.ai_chatbot_id)} onChange={(id) => set({ ai_chatbot_id: id })} />
-          <p className="text-sm text-muted">The AI agent replies from your knowledge base and hands the chat to your team when the customer asks for a person.</p>
+          <p className="text-sm text-muted">{t("The AI agent replies from your knowledge base and hands the chat to your team when the customer asks for a person.")}</p>
         </div>
       )
     case "route-chat":
       return (
         <div className="space-y-2">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Select aria-label="Teammate" value={str(config.assignee_id)} onChange={(e) => set({ assignee_id: e.target.value, team_id: e.target.value ? "" : config.team_id })}>
+            <Select aria-label={t("Teammate")} value={str(config.assignee_id)} onChange={(e) => set({ assignee_id: e.target.value, team_id: e.target.value ? "" : config.team_id })}>
               <option value="">No specific teammate</option>
               {opts(users.data)}
             </Select>
-            <Select aria-label="Team" value={str(config.team_id)} onChange={(e) => set({ team_id: e.target.value, assignee_id: e.target.value ? "" : config.assignee_id })}>
+            <Select aria-label={t("Team")} value={str(config.team_id)} onChange={(e) => set({ team_id: e.target.value, assignee_id: e.target.value ? "" : config.assignee_id })}>
               <option value="">No team</option>
               {opts(teams.data)}
             </Select>
           </div>
           <label className="flex items-center gap-2 text-sm">
-            <Switch checked={config.override_existing_assignment !== false} onCheckedChange={(v) => set({ override_existing_assignment: v })} label="Reassign chats that are already assigned" />
-            Reassign chats that are already assigned (stops a running chatbot)
+            <Switch checked={config.override_existing_assignment !== false} onCheckedChange={(v) => set({ override_existing_assignment: v })} label={t("Reassign chats that are already assigned")} />
+            {t("Reassign chats that are already assigned (stops a running chatbot)")}
           </label>
         </div>
       )
     case "update-contact-attribute":
       return (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Select aria-label="Attribute" value={str(config.key)} onChange={(e) => set({ key: e.target.value })}>
+          <Select aria-label={t("Attribute")} value={str(config.key)} onChange={(e) => set({ key: e.target.value })}>
             <option value="">Choose an attribute</option>
             {(Array.isArray(attrs.data) ? attrs.data : []).map((a) => (
               <option key={a} value={a}>
@@ -436,12 +440,12 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
               </option>
             ))}
           </Select>
-          <Input aria-label="Value" value={str(config.value)} onChange={(e) => set({ value: e.target.value })} placeholder="New value" />
+          <Input aria-label={t("Value")} value={str(config.value)} onChange={(e) => set({ value: e.target.value })} placeholder="New value" />
         </div>
       )
     case "start-sequence":
       return (
-        <Select aria-label="Sequence" value={str(config.sequence_id)} onChange={(e) => set({ sequence_id: e.target.value })}>
+        <Select aria-label={t("Sequence")} value={str(config.sequence_id)} onChange={(e) => set({ sequence_id: e.target.value })}>
           <option value="">Choose an active sequence</option>
           {opts(sequences.data)}
         </Select>
@@ -449,22 +453,22 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
     case "send-notification":
       return (
         <div className="space-y-2">
-          <Field hint={<>Recipient lists are notification {materialsLink}.</>}>
-            <Select aria-label="Notify" value={str(config.notification_material_id)} onChange={(e) => set({ notification_material_id: e.target.value })}>
+          <Field hint={<>{t("Recipient lists are notification")} {materialsLink}.</>}>
+            <Select aria-label={t("Notify")} value={str(config.notification_material_id)} onChange={(e) => set({ notification_material_id: e.target.value })}>
               <option value="">Choose who to notify</option>
               {opts(notify.data)}
             </Select>
           </Field>
           <label className="flex items-center gap-2 text-sm">
-            <Switch checked={config.only_if_unassigned === true} onCheckedChange={(v) => set({ only_if_unassigned: v })} label="Only while the chat is unassigned" />
-            Only while the chat is unassigned
+            <Switch checked={config.only_if_unassigned === true} onCheckedChange={(v) => set({ only_if_unassigned: v })} label={t("Only while the chat is unassigned")} />
+            {t("Only while the chat is unassigned")}
           </label>
         </div>
       )
     case "send-catalog":
       return (
         <Field hint="Sends the template's text as a normal message, inside the 24-hour window.">
-          <Select aria-label="Library template" value={str(config.catalog_id)} onChange={(e) => set({ catalog_id: e.target.value })}>
+          <Select aria-label={t("Library template")} value={str(config.catalog_id)} onChange={(e) => set({ catalog_id: e.target.value })}>
             <option value="">Choose a library template</option>
             {opts(catalog.data?.items)}
           </Select>
@@ -486,7 +490,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
           <Field label="Description" className="sm:col-span-2">
             <Input value={str(config.description)} onChange={(e) => set({ description: e.target.value })} placeholder="Consultation fee" />
           </Field>
-          <Field label="Message" hint={`Optional. Use ${vars}.`} className="sm:col-span-2">
+          <Field label="Message" hint={t("Optional. Use {vars}.", { vars })} className="sm:col-span-2">
             <Textarea className="min-h-[64px]" value={str(config.message)} onChange={(e) => set({ message: e.target.value })} />
           </Field>
           <Field label="Expires after (minutes)">
@@ -501,11 +505,11 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
         <div className="space-y-2">
           {google.data && !google.data.connected && (
             <p className="rounded-lg bg-warning-soft p-2.5 text-xs text-warning">
-              Google isn&apos;t connected yet.{" "}
+              {t("Google isn't connected yet.")}{" "}
               <Link className="font-medium underline" href="/connectors/integrations">
-                Connect Google
+                {t("Connect Google")}
               </Link>{" "}
-              so rows can be added.
+              {t("so rows can be added.")}
             </p>
           )}
           <Field label="Spreadsheet link or ID" required>
@@ -514,12 +518,12 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
           <Field label="Sheet (tab) name" required>
             <Input value={str(config.sheet_name)} onChange={(e) => set({ sheet_name: e.target.value })} placeholder="Sheet1" />
           </Field>
-          <Field label="Columns" hint={`Values can use ${vars}, {{message}} and {{date}}. Headers are written to an empty sheet.`}>
+          <Field label="Columns" hint={t("Values can use {vars}, {{message}} and {{date}}. Headers are written to an empty sheet.", { vars })}>
             <div className="space-y-1.5">
               {cols.map((c, i) => (
                 <div key={i} className="flex gap-1.5">
-                  <Input className="h-9" aria-label={`Column ${i + 1} header`} value={c.name} onChange={(e) => setCol(i, { name: e.target.value })} placeholder="Header" />
-                  <Input className="h-9" aria-label={`Column ${i + 1} value`} value={c.value} onChange={(e) => setCol(i, { value: e.target.value })} placeholder="{{name}}" />
+                  <Input className="h-9" aria-label={t("Column {n} header", { n: i + 1 })} value={c.name} onChange={(e) => setCol(i, { name: e.target.value })} placeholder="Header" />
+                  <Input className="h-9" aria-label={t("Column {n} value", { n: i + 1 })} value={c.value} onChange={(e) => setCol(i, { value: e.target.value })} placeholder="{{name}}" />
                   <Button variant="ghost" size="icon-sm" className="size-9" aria-label="Remove column" onClick={() => set({ columns: cols.filter((_, j) => j !== i) })}>
                     <X />
                   </Button>
@@ -541,6 +545,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
 // ─── Dialog ─────────────────────────────────────────────────────────────────
 
 function RuleDialog({ open, rule, onClose }: { open: boolean; rule: Rule | null; onClose: () => void }) {
+  const t = useT()
   const builtIn = !!rule?.built_in
   const [name, setName] = useState("")
   const [trigger, setTrigger] = useState("new-message")
@@ -616,11 +621,11 @@ function RuleDialog({ open, rule, onClose }: { open: boolean; rule: Rule | null;
       open={open}
       onClose={onClose}
       size="lg"
-      title={rule ? (builtIn ? `Edit ${rule.name}` : "Edit rule") : "New rule"}
+      title={rule ? (builtIn ? t("Edit {name}", { name: rule.name }) : "Edit rule") : "New rule"}
       description={builtIn ? "A built-in rule: you can change its reply and turn it on or off." : "When something happens, OmniConnect does the rest."}
       footer={
         <>
-          {problem && <p className="mr-auto self-center text-xs text-warning">{problem}</p>}
+          {problem && <p className="mr-auto self-center text-xs text-warning">{t(problem)}</p>}
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
@@ -636,14 +641,14 @@ function RuleDialog({ open, rule, onClose }: { open: boolean; rule: Rule | null;
             <Input value={name} disabled={builtIn} onChange={(e) => setName(e.target.value)} placeholder="Reply to pricing questions" />
           </Field>
           <label className="flex h-10 items-center gap-2 text-sm">
-            <Switch checked={active} onCheckedChange={setActive} label="Rule on" /> {active ? "On" : "Off"}
+            <Switch checked={active} onCheckedChange={setActive} label={t("Rule on")} /> {active ? t("On") : t("Off")}
           </label>
         </div>
         <div className="rounded-xl border border-primary/30 bg-primary-soft/30 p-4">
           <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary-strong">
-            <Zap className="size-4" /> When
+            <Zap className="size-4" /> <T>When</T>
           </p>
-          <Select aria-label="Trigger" value={trigger} disabled={builtIn} onChange={(e) => setTrigger(e.target.value)}>
+          <Select aria-label={t("Trigger")} value={trigger} disabled={builtIn} onChange={(e) => setTrigger(e.target.value)}>
             {TRIGGERS.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
@@ -662,11 +667,11 @@ function RuleDialog({ open, rule, onClose }: { open: boolean; rule: Rule | null;
               </Select>
             </Field>
           )}
-          {trigger === "customer-is-unresponsive" && <p className="mt-2 text-xs text-muted">Runs once when the customer hasn&apos;t answered an agent&apos;s message for a while. A reply cancels it.</p>}
-          {trigger === "payment-received" && <p className="mt-2 text-xs text-muted">Runs when a Razorpay or Creem payment request is paid.</p>}
-          {legacy && !visible.length && <p className="mt-3 rounded-lg bg-surface px-3 py-2 text-sm text-muted">Only if: {legacy}</p>}
+          {trigger === "customer-is-unresponsive" && <p className="mt-2 text-xs text-muted">{t("Runs once when the customer hasn't answered an agent's message for a while. A reply cancels it.")}</p>}
+          {trigger === "payment-received" && <p className="mt-2 text-xs text-muted">{t("Runs when a Razorpay or Creem payment request is paid.")}</p>}
+          {legacy && !visible.length && <p className="mt-3 rounded-lg bg-surface px-3 py-2 text-sm text-muted">{t("Only if: {condition}", { condition: legacy })}</p>}
           <div className="mt-3 space-y-2">
-            {visible.length > 0 && <p className="text-xs font-medium text-muted">Only if all of these are true</p>}
+            {visible.length > 0 && <p className="text-xs font-medium text-muted">{t("Only if all of these are true")}</p>}
             <AnimatePresence initial={false}>
               {visible.map(({ c, i }) => (
                 <motion.div key={c.id} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 20 }}>
@@ -676,7 +681,9 @@ function RuleDialog({ open, rule, onClose }: { open: boolean; rule: Rule | null;
             </AnimatePresence>
             {extraGroups.length > 0 && (
               <p className="text-xs text-muted">
-                Or any of {extraGroups.length} more condition group{extraGroups.length === 1 ? "" : "s"} (kept as they are).
+                {extraGroups.length === 1
+                  ? t("Or any of {count} more condition group (kept as they are).", { count: extraGroups.length })
+                  : t("Or any of {count} more condition groups (kept as they are).", { count: extraGroups.length })}
               </p>
             )}
             {!builtIn && (
@@ -690,10 +697,10 @@ function RuleDialog({ open, rule, onClose }: { open: boolean; rule: Rule | null;
           <ArrowDown className="size-4" />
         </div>
         <div className="rounded-xl border border-accent/30 bg-accent-soft/30 p-4">
-          <p className="mb-3 text-sm font-semibold text-accent">Then</p>
+          <p className="mb-3 text-sm font-semibold text-accent">{t("Then")}</p>
           <div className="space-y-3">
             <Select
-              aria-label="Action"
+              aria-label={t("Action")}
               value={action}
               disabled={builtIn}
               onChange={(e) => {
@@ -718,6 +725,7 @@ function RuleDialog({ open, rule, onClose }: { open: boolean; rule: Rule | null;
 // ─── List ───────────────────────────────────────────────────────────────────
 
 export function RulesView() {
+  const t = useT()
   const [dialog, setDialog] = useState<{ open: boolean; rule: Rule | null }>({ open: false, rule: null })
   const close = useCallback(() => setDialog({ open: false, rule: null }), [])
   const toggle = useMutate((r: Rule) => rulesApi.toggle(r.id, !r.is_active), {
@@ -741,7 +749,7 @@ export function RulesView() {
   }, [templates.data, bots.data, sequences.data, attributeKeys.data])
 
   const when = (r: Rule) => {
-    const base = labelOf(TRIGGERS, r.trigger_type)
+    const base = t(labelOf(TRIGGERS, r.trigger_type))
     const attr = r.attribute_key_id ? names.get(r.attribute_key_id) : null
     const detail = legacySummary(r.filter_conditions) ?? conditionsOf(r.filter_conditions).map(conditionSummary).join(" · ")
     return { base: attr ? `${base}: ${attr}` : base, detail }
@@ -749,11 +757,11 @@ export function RulesView() {
   const then = (r: Rule) => {
     const c = r.action_config ?? {}
     let detail = ""
-    if (r.action_type === "send-message") detail = str(c.text) || (c.messageType && c.messageType !== "text" ? humanize(str(c.messageType)) : "")
+    if (r.action_type === "send-message") detail = str(c.text) || (c.messageType && c.messageType !== "text" ? t(humanize(str(c.messageType))) : "")
     else if (r.action_type === "append-google-sheet") detail = str(c.sheet_name)
-    else if (r.action_type === "send-payment-request" || r.action_type === "send-creem-payment-request") detail = c.amount ? `Amount ${str(c.amount)}` : ""
+    else if (r.action_type === "send-payment-request" || r.action_type === "send-creem-payment-request") detail = c.amount ? t("Amount {amount}", { amount: str(c.amount) }) : ""
     else detail = names.get(str(c.message_template_id || c.flow_id || c.sequence_id)) ?? ""
-    return { base: labelOf(ACTIONS, r.action_type), detail }
+    return { base: t(labelOf(ACTIONS, r.action_type)), detail }
   }
 
   return (
@@ -783,7 +791,7 @@ export function RulesView() {
             danger: true,
             hidden: !!r.built_in,
             onSelect: async () => {
-              if (await confirm({ title: `Delete ${r.name}?`, danger: true, confirmLabel: "Delete" })) remove.mutate(r.id)
+              if (await confirm({ title: t("Delete {name}?", { name: r.name }), danger: true, confirmLabel: "Delete" })) remove.mutate(r.id)
             },
           },
         ]}
@@ -800,10 +808,10 @@ export function RulesView() {
                   disabled={toggle.isPending}
                   onCheckedChange={() => {
                     const p = actionProblem(r.action_type, r.action_config ?? {})
-                    if (!r.is_active && p) toast.error(`Finish setting up “${r.name}” first: ${p}`)
+                    if (!r.is_active && p) toast.error(t("Finish setting up “{name}” first: {problem}", { name: r.name, problem: t(p) }))
                     else toggle.mutate(r)
                   }}
-                  label={`Turn ${r.name} ${r.is_active ? "off" : "on"}`}
+                  label={r.is_active ? t("Turn {name} off", { name: r.name }) : t("Turn {name} on", { name: r.name })}
                 />
               </span>
             ),
@@ -814,7 +822,7 @@ export function RulesView() {
             cell: (r) => (
               <span className="flex flex-wrap items-center gap-1.5">
                 <span className="font-medium">{r.name}</span>
-                {r.built_in && <Badge tone="info">Built-in</Badge>}
+                {r.built_in && <Badge tone="info">{t("Built-in")}</Badge>}
               </span>
             ),
           },
@@ -837,17 +845,17 @@ export function RulesView() {
             header: "Then",
             hideOnMobile: true,
             cell: (r) => {
-              const t = then(r)
+              const th = then(r)
               return (
                 <span className="block max-w-xs">
-                  <Badge tone="accent">{t.base}</Badge>
-                  {t.detail && <span className="mt-0.5 block truncate text-xs text-muted">{t.detail}</span>}
+                  <Badge tone="accent">{th.base}</Badge>
+                  {th.detail && <span className="mt-0.5 block truncate text-xs text-muted">{th.detail}</span>}
                 </span>
               )
             },
           },
           { key: "execution_count", header: "Runs", hideOnMobile: true, cell: (r) => <span className="tabular-nums">{formatNumber(r.execution_count ?? 0)}</span> },
-          { key: "last_executed_at", header: "Last run", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.last_executed_at ? timeAgo(r.last_executed_at) : "Never"}</span> },
+          { key: "last_executed_at", header: "Last run", hideOnMobile: true, cell: (r) => <span className="text-muted">{r.last_executed_at ? timeAgo(r.last_executed_at) : t("Never")}</span> },
         ]}
       />
       <RuleDialog open={dialog.open} rule={dialog.rule} onClose={close} />

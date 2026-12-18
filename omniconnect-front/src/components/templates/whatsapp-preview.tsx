@@ -4,6 +4,7 @@ import { Fragment } from "react"
 import { motion } from "framer-motion"
 import { CheckCheck, ExternalLink, FileText, ImageIcon, MapPin, Phone, Reply, Copy, Video } from "lucide-react"
 import { BrandMark } from "@/components/layout/brand"
+import { T, useT } from "@/lib/i18n"
 import type { TemplateButton, TemplateComponent } from "@/types/models"
 
 const VAR_RE = /\{\{\s*([\w.]+)\s*\}\}/g
@@ -60,6 +61,7 @@ function Media({ header, url }: { header?: TemplateComponent; url?: string | nul
 }
 
 function Buttons({ buttons }: { buttons: TemplateButton[] }) {
+  const t = useT()
   if (!buttons.length) return null
   return (
     <div className="divide-y divide-border border-t border-border">
@@ -67,7 +69,7 @@ function Buttons({ buttons }: { buttons: TemplateButton[] }) {
         const Icon = b.type === "URL" ? ExternalLink : b.type === "PHONE_NUMBER" ? Phone : b.type === "COPY_CODE" ? Copy : Reply
         return (
           <p key={i} className="flex items-center justify-center gap-1.5 px-2 py-2 text-[13px] font-medium text-info">
-            <Icon className="size-3.5 shrink-0" /> <span className="truncate">{b.text || (b.type === "COPY_CODE" ? "Copy code" : "Button")}</span>
+            <Icon className="size-3.5 shrink-0" /> <span className="truncate">{b.text || t(b.type === "COPY_CODE" ? "Copy code" : "Button")}</span>
           </p>
         )
       })}
@@ -79,7 +81,7 @@ export function WhatsAppPreview({
   components,
   variables = {},
   empty = "Start writing to see the preview.",
-  businessName = "Your business",
+  businessName,
   mediaUrl,
   cards: cardValues = [],
 }: {
@@ -91,6 +93,7 @@ export function WhatsAppPreview({
   /** Values for each card of a carousel. */
   cards?: { vars: Record<string, string>; media?: string }[]
 }) {
+  const t = useT()
   const header = components.find((c) => c.type === "HEADER")
   const body = components.find((c) => c.type === "BODY")
   const footer = components.find((c) => c.type === "FOOTER")
@@ -103,13 +106,13 @@ export function WhatsAppPreview({
       <div className="flex items-center gap-2 bg-lagoon px-3 py-2.5 text-white">
         <BrandMark size={26} />
         <div className="min-w-0">
-          <p className="truncate text-[13px] font-semibold leading-tight">{businessName}</p>
-          <p className="text-[10px] text-lagoon-fg/70">Business account</p>
+          <p className="truncate text-[13px] font-semibold leading-tight">{businessName ?? t("Your business")}</p>
+          <p className="text-[10px] text-lagoon-fg/70"><T>Business account</T></p>
         </div>
       </div>
       <div className="chat-wall min-h-[360px] p-3">
         {!hasContent ? (
-          <p className="mt-24 text-center text-xs text-muted">{empty}</p>
+          <p className="mt-24 text-center text-xs text-muted">{t(empty)}</p>
         ) : (
           <motion.div layout className="max-w-[92%] overflow-hidden rounded-xl rounded-tl-sm bg-bubble-in text-[13px] text-fg shadow-soft">
             <Media header={header} url={mediaUrl} />
@@ -133,7 +136,7 @@ export function WhatsAppPreview({
           </motion.div>
         )}
         {cards.length > 0 && (
-          <div className="scrollbar-thin -mx-3 mt-2 flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 pb-2" tabIndex={0} role="group" aria-label="Cards">
+          <div className="scrollbar-thin -mx-3 mt-2 flex snap-x scroll-px-3 gap-2 overflow-x-auto px-3 pb-2" tabIndex={0} role="group" aria-label={t("Cards")}>
             {cards.map((c, i) => {
               const text = c.components.find((x) => x.type === "BODY")?.text
               return (

@@ -1,4 +1,4 @@
-import type { AdCampaignBody, AdDraft, AdDraftData, AdDraftPlan, AdGoal } from "@/api/ads.api"
+import type { AdAudienceRef, AdCampaignBody, AdDraft, AdDraftData, AdDraftPlan, AdGoal, AdInterest, AdLocation, AdPlacement, AdTargeting } from "@/api/ads.api"
 import { uploadsApi } from "@/api/inbox.api"
 
 /** A picture or video already stored here. */
@@ -33,6 +33,13 @@ export interface SetForm {
   age_max: string
   gender: "all" | "men" | "women"
   budget: string
+  interests: AdInterest[]
+  locations: AdLocation[]
+  /** Its own targeting replaces countries, places, ages, gender and interests. */
+  saved_audience_id: string
+  audiences: AdAudienceRef[]
+  excluded_audiences: AdAudienceRef[]
+  placements: { mode: "automatic" | "manual"; positions: AdPlacement[] }
   ads: AdForm[]
 }
 
@@ -72,6 +79,44 @@ export const GOALS: Record<AdGoal, { label: string; description: string; ctas: s
   awareness: { label: "Reach", description: "Shown to as many people as possible in the audience.", ctas: ["LEARN_MORE", "SHOP_NOW", "CONTACT_US", "SIGN_UP", "BOOK_NOW"], link: "optional" },
 }
 
+/** Hand-picked placements, in Meta's order. */
+export const PLACEMENTS: { value: AdPlacement; label: string }[] = [
+  { value: "facebook_feed", label: "Facebook feed" },
+  { value: "facebook_story", label: "Facebook Stories" },
+  { value: "facebook_reels", label: "Facebook Reels" },
+  { value: "instagram_feed", label: "Instagram feed" },
+  { value: "instagram_story", label: "Instagram Stories" },
+  { value: "instagram_reels", label: "Instagram Reels" },
+  { value: "whatsapp_status", label: "WhatsApp Status" },
+]
+
+const ALL_PLACEMENTS = PLACEMENTS.map((x) => x.value)
+const FB_IG = ALL_PLACEMENTS.filter((x) => x !== "whatsapp_status")
+
+/** The placements each goal can choose by hand (the server checks the same list, GET /ads/placements). */
+export const GOAL_PLACEMENTS: Record<AdGoal, AdPlacement[]> = {
+  whatsapp: ALL_PLACEMENTS,
+  messenger: FB_IG,
+  instagram: ["instagram_feed", "instagram_story", "instagram_reels"],
+  traffic: ALL_PLACEMENTS,
+  leads: ALL_PLACEMENTS,
+  sales: ALL_PLACEMENTS,
+  awareness: ALL_PLACEMENTS,
+}
+
+/** WhatsApp Status is never offered with a special ad category. */
+export const placementsFor = (goal: AdGoal, special: string) => GOAL_PLACEMENTS[goal].filter((x) => x !== "whatsapp_status" || !special || special === "NONE")
+
+/** Why hand-picked placements can't be used, or undefined. Mirrors the server. */
+export function placementProblem(goal: AdGoal, special: string, positions: AdPlacement[]): string | undefined {
+  if (!positions.length) return "Choose at least one placement, or let Meta place the ads"
+  const allowed = placementsFor(goal, special)
+  if (positions.some((x) => !allowed.includes(x))) return "Some of these placements are not available for this goal"
+  if (positions.includes("whatsapp_status") && !positions.includes("instagram_story")) return "WhatsApp Status runs only together with Instagram Stories"
+  if (positions.includes("facebook_story") && !positions.includes("facebook_feed") && !positions.includes("instagram_story")) return "Facebook Stories need Facebook feed or Instagram Stories as well"
+  return undefined
+}
+
 export const CTA_LABELS: Record<string, string> = {
   WHATSAPP_MESSAGE: "Send WhatsApp message",
   MESSAGE_PAGE: "Send message",
@@ -104,7 +149,37 @@ const key = () => `k${++counter}`
 
 export const newAd = (): AdForm => ({ key: key(), name: "", media: null, file: null, cover: null, coverFile: null, text: "", headline: "", description: "", cta: "", link: "", url_tags: "" })
 
-export const newSet = (n = 1): SetForm => ({ key: key(), name: n === 1 ? "" : `Ad set ${n}`, countries: [], age_min: "18", age_max: "65", gender: "all", budget: "", ads: [newAd()] })
+export const newSet = (n = 1): SetForm => ({
+  key: key(),
+  name: n === 1 ? "" : `Ad set ${n}`,
+  countries: [],
+  age_min: "18",
+  age_max: "65",
+  gender: "all",
+  budget: "",
+  interests: [],
+  locations: [],
+  saved_audience_id: "",
+  audiences: [],
+  excluded_audiences: [],
+  placements: { mode: "automatic", positions: [] },
+  ads: [newAd()],
+})
+
+/** Who sees the ads of a set beyond countries, age and gender, and where, as the server takes it. */
+export function targetingOf(s: SetForm): AdTargeting {
+  return {
+    interests: s.interests.length ? s.interests.map((i) => ({ id: i.id, name: i.name })) : undefined,
+    locations: s.locations.length ? s.locations.map((l) => ({ key: l.key, name: l.name, type: l.type, country_code: l.country_code ?? null, radius: l.type === "city" ? (l.radius ?? null) : null })) : undefined,
+    saved_audience_id: s.saved_audience_id || undefined,
+    audiences: s.audiences.length ? s.audiences.map((a) => ({ id: a.id, name: a.name })) : undefined,
+    excluded_audiences: s.excluded_audiences.length ? s.excluded_audiences.map((a) => ({ id: a.id, name: a.name })) : undefined,
+    placements: s.placements.mode === "manual" ? s.placements : undefined,
+  }
+}
+
+/** Whether the set says where its people are: countries, places, or a saved audience. */
+export const hasWhere = (s: SetForm) => s.countries.length > 0 || s.locations.length > 0 || !!s.saved_audience_id
 
 export const emptyPlan = (): Plan => ({
   account_id: "",
@@ -174,6 +249,12 @@ export function fromDraft(d: AdDraft): Plan {
       age_max: s.age_max || "65",
       gender: s.gender ?? "all",
       budget: str(s.budget),
+      interests: s.interests ?? [],
+      locations: (s.locations ?? []).map((l) => ({ ...l, radius: l.radius == null || l.radius === ("" as unknown) ? null : Number(l.radius) })),
+      saved_audience_id: str(s.saved_audience_id),
+      audiences: s.audiences ?? [],
+      excluded_audiences: s.excluded_audiences ?? [],
+      placements: s.placements?.mode === "manual" ? { mode: "manual", positions: s.placements.positions ?? [] } : { mode: "automatic", positions: [] },
       ads: (s.ads?.length ? s.ads : [{}]).map((a) => ({
         ...newAd(),
         name: str(a.name),
@@ -211,6 +292,12 @@ export function toDraft(p: Plan): AdDraftPlan {
       age_max: s.age_max,
       gender: s.gender,
       budget: s.budget,
+      interests: s.interests,
+      locations: s.locations,
+      saved_audience_id: s.saved_audience_id || null,
+      audiences: s.audiences,
+      excluded_audiences: s.excluded_audiences,
+      placements: s.placements,
       ads: s.ads.map((a) => ({ name: a.name, media_id: a.media?.id ?? null, cover_media_id: a.cover?.id ?? null, text: a.text, headline: a.headline, description: a.description, cta: a.cta, link: a.link, url_tags: a.url_tags })),
     })),
   }
@@ -246,6 +333,9 @@ export function toBody(p: Plan, draftId: string): AdCampaignBody {
       age_max: num(s.age_max),
       gender: s.gender,
       budget: p.budget.level === "ad_set" ? num(s.budget) : undefined,
+      ...targetingOf(s),
+      // Placements the goal no longer allows (it changed after they were picked) are not sent.
+      placements: s.placements.mode === "manual" ? { mode: "manual", positions: s.placements.positions.filter((x) => placementsFor(p.objective, p.special).includes(x)) } : undefined,
       ads: s.ads.map((a) => ({
         name: a.name.trim() || undefined,
         media_id: a.media!.id,
@@ -294,7 +384,10 @@ export function problems(p: Plan, hasPage: boolean): Record<string, string> {
   if (p.ends_at && p.starts_at && new Date(p.ends_at) <= new Date(p.starts_at)) e.ends_at = "The end must be after the start"
   p.sets.forEach((s, i) => {
     if (!s.name.trim()) e[`ad_sets.${i}.name`] = "Give it a name"
-    if (!s.countries.length) e[`ad_sets.${i}.countries`] = "Choose at least one country"
+    if (!hasWhere(s)) e[`ad_sets.${i}.countries`] = "Choose at least one country or place"
+    const allowed = placementsFor(p.objective, p.special)
+    const placement = s.placements.mode === "manual" ? placementProblem(p.objective, p.special, s.placements.positions.filter((x) => allowed.includes(x))) : undefined
+    if (placement) e[`ad_sets.${i}.placements`] = placement
     if (Number(s.age_max) < Number(s.age_min)) e[`ad_sets.${i}.age_max`] = "The second age must be higher"
     if (p.budget.level === "ad_set" && !money(s.budget)) e[`ad_sets.${i}.budget`] = "Enter an amount"
     s.ads.forEach((a, j) => {

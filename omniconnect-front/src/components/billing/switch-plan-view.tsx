@@ -90,7 +90,7 @@ function TierCard({
             <T>Current plan</T>
           </Badge>
         )}
-        {onSale && saving > 0 && <Badge tone="success">Save {saving}%</Badge>}
+        {onSale && saving > 0 && <Badge tone="success">{translate("Save {n}%", { n: saving })}</Badge>}
         {highlighted && (
           <Badge tone="accent">
             <T>Your pick</T>
@@ -112,7 +112,7 @@ function TierCard({
       </div>
       <p className="mt-1 min-h-4 text-xs text-muted">
         {onSale
-          ? `${annual ? `${formatMinor(Math.round((price.amount ?? 0) / 12), currency)} a month, billed yearly` : "Billed monthly"}${currency === "INR" ? ", plus GST" : ""}`
+          ? `${annual ? translate("{amount} a month, billed yearly", { amount: formatMinor(Math.round((price.amount ?? 0) / 12), currency) }) : translate("Billed monthly")}${currency === "INR" ? translate(", plus GST") : ""}`
           : translate("Not on sale online yet. Ask us for a price.")}
       </p>
       <ul className="my-6 flex-1 space-y-2.5 text-sm">
@@ -193,7 +193,7 @@ function CompareTable({ data, currentPlan }: { data: TiersResponse; currentPlan:
             {section("Channels")}
             {Object.entries(labels.channels).map(([key, label]) => (
               <tr key={key} className="border-b border-border/60">
-                <td className="py-2 pr-4">{label}</td>
+                <td className="py-2 pr-4">{translate(label)}</td>
                 {tiers.map((t) => (
                   <td key={t.plan_name} className="px-3 py-2">
                     {yes(t.channel_types.includes(key))}
@@ -255,21 +255,21 @@ export function SwitchPlanView() {
       try {
         preview = await subscriptionsApi.changePreview({ plan_name: tier.plan_name, billing_cycle: cycle })
       } catch (e) {
-        toast.error(errorMessage(e))
+        toast.error(translate(errorMessage(e)))
         return
       }
       if (preview.blocked) {
         const over = preview.over_limits.map((o) => `${translate(o.label)}: ${formatNumber(o.used)} / ${formatNumber(o.limit)}`).join(", ")
-        toast.error(`${translate(`Your workspace uses more than ${tier.name} allows`)}: ${over}. ${translate("Remove the extra ones, then switch.")}`)
+        toast.error(`${translate("Your workspace uses more than {plan} allows", { plan: tier.name })}: ${over}. ${translate("Remove the extra ones, then switch.")}`)
         return
       }
       const lost = preview.lost_features.map((f) => translate(f.label)).join(", ")
       const when =
         preview.effective === "now"
           ? translate("It starts now. The difference for the rest of this billing period is charged today.")
-          : `${translate(`Your ${currentTier?.name ?? "current"} plan stays active until`)} ${formatDate(sub.current_end)}. ${translate(`${name} starts when that billing period ends and is billed from then. Nothing is prorated and nothing is charged today.`)}`
+          : `${currentTier?.name ? translate("Your {plan} plan stays active until", { plan: currentTier.name }) : translate("Your current plan stays active until")} ${formatDate(sub.current_end)}. ${translate("{plan} starts when that billing period ends and is billed from then. Nothing is prorated and nothing is charged today.", { plan: name })}`
       const ok = await confirm({
-        title: `${translate("Switch to")} ${name}?`,
+        title: translate("Switch to {plan}?", { plan: name }),
         description:
           when +
           (lost ? ` ${translate("You'll lose")}: ${lost}.` : "") +
@@ -286,12 +286,12 @@ export function SwitchPlanView() {
       const outcome = await startCheckout(res, { email: details.data?.contact?.email, name: details.data?.contact?.name })
       if (outcome === "redirected") return
       if (outcome === "dismissed") toast.info(translate("Checkout closed. You can finish paying from Your plan."))
-      else if (sub && res.effective === "now") toast.success(`${translate("You're now on")} ${name}`)
-      else if (sub) toast.success(`${translate("Switch to")} ${name} ${translate("scheduled for")} ${formatDate(res.starts_at ?? sub.current_end)}`)
-      else toast.success(`${translate("You're now on")} ${name}`)
+      else if (sub && res.effective === "now") toast.success(translate("You're now on {plan}", { plan: name }))
+      else if (sub) toast.success(translate("Switch to {plan} scheduled for {date}", { plan: name, date: formatDate(res.starts_at ?? sub.current_end) }))
+      else toast.success(translate("You're now on {plan}", { plan: name }))
       qc.invalidateQueries({ queryKey: ["subscription"] })
     } catch (e) {
-      toast.error(errorMessage(e))
+      toast.error(translate(errorMessage(e)))
     } finally {
       setBusy(null)
     }
@@ -335,7 +335,7 @@ export function SwitchPlanView() {
                   <>
                     <T>You&apos;re on</T>{" "}
                     <span className="font-medium text-fg">
-                      {currentTier?.name ?? sub.plan_name} {cycleLabel(sub.billing_cycle)}
+                      {currentTier?.name ?? sub.plan_name} {translate(cycleLabel(sub.billing_cycle))}
                     </span>
                     , <T>paid through</T> <span className="font-medium text-fg">{formatDate(sub.current_end)}</span>.{" "}
                     {sub.provider === "creem" ? (

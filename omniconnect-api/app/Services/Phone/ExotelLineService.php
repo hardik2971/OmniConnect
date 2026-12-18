@@ -165,7 +165,8 @@ class ExotelLineService
         try {
             $sid = (string) self::client($line)->post('/Calls/connect.json', [
                 'From' => $agent, 'To' => $to, 'CallerId' => $line->number, 'CallType' => 'trans',
-                'Record' => $line->record_calls ? 'true' : 'false', 'RecordingChannels' => 'dual',
+                // Exotel refuses RecordingChannels on a call that isn't recorded ("Bad or missing parameters").
+                'Record' => $line->record_calls ? 'true' : 'false', ...($line->record_calls ? ['RecordingChannels' => 'dual'] : []),
                 'StatusCallback' => self::url($line, 'status'), 'StatusCallbackContentType' => 'application/json',
                 'StatusCallbackEvents' => ['terminal', 'answered'], 'CustomField' => $call->id,
             ])['Call']['Sid'] ?? '';

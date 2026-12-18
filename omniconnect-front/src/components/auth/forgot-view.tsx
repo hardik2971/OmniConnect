@@ -12,8 +12,10 @@ import { OtpInput } from "@/components/auth/otp-input"
 import { authApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { routeAfterAuth } from "@/lib/post-login"
+import { T, translate, useT } from "@/lib/i18n"
 
 export function ForgotPasswordView() {
+  const t = useT()
   const router = useRouter()
   const [step, setStep] = useState<1 | 2>(1)
   const [email, setEmail] = useState("")
@@ -24,12 +26,12 @@ export function ForgotPasswordView() {
 
   const request = async (e?: React.FormEvent) => {
     e?.preventDefault()
-    if (!/\S+@\S+\.\S+/.test(email)) return toast.error("Enter a valid email address")
+    if (!/\S+@\S+\.\S+/.test(email)) return toast.error(translate("Enter a valid email address"))
     setBusy(true)
     try {
       await authApi.requestPasswordReset({ email })
       setStep(2)
-      toast.success("If an account exists for this email, we've sent it a 6-digit code")
+      toast.success(translate("If an account exists for this email, we've sent it a 6-digit code"))
     } catch (err) {
       toast.error(errorMessage(err))
     } finally {
@@ -39,9 +41,9 @@ export function ForgotPasswordView() {
 
   const reset = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (password.length < 8) return toast.error("Use at least 8 characters")
-    if (!/[a-z]/i.test(password) || !/\d/.test(password)) return toast.error("Use at least one letter and one number")
-    if (password !== confirm) return toast.error("Passwords don't match")
+    if (password.length < 8) return toast.error(translate("Use at least 8 characters"))
+    if (!/[a-z]/i.test(password) || !/\d/.test(password)) return toast.error(translate("Use at least one letter and one number"))
+    if (password !== confirm) return toast.error(translate("Passwords don't match"))
     setBusy(true)
     try {
       await authApi.resetPassword({ email, otp, password, password_confirmation: confirm })
@@ -52,10 +54,10 @@ export function ForgotPasswordView() {
     // The reset signs every session out; sign straight back in with the new password.
     try {
       const res = await authApi.login({ email, password })
-      toast.success("Password updated")
+      toast.success(translate("Password updated"))
       router.replace(routeAfterAuth(res, null, email))
     } catch {
-      toast.success("Password updated. Sign in with your new password.")
+      toast.success(translate("Password updated. Sign in with your new password."))
       router.replace("/signin")
     } finally {
       setBusy(false)
@@ -66,7 +68,7 @@ export function ForgotPasswordView() {
     <>
       <AuthHeading
         title={step === 1 ? "Reset your password" : "Choose a new password"}
-        subtitle={step === 1 ? "We'll email you a code to confirm it's you." : `Enter the code sent to ${email}.`}
+        subtitle={step === 1 ? "We'll email you a code to confirm it's you." : t("Enter the code sent to {email}.", { email })}
       />
       {step === 1 ? (
         <form onSubmit={request} className="space-y-4">
@@ -79,7 +81,7 @@ export function ForgotPasswordView() {
         </form>
       ) : (
         <form onSubmit={reset} className="space-y-4">
-          <Field label="6-digit code" hint={<button type="button" onClick={() => request()} className="text-primary hover:underline">Resend code</button>}>
+          <Field label="6-digit code" hint={<button type="button" onClick={() => request()} className="text-primary hover:underline"><T>Resend code</T></button>}>
             <OtpInput value={otp} onChange={setOtp} autoFocus />
           </Field>
           <Field label="New password" htmlFor="pw">
@@ -95,7 +97,7 @@ export function ForgotPasswordView() {
       )}
       <p className="mt-8 text-center text-sm text-muted">
         <Link href="/signin" className="font-medium text-primary hover:underline">
-          Back to sign in
+          <T>Back to sign in</T>
         </Link>
       </p>
     </>

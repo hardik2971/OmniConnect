@@ -14,7 +14,7 @@ import { confirm } from "@/components/shared/confirm"
 import { shopifyApi } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
-import { translate } from "@/lib/i18n"
+import { T, translate, useT } from "@/lib/i18n"
 import { canAccess } from "@/lib/rbac"
 import { useRoles } from "@/store/auth-store"
 import { cn, formatDate } from "@/lib/utils"
@@ -39,7 +39,7 @@ export async function reconnectShopify() {
 
 /** The reconnect button for administrators; everyone else is told who can do it. */
 export function ReconnectShopifyButton({ label = "Reconnect store", variant = "primary", className, title }: { label?: string; variant?: ButtonVariant; className?: string; title?: string }) {
-  if (!useCanManageStore()) return <p className={cn("text-xs text-muted", className)}>Ask an administrator to reconnect the store.</p>
+  if (!useCanManageStore()) return <p className={cn("text-xs text-muted", className)}><T>Ask an administrator to reconnect the store.</T></p>
   return (
     <Button size="sm" variant={variant} className={className} title={title} onClick={reconnectShopify}>
       <RefreshCw /> {label}
@@ -58,6 +58,7 @@ function normaliseShop(input: string): string {
 
 /** Connect (OAuth install), reconnect and disconnect a Shopify store. */
 export function ShopifyConnectionCard({ description }: { description?: string }) {
+  const t = useT()
   const status = useShopifyStatus()
   const canManage = useCanManageStore()
   const [shop, setShop] = useState("")
@@ -72,7 +73,7 @@ export function ShopifyConnectionCard({ description }: { description?: string })
       const { url } = await fn()
       window.location.assign(url)
     } catch (e) {
-      toast.error(errorMessage(e))
+      toast.error(t(errorMessage(e)))
       setBusy(null)
     }
   }
@@ -96,11 +97,11 @@ export function ShopifyConnectionCard({ description }: { description?: string })
               <Store className="size-5" />
             </span>
             <div className="flex-1 text-sm">
-              <p className="font-medium">{s.shop_name ?? s.shop_domain ?? "Shopify store"}</p>
+              <p className="font-medium">{s.shop_name ?? s.shop_domain ?? t("Shopify store")}</p>
               <p className="text-muted">
                 {s.shop_domain}
                 {s.currency ? ` · ${s.currency}` : ""}
-                {s.connected_at ? ` · connected ${formatDate(s.connected_at)}` : ""}
+                {s.connected_at ? ` · ${t("connected {date}", { date: formatDate(s.connected_at) })}` : ""}
               </p>
             </div>
             {canManage && (
@@ -123,7 +124,7 @@ export function ShopifyConnectionCard({ description }: { description?: string })
             )}
           </div>
         ) : !canManage ? (
-          <p className="text-sm text-muted">Ask an administrator to connect your Shopify store.</p>
+          <p className="text-sm text-muted">{t("Ask an administrator to connect your Shopify store.")}</p>
         ) : (
           <div className="space-y-4">
             <form
@@ -152,7 +153,7 @@ export function ShopifyConnectionCard({ description }: { description?: string })
               </Button>
             </form>
             <div className="flex flex-col gap-2 border-t border-border pt-4 text-sm sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-muted">Don&apos;t know your store address? Install the app from Shopify and your store connects automatically.</p>
+              <p className="text-muted">{t("Don't know your store address? Install the app from Shopify and your store connects automatically.")}</p>
               <Button variant="outline" size="sm" loading={busy === "store"} onClick={() => go("store", () => shopifyApi.connectUrl())}>
                 <ExternalLink /> Install from Shopify App Store
               </Button>

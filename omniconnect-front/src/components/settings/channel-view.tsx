@@ -18,6 +18,7 @@ import { confirm } from "@/components/shared/confirm"
 import { wabaApi } from "@/api/settings.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
+import { T, useT } from "@/lib/i18n"
 import { humanize } from "@/lib/utils"
 import { embeddedSignupEnabled, runEmbeddedSignup } from "@/components/settings/meta-signup"
 
@@ -27,6 +28,7 @@ const VERTICALS = [
 ]
 
 export function ConnectChannelCard({ onConnected }: { onConnected?: () => void }) {
+  const t = useT()
   const qc = useQueryClient()
   const [waba, setWaba] = useState("")
   const [phone, setPhone] = useState("")
@@ -34,7 +36,7 @@ export function ConnectChannelCard({ onConnected }: { onConnected?: () => void }
   const [busy, setBusy] = useState(false)
   const done = () => {
     qc.invalidateQueries({ queryKey: ["channel"] })
-    toast.success("WhatsApp number connected")
+    toast.success(t("WhatsApp number connected"))
     onConnected?.()
   }
   const embedded = async () => {
@@ -51,7 +53,7 @@ export function ConnectChannelCard({ onConnected }: { onConnected?: () => void }
   }
   const manual = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!waba || !phone || !token) return toast.error("Fill in all three fields")
+    if (!waba || !phone || !token) return toast.error(t("Fill in all three fields"))
     setBusy(true)
     try {
       await wabaApi.connectManual({ waba_id: waba.trim(), phone_number_id: phone.trim(), access_token: token.trim() })
@@ -72,8 +74,8 @@ export function ConnectChannelCard({ onConnected }: { onConnected?: () => void }
               <Zap className="size-5" />
             </span>
             <div className="flex-1 text-sm">
-              <p className="font-medium">Continue with Facebook</p>
-              <p className="text-muted">Pick or create your business account and number in Meta&apos;s guided popup.</p>
+              <p className="font-medium">{t("Continue with Facebook")}</p>
+              <p className="text-muted">{t("Pick or create your business account and number in Meta's guided popup.")}</p>
             </div>
             <Button loading={busy} onClick={embedded}>
               Connect with Meta
@@ -82,7 +84,7 @@ export function ConnectChannelCard({ onConnected }: { onConnected?: () => void }
         )}
         <form onSubmit={manual} className="space-y-4">
           <p className="text-sm text-muted">
-            {embeddedSignupEnabled() ? "Or enter the credentials" : "Enter the credentials"} from your Meta app dashboard (WhatsApp → API setup).
+            {embeddedSignupEnabled() ? t("Or enter the credentials from your Meta app dashboard (WhatsApp → API setup).") : t("Enter the credentials from your Meta app dashboard (WhatsApp → API setup).")}
           </p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="WhatsApp Business Account ID" htmlFor="waba">
@@ -107,6 +109,7 @@ export function ConnectChannelCard({ onConnected }: { onConnected?: () => void }
 }
 
 function StatusCard() {
+  const t = useT()
   const qc = useQueryClient()
   const status = useQuery({ queryKey: ["channel", "status"], queryFn: wabaApi.channelStatus })
   const account = useQuery({ queryKey: ["channel", "account"], queryFn: wabaApi.get })
@@ -139,9 +142,13 @@ function StatusCard() {
         </div>
         <div className="flex-1">
           <p className="flex items-center gap-2 font-display text-lg font-semibold">
-            Connected <CheckCircle2 className="size-4 text-primary" />
+            <T>Connected</T> <CheckCircle2 className="size-4 text-primary" />
           </p>
-          <p className="text-sm text-lagoon-fg/80">Messages to {s.phone_number ?? a?.display_phone_number ?? "your number"} arrive in the team inbox.</p>
+          <p className="text-sm text-lagoon-fg/80">
+            {s.phone_number ?? a?.display_phone_number
+              ? t("Messages to {number} arrive in the team inbox.", { number: (s.phone_number ?? a?.display_phone_number) as string })
+              : t("Messages to your number arrive in the team inbox.")}
+          </p>
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" loading={sync.isPending} onClick={() => sync.mutate(undefined)}>
@@ -163,7 +170,7 @@ function StatusCard() {
       <CardBody className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {stats.map((st, i) => (
           <motion.div key={st.label} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
-            <p className="text-xs text-muted">{st.label}</p>
+            <p className="text-xs text-muted">{t(st.label)}</p>
             <p className="mt-0.5 truncate font-medium">{st.value}</p>
           </motion.div>
         ))}
@@ -183,6 +190,7 @@ function StatusCard() {
 }
 
 function PictureCard() {
+  const t = useT()
   const account = useQuery({ queryKey: ["channel", "account"], queryFn: wabaApi.get })
   const qc = useQueryClient()
   const ref = useRef<HTMLInputElement>(null)
@@ -191,12 +199,12 @@ function PictureCard() {
   const removePic = useMutate(() => wabaApi.removePicture(), { success: "Photo removed", invalidate: [["channel"]] })
   const upload = async (file?: File) => {
     if (!file) return
-    if (!["image/jpeg", "image/png"].includes(file.type)) return toast.error("WhatsApp accepts JPEG or PNG only")
+    if (!["image/jpeg", "image/png"].includes(file.type)) return toast.error(t("WhatsApp accepts JPEG or PNG only"))
     setBusy(true)
     try {
       await wabaApi.uploadPicture(file)
       qc.invalidateQueries({ queryKey: ["channel"] })
-      toast.success("Profile photo updated")
+      toast.success(t("Profile photo updated"))
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -211,7 +219,7 @@ function PictureCard() {
       <CardBody className="flex flex-wrap items-center gap-4">
         <div className="relative">
           <Avatar name={account.data.verified_name ?? "Business"} src={account.data.profile_picture_url} size={72} />
-          <button onClick={() => ref.current?.click()} aria-label="Upload photo" className="absolute -bottom-1 -right-1 flex size-7 items-center justify-center rounded-full border-2 border-surface bg-primary text-primary-fg">
+          <button onClick={() => ref.current?.click()} aria-label={t("Upload photo")} className="absolute -bottom-1 -right-1 flex size-7 items-center justify-center rounded-full border-2 border-surface bg-primary text-primary-fg">
             <Camera className="size-3.5" />
           </button>
           <input ref={ref} type="file" accept="image/jpeg,image/png" hidden onChange={(e) => upload(e.target.files?.[0])} />
@@ -235,6 +243,7 @@ function PictureCard() {
 }
 
 export function ChannelView() {
+  const t = useT()
   const status = useQuery({ queryKey: ["channel", "status"], queryFn: wabaApi.channelStatus })
   const syncProfile = useMutate(() => wabaApi.syncProfile(), { success: "Profile pulled from WhatsApp", invalidate: [["channel"]] })
   const connected = !!status.data?.connected
@@ -243,7 +252,7 @@ export function ChannelView() {
       <PageHeader
         title="WhatsApp channel"
         description="Your connected number and the business profile customers see."
-        actions={connected && <Badge tone="success" dot>Live</Badge>}
+        actions={connected && <Badge tone="success" dot>{t("Live")}</Badge>}
       />
       <div className="space-y-5">
         <StatusCard />

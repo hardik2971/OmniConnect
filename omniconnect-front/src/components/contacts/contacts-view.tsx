@@ -22,7 +22,7 @@ import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { contactPhone } from "@/lib/phone"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { downloadBlob, timeAgo } from "@/lib/utils"
 import type { Contact } from "@/types/models"
 
@@ -37,6 +37,7 @@ export function ContactsView() {
   const [selected, setSelected] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const tr = useT()
 
   const list = useList<Contact>(["contacts"], (p) => contactsApi.list(p), {
     filters: { tag: tag || undefined, allow_campaign: campaign || undefined, lifecycle_stage: stage || undefined },
@@ -109,15 +110,15 @@ export function ContactsView() {
           <button
             className="ml-1 inline-flex items-center gap-1 font-medium text-danger hover:underline"
             onClick={async () => {
-              if (await confirm({ title: `Delete ${selected.length} contacts?`, danger: true, confirmLabel: "Delete" })) bulkDelete.mutate(selected)
+              if (await confirm({ title: tr("Delete {n} contacts?", { n: selected.length }), danger: true, confirmLabel: "Delete" })) bulkDelete.mutate(selected)
             }}
           >
-            <Trash2 className="size-3.5" /> Delete
+            <Trash2 className="size-3.5" /> <T>Delete</T>
           </button>
         }
         toolbar={
           <>
-            <Select value={tag} onChange={(e) => setTag(e.target.value)} className="h-9 w-36" aria-label="Filter by tag">
+            <Select value={tag} onChange={(e) => setTag(e.target.value)} className="h-9 w-36" aria-label={tr("Filter by tag")}>
               <option value="">All tags</option>
               {(Array.isArray(tags.data) ? tags.data : []).map((t) => (
                 <option key={t} value={t}>
@@ -125,7 +126,7 @@ export function ContactsView() {
                 </option>
               ))}
             </Select>
-            <Select value={stage} onChange={(e) => setStage(e.target.value)} className="h-9 w-36" aria-label="Filter by stage">
+            <Select value={stage} onChange={(e) => setStage(e.target.value)} className="h-9 w-36" aria-label={tr("Filter by stage")}>
               <option value="">Any stage</option>
               {Object.entries(LIFECYCLE).map(([v, s]) => (
                 <option key={v} value={v}>
@@ -133,7 +134,7 @@ export function ContactsView() {
                 </option>
               ))}
             </Select>
-            <Select value={campaign} onChange={(e) => setCampaign(e.target.value)} className="h-9 w-44" aria-label="Campaign consent">
+            <Select value={campaign} onChange={(e) => setCampaign(e.target.value)} className="h-9 w-44" aria-label={tr("Campaign consent")}>
               <option value="">Any consent</option>
               <option value="true">Can receive campaigns</option>
               <option value="false">Opted out</option>
@@ -189,7 +190,7 @@ export function ContactsView() {
             key: "allow_campaign",
             header: "Campaigns",
             hideOnMobile: true,
-            cell: (r) => (r.allow_campaign === false ? <Badge tone="warning">Opted out</Badge> : <Badge tone="success">Subscribed</Badge>),
+            cell: (r) => (r.allow_campaign === false ? <Badge tone="warning"><T>Opted out</T></Badge> : <Badge tone="success"><T>Subscribed</T></Badge>),
           },
           { key: "created_at", header: "Added", sortable: true, hideOnMobile: true, cell: (r) => <span className="text-muted">{timeAgo(r.created_at)}</span> },
         ]}

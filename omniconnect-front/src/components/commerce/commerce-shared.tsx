@@ -10,6 +10,7 @@ import { checkoutApi } from "@/api/commerce.api"
 import { contactsApi } from "@/api/contacts.api"
 import { useDebounce } from "@/hooks/use-debounce"
 import { cn, formatCurrency } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { Contact, DiscountCode, Product } from "@/types/models"
 
 /** Currencies the API accepts for the store and products (`CommerceConstants::CURRENCIES`). */
@@ -42,8 +43,13 @@ export function isOutOfStock(p: Product): boolean {
 }
 
 /** "20% off" or "₹500 off". */
+/** "20%" or "₹500". */
+export function discountValue(d: Pick<DiscountCode, "type" | "value" | "currency">): string {
+  return d.type === "percent" ? `${Number(d.value)}%` : formatCurrency(Number(d.value), d.currency ?? "INR")
+}
+
 export function discountLabel(d: Pick<DiscountCode, "type" | "value" | "currency">): string {
-  return `${d.type === "percent" ? `${Number(d.value)}%` : formatCurrency(Number(d.value), d.currency ?? "INR")} off`
+  return `${discountValue(d)} off`
 }
 
 export function discountEnded(d: DiscountCode): boolean {
@@ -69,6 +75,7 @@ export function ContactPicker({
   onChange: (c: Contact | null) => void
   invalid?: boolean
 }) {
+  const t = useT()
   const [term, setTerm] = useState("")
   const search = useDebounce(term, 250)
   const q = useQuery({
@@ -102,7 +109,7 @@ export function ContactPicker({
             <Skeleton className="h-7" />
           </div>
         ) : rows.length === 0 ? (
-          <p className="p-3 text-sm text-muted">{search ? "No contacts match." : "No contacts yet."}</p>
+          <p className="p-3 text-sm text-muted">{search ? t("No contacts match.") : t("No contacts yet.")}</p>
         ) : (
           rows.map((c) => (
             <button

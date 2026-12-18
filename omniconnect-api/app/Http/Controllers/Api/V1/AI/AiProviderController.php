@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api\V1\AI;
 
 use App\Http\Controllers\Controller;
+use App\Models\AiProviderKey;
 use App\Services\AI\AiProviderCatalog;
 use App\Services\AI\AiProviderService;
+use App\Services\AI\AiSpendLimits;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -67,6 +69,35 @@ class AiProviderController extends Controller
         }
 
         return ApiResponse::success($this->providers->updateSettings($data), 'AI settings saved');
+    }
+
+    /** Safeguards & limits: the caps on the own keys and this month's use against them. */
+    public function limits(AiSpendLimits $limits): JsonResponse
+    {
+        return ApiResponse::success($limits->status());
+    }
+
+    public function updateLimits(Request $request, AiSpendLimits $limits): JsonResponse
+    {
+        $providers = array_keys(AiProviderCatalog::PROVIDERS);
+        $data = $request->validate([
+            'warn_percent' => ['sometimes', 'nullable', 'integer', 'min:10', 'max:99'],
+            'overall' => ['sometimes', 'nullable', 'array'],
+            'overall.max_tokens' => ['nullable', 'integer', 'min:1', 'max:1000000000000'],
+            'overall.max_cost' => ['nullable', 'numeric', 'min:0.01', 'max:10000000'],
+            'providers' => ['sometimes', 'nullable', 'array'],
+            'providers.*' => ['nullable', 'array'],
+            'providers.*.max_tokens' => ['nullable', 'integer', 'min:1', 'max:1000000000000'],
+            'providers.*.max_cost' => ['nullable', 'numeric', 'min:0.01', 'max:10000000'],
+            'providers.*.input_price' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'providers.*.output_price' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+        ]);
+        $unknown = array_diff(array_keys((array) ($data['providers'] ?? [])), $providers);
+        if ($unknown) {
+            return ApiResponse::error('Unknown AI provider: '.implode(', ', $unknown), 422);
+        }
+
+        return ApiResponse::success($limits->save($data, AiProviderKey::query()->pluck('provider')->all()), 'Limits saved');
     }
 
     public function usage(Request $request): JsonResponse

@@ -135,7 +135,7 @@ export function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; 
   return (
     <div className="lagoon-pattern flex h-full flex-col text-lagoon-fg">
       <div className={cn("flex h-16 items-center px-4", collapsed && "justify-center px-0")}>
-        <Link href="/" aria-label="OmniConnect home" className="text-white">
+        <Link href="/" aria-label={t("OmniConnect home")} className="text-white">
           <BrandWordmark collapsed={collapsed} />
         </Link>
       </div>
@@ -145,7 +145,7 @@ export function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; 
           <p className="truncate text-sm font-medium text-white">{business.name}</p>
         </div>
       )}
-      <nav className="scrollbar-thin flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
+      <nav className="scrollbar-thin flex-1 overflow-y-auto px-3 pb-4" aria-label={t("Main")}>
         {groups.map((g) => (
           <div key={g.label} className="mt-3 first:mt-0">
             {!collapsed ? (
@@ -168,6 +168,7 @@ export function SidebarContent({ collapsed, onNavigate }: { collapsed: boolean; 
 export function Sidebar() {
   const collapsed = useUiStore((s) => s.collapsed)
   const toggle = useUiStore((s) => s.toggleCollapsed)
+  const t = useT()
   return (
     <motion.aside
       animate={{ width: collapsed ? 76 : 264 }}
@@ -179,7 +180,7 @@ export function Sidebar() {
       </div>
       <button
         onClick={toggle}
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-label={t(collapsed ? "Expand sidebar" : "Collapse sidebar")}
         className="absolute -right-3 top-[22px] z-10 flex size-6 items-center justify-center rounded-full border border-border bg-surface text-muted shadow-soft transition-colors hover:text-fg"
       >
         {collapsed ? <PanelLeftOpen className="size-3.5" /> : <PanelLeftClose className="size-3.5" />}

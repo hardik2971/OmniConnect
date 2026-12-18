@@ -10,9 +10,11 @@ import { contactSourcesApi, tagsApi } from "@/api/contacts.api"
 import { formatDate, formatNumber, hueFor } from "@/lib/utils"
 import { AttachmentChip } from "@/components/shared/media-field"
 import { CHANNELS, type Channel } from "@/lib/channels"
+import { useT } from "@/lib/i18n"
 import type { CannedResponse, Tag, UploadedMedia } from "@/types/models"
 
 export function CannedResponsesView() {
+  const t = useT()
   const [status, setStatus] = useState("")
   return (
     <>
@@ -24,7 +26,7 @@ export function CannedResponsesView() {
         createLabel="New response"
         filters={{ is_active: status || undefined }}
         toolbar={
-          <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
+          <Select aria-label={t("Status")} value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
             <option value="">Any status</option>
             <option value="1">Active</option>
             <option value="0">Paused</option>
@@ -93,11 +95,11 @@ export function CannedResponsesView() {
                   {(r.trigger_keywords?.length ?? 0) > 3 && <Badge>+{(r.trigger_keywords?.length ?? 0) - 3}</Badge>}
                 </span>
               ) : (
-                <span className="text-muted">Off</span>
+                <span className="text-muted">{t("Off")}</span>
               ),
           },
           { key: "usage_count", header: "Used", sortable: true, hideOnMobile: true, cell: (r) => <span className="tabular-nums text-muted">{formatNumber(r.usage_count ?? 0)}</span> },
-          { key: "is_active", header: "Status", cell: (r) => (r.is_active === false ? <Badge>Paused</Badge> : <Badge tone="success" dot>Active</Badge>) },
+          { key: "is_active", header: "Status", cell: (r) => (r.is_active === false ? <Badge>{t("Paused")}</Badge> : <Badge tone="success" dot>{t("Active")}</Badge>) },
         ]}
         empty={{ title: "No canned responses yet", description: "Save the answers your team types most often." }}
       />

@@ -10,6 +10,7 @@ use App\Services\WhatsApp\WhatsAppCloudService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Makes a whole Meta campaign: the campaign, its ad sets and their ads, for one of several goals. Everything is created
@@ -49,6 +50,37 @@ class MetaAdBuilder
         'leads' => ['pages_manage_ads', 'leads_retrieval', 'pages_manage_metadata'],
     ];
 
+    /** Where ads can show (manual placements): Meta's platform, the targeting field of its positions, and the position. */
+    public const PLACEMENTS = [
+        'facebook_feed' => ['facebook', 'facebook_positions', 'feed'],
+        'facebook_story' => ['facebook', 'facebook_positions', 'story'],
+        'facebook_reels' => ['facebook', 'facebook_positions', 'facebook_reels'],
+        'instagram_feed' => ['instagram', 'instagram_positions', 'stream'],
+        'instagram_story' => ['instagram', 'instagram_positions', 'story'],
+        'instagram_reels' => ['instagram', 'instagram_positions', 'reels'],
+        // Ads in WhatsApp Status: only together with Instagram Stories, never for special ad categories.
+        'whatsapp_status' => ['whatsapp', 'whatsapp_positions', 'status'],
+    ];
+
+    /**
+     * The placements each goal can choose by hand. Click to Instagram runs on Instagram only; WhatsApp Status is offered
+     * where Meta lists the objective and destination for it. Messenger has no placement left to choose: Meta removed
+     * Messenger Stories (v26) and the inbox is no longer in the placement reference.
+     */
+    public const GOAL_PLACEMENTS = [
+        'whatsapp' => ['facebook_feed', 'facebook_story', 'facebook_reels', 'instagram_feed', 'instagram_story', 'instagram_reels', 'whatsapp_status'],
+        'messenger' => ['facebook_feed', 'facebook_story', 'facebook_reels', 'instagram_feed', 'instagram_story', 'instagram_reels'],
+        'instagram' => ['instagram_feed', 'instagram_story', 'instagram_reels'],
+        'traffic' => ['facebook_feed', 'facebook_story', 'facebook_reels', 'instagram_feed', 'instagram_story', 'instagram_reels', 'whatsapp_status'],
+        'leads' => ['facebook_feed', 'facebook_story', 'facebook_reels', 'instagram_feed', 'instagram_story', 'instagram_reels', 'whatsapp_status'],
+        'sales' => ['facebook_feed', 'facebook_story', 'facebook_reels', 'instagram_feed', 'instagram_story', 'instagram_reels', 'whatsapp_status'],
+        'awareness' => ['facebook_feed', 'facebook_story', 'facebook_reels', 'instagram_feed', 'instagram_story', 'instagram_reels', 'whatsapp_status'],
+    ];
+
+    /** Placement fields of a targeting spec: a saved audience's own give way to the ones chosen here. */
+    private const PLACEMENT_FIELDS = ['publisher_platforms', 'facebook_positions', 'instagram_positions', 'messenger_positions', 'audience_network_positions',
+        'whatsapp_positions', 'threads_positions', 'device_platforms'];
+
     public function __construct(private OAuthAccountService $accounts, private WhatsAppCloudService $graph, private MetaPagesService $pages) {}
 
     /**
@@ -69,6 +101,9 @@ class MetaAdBuilder
         if ($s['objective'] === 'instagram' && ! $ig) {
             throw new AdBuildException(new WhatsAppException('This Page has no Instagram professional account linked to it.', null, 422), ['path' => 'page_id', 'object' => 'campaign', 'name' => $s['name'], 'message' => 'No Instagram account'], false);
         }
+
+        // Saved audiences are read (and checked to be this account's) before anything is made.
+        $saved = $this->savedAudiences($a, array_map(fn ($set) => $set['saved_audience_id'] ?? null, $s['ad_sets']), 'ad_sets.%d.saved_audience_id');
 
         // Pictures and videos first: nothing exists in the account yet when one is refused.
         $uploaded = [];
@@ -95,7 +130,7 @@ class MetaAdBuilder
                 'lifetime_budget' => $cbo && $budget['type'] === 'lifetime' ? $a->toMinor((float) $budget['amount']) : null,
                 'bid_strategy' => $cbo ? $bid : null,
                 'special_ad_categories' => empty($s['special_ad_category']) ? [] : [$s['special_ad_category']],
-                'special_ad_category_country' => empty($s['special_ad_category']) ? null : $this->countries($s),
+                'special_ad_category_country' => empty($s['special_ad_category']) ? null : ($this->countries($s) ?: null),
             ])['id'];
         } catch (WhatsAppException $e) {
             throw new AdBuildException($e, ['path' => 'campaign', 'object' => 'campaign', 'name' => $s['name'], 'message' => $e->getMessage()], false);
@@ -107,7 +142,7 @@ class MetaAdBuilder
         try {
             foreach ($s['ad_sets'] as $i => $set) {
                 [$path, $object] = ["ad_sets.$i", ['ad_set', $set['name']]];
-                $setId = (string) $this->call('POST', $act.'/adsets', $this->adSet($a, $s, $set, $campaign, $page, $goal, $cbo, $bid))['id'];
+                $setId = (string) $this->call('POST', $act.'/adsets', $this->adSet($a, $s, $set, $campaign, $page, $goal, $cbo, $bid, $saved[$i] ?? null))['id'];
                 $made[$i] = ['id' => $setId, 'ads' => []];
                 foreach ($set['ads'] as $j => $ad) {
                     [$path, $object] = ["ad_sets.$i.ads.$j", ['ad', $ad['name']]];
@@ -145,6 +180,7 @@ class MetaAdBuilder
     public function estimate(MetaAdAccount $a, array $s): array
     {
         $goal = self::GOALS[$s['objective']];
+        $saved = $this->savedAudiences($a, [$s['saved_audience_id'] ?? null], 'saved_audience_id')[0] ?? null;
         try {
             $promoted = match ($goal['promote']) {
                 'page' => ['page_id' => $s['page_id']],
@@ -152,7 +188,7 @@ class MetaAdBuilder
                 default => null,
             };
             $res = $this->call('GET', $a->external_id.'/delivery_estimate', array_filter([
-                'targeting_spec' => json_encode($this->targeting($s)), 'optimization_goal' => $goal['optimization_goal'],
+                'targeting_spec' => json_encode($this->targeting($s, $saved)), 'optimization_goal' => $goal['optimization_goal'],
                 'promoted_object' => $promoted ? json_encode($promoted) : null,
             ]));
         } catch (WhatsAppException $e) {
@@ -197,7 +233,7 @@ class MetaAdBuilder
         return ['reach' => $prev['reach'] ?? 0, 'impressions' => $prev['impressions'] ?? 0, 'actions' => $prev['actions'] ?? 0];
     }
 
-    private function adSet(MetaAdAccount $a, array $s, array $set, string $campaign, array $page, array $goal, bool $cbo, string $bid): array
+    private function adSet(MetaAdAccount $a, array $s, array $set, string $campaign, array $page, array $goal, bool $cbo, string $bid, ?array $saved = null): array
     {
         $budget = $s['budget'];
         $amount = $cbo ? null : $a->toMinor((float) $set['budget']);
@@ -216,16 +252,151 @@ class MetaAdBuilder
                 default => null,
             },
             'start_time' => $s['starts_at'] ?? null, 'end_time' => $s['ends_at'] ?? null,
-            'targeting' => $this->targeting($set),
+            'targeting' => $this->targeting($set, $saved),
         ];
     }
 
-    private function targeting(array $t): array
+    /**
+     * Who sees the ads and where. With a saved audience its own targeting is used for who (places, ages, interests…);
+     * the custom audiences and the placements chosen here are added either way. Automatic placements send no placement
+     * fields at all, which is Advantage+ placements.
+     *
+     * @param  array  $t  countries, age_min, age_max, gender, interests[]{id,name}, locations[]{key,type,country_code,radius},
+     *                    audiences[]{id}, excluded_audiences[]{id}, placements{mode, positions[]}
+     */
+    private function targeting(array $t, ?array $saved = null): array
     {
-        return array_filter([
-            'geo_locations' => ['countries' => array_values($t['countries'])], 'age_min' => (int) $t['age_min'], 'age_max' => (int) $t['age_max'],
-            'genders' => ['men' => [1], 'women' => [2]][$t['gender'] ?? ''] ?? null, 'targeting_automation' => ['advantage_audience' => 0],
-        ], fn ($v) => $v !== null);
+        if ($saved !== null) {
+            $spec = array_diff_key($saved, array_flip(self::PLACEMENT_FIELDS));
+        } else {
+            $places = collect($t['locations'] ?? []);
+            // A country with a chosen city or region in it is left out: Meta refuses places that overlap.
+            $covered = $places->pluck('country_code')->filter()->all();
+            $geo = array_filter([
+                'countries' => array_values(array_diff($t['countries'] ?? [], $covered)),
+                'regions' => $places->where('type', 'region')->map(fn ($l) => ['key' => (string) $l['key']])->values()->all(),
+                'cities' => $places->where('type', 'city')->map(fn ($l) => ['key' => (string) $l['key']]
+                    + (isset($l['radius']) ? ['radius' => (int) $l['radius'], 'distance_unit' => 'kilometer'] : []))->values()->all(),
+            ]);
+            $spec = array_filter([
+                'geo_locations' => $geo, 'age_min' => (int) $t['age_min'], 'age_max' => (int) $t['age_max'],
+                'genders' => ['men' => [1], 'women' => [2]][$t['gender'] ?? ''] ?? null, 'targeting_automation' => ['advantage_audience' => 0],
+            ], fn ($v) => $v !== null);
+            if (! empty($t['interests'])) {
+                $spec['flexible_spec'] = [['interests' => array_map(fn ($i) => ['id' => (string) $i['id'], 'name' => (string) ($i['name'] ?? '')], array_values($t['interests']))]];
+            }
+        }
+        foreach (['audiences' => 'custom_audiences', 'excluded_audiences' => 'excluded_custom_audiences'] as $ours => $field) {
+            $ids = array_map(fn ($x) => ['id' => (string) $x['id']], array_values($t[$ours] ?? []));
+            if ($ids) {
+                $spec[$field] = array_values(array_merge($spec[$field] ?? [], $ids));
+            }
+        }
+        if (($t['placements']['mode'] ?? 'automatic') === 'manual') {
+            $chosen = array_intersect_key(self::PLACEMENTS, array_flip($t['placements']['positions'] ?? []));
+            $spec['publisher_platforms'] = array_values(array_unique(array_column($chosen, 0)));
+            foreach ($chosen as [, $field, $position]) {
+                $spec[$field][] = $position;
+            }
+        }
+
+        return $spec;
+    }
+
+    /** The placements a goal can choose by hand; WhatsApp Status never with a special ad category. */
+    public static function placementsFor(string $objective, ?string $special = null): array
+    {
+        $list = self::GOAL_PLACEMENTS[$objective] ?? [];
+
+        return $special ? array_values(array_diff($list, ['whatsapp_status'])) : $list;
+    }
+
+    /** Why these hand-picked placements can't be used, or null when they can. */
+    public static function placementProblem(string $objective, ?string $special, array $positions): ?string
+    {
+        if (! $positions) {
+            return 'Choose at least one placement, or let Meta place the ads.';
+        }
+        if ($wrong = array_diff($positions, self::placementsFor($objective, $special))) {
+            return in_array('whatsapp_status', $wrong, true) && in_array('whatsapp_status', self::GOAL_PLACEMENTS[$objective] ?? [], true)
+                ? 'WhatsApp Status is not available for campaigns in a special ad category.'
+                : 'Some of these placements are not available for this goal.';
+        }
+        if (in_array('whatsapp_status', $positions, true) && ! in_array('instagram_story', $positions, true)) {
+            return 'WhatsApp Status runs only together with Instagram Stories.';
+        }
+        if (in_array('facebook_story', $positions, true) && ! array_intersect(['facebook_feed', 'instagram_story'], $positions)) {
+            return 'Facebook Stories need Facebook feed or Instagram Stories as well.';
+        }
+
+        return null;
+    }
+
+    /**
+     * The targeting of each saved audience asked for, by position, after checking it is one of this ad account's.
+     *
+     * @param  list<?string>  $ids
+     * @return array<int, array>
+     */
+    private function savedAudiences(MetaAdAccount $a, array $ids, string $path): array
+    {
+        $read = [];
+        $out = [];
+        foreach ($ids as $i => $id) {
+            if (! $id) {
+                continue;
+            }
+            if (! array_key_exists($id, $read)) {
+                try {
+                    $row = $this->call('GET', $id, ['fields' => 'id,name,account,targeting']);
+                    $bare = fn ($v) => preg_replace('/^act_/', '', (string) $v);
+                    $mine = $bare($row['account']['id'] ?? $row['account_id'] ?? '') === $bare($a->external_id);
+                    $read[$id] = $mine && is_array($row['targeting'] ?? null) ? $row['targeting'] : null;
+                } catch (WhatsAppException $e) {
+                    if ($e->metaCode === 190) {
+                        throw $e;
+                    }
+                    $read[$id] = null;
+                }
+            }
+            if ($read[$id] === null) {
+                throw ValidationException::withMessages([sprintf($path, $i) => 'This saved audience is not in the chosen ad account.']);
+            }
+            $out[$i] = $read[$id];
+        }
+
+        return $out;
+    }
+
+    /** Interests or places (cities and regions) matching what was typed, from Meta's targeting search. */
+    public function search(string $type, string $q): array
+    {
+        if ($type === 'interest') {
+            $rows = $this->call('GET', 'search', ['type' => 'adinterest', 'q' => $q, 'limit' => 25])['data'] ?? [];
+
+            return array_map(fn ($r) => ['id' => (string) $r['id'], 'name' => (string) ($r['name'] ?? $r['id']),
+                'audience' => isset($r['audience_size_lower_bound']) ? ['lower' => (int) $r['audience_size_lower_bound'], 'upper' => (int) ($r['audience_size_upper_bound'] ?? $r['audience_size_lower_bound'])] : null,
+                'path' => array_values(array_map('strval', (array) ($r['path'] ?? [])))], $rows);
+        }
+        $rows = $this->call('GET', 'search', ['type' => 'adgeolocation', 'q' => $q, 'location_types' => json_encode(['city', 'region']), 'limit' => 25])['data'] ?? [];
+
+        return array_values(array_map(fn ($r) => ['key' => (string) $r['key'], 'name' => (string) ($r['name'] ?? $r['key']), 'type' => $r['type'],
+            'country_code' => $r['country_code'] ?? null, 'country_name' => $r['country_name'] ?? null, 'region' => $r['region'] ?? null],
+            array_filter($rows, fn ($r) => isset($r['key']) && in_array($r['type'] ?? '', ['city', 'region'], true))));
+    }
+
+    /** Saved audiences and custom (and lookalike) audiences of the ad account. */
+    public function audiences(MetaAdAccount $a): array
+    {
+        $size = fn ($r) => isset($r['approximate_count_lower_bound']) ? ['lower' => (int) $r['approximate_count_lower_bound'], 'upper' => (int) ($r['approximate_count_upper_bound'] ?? $r['approximate_count_lower_bound'])] : null;
+        $saved = $this->call('GET', $a->external_id.'/saved_audiences', ['fields' => 'id,name,approximate_count_lower_bound,approximate_count_upper_bound', 'limit' => 100])['data'] ?? [];
+        $custom = $this->call('GET', $a->external_id.'/customaudiences', ['fields' => 'id,name,subtype,approximate_count_lower_bound,approximate_count_upper_bound', 'limit' => 200])['data'] ?? [];
+
+        return [
+            'saved' => array_map(fn ($r) => ['id' => (string) $r['id'], 'name' => (string) ($r['name'] ?? $r['id']), 'size' => $size($r)], $saved),
+            'custom' => array_map(fn ($r) => ['id' => (string) $r['id'], 'name' => (string) ($r['name'] ?? $r['id']),
+                'kind' => strtoupper((string) ($r['subtype'] ?? '')) === 'LOOKALIKE' ? 'lookalike' : 'custom', 'size' => $size($r)], $custom),
+        ];
     }
 
     /** What the ad shows: a picture or a video with text, headline and a button. */
@@ -291,9 +462,11 @@ class MetaAdBuilder
         return $uri ?: throw new WhatsAppException('Meta is still preparing the video. Add a cover picture, or try again in a minute.', null, 422);
     }
 
+    /** Every country the ad sets reach, with those of chosen cities and regions. */
     private function countries(array $s): array
     {
-        return array_values(array_unique(array_merge(...array_map(fn ($set) => $set['countries'], $s['ad_sets']))));
+        return array_values(array_unique(array_filter(array_merge(...array_map(fn ($set) => array_merge($set['countries'] ?? [],
+            array_column($set['locations'] ?? [], 'country_code')), $s['ad_sets'])))));
     }
 
     private function url(string $path): string

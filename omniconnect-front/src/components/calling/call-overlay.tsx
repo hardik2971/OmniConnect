@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { Mic, MicOff, Pause, Phone, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, X } from "lucide-react"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { T } from "@/lib/i18n"
+import { T, translate, useT } from "@/lib/i18n"
 import { cn, humanize } from "@/lib/utils"
 import { useCallManager, type ActiveCall } from "@/components/calling/call-provider"
 
@@ -85,26 +85,27 @@ function RemoteAudio({ stream, muted }: { stream: MediaStream | null; muted: boo
 }
 
 function statusLine(call: ActiveCall, connection: RTCPeerConnectionState, onHold: boolean, seconds: number): string {
-  if (call.direction === "inbound" && call.status === "ringing") return "Incoming WhatsApp call"
-  if (!call.id) return "Starting call…"
+  if (call.direction === "inbound" && call.status === "ringing") return translate("Incoming WhatsApp call")
+  if (!call.id) return translate("Starting call…")
   if (call.status === "answered") {
-    if (onHold) return `On hold · ${clock(seconds)}`
-    if (connection === "failed") return "Audio connection failed"
-    if (connection === "disconnected") return `Reconnecting audio… · ${clock(seconds)}`
-    if (connection !== "connected") return `Connecting audio… · ${clock(seconds)}`
+    if (onHold) return `${translate("On hold")} · ${clock(seconds)}`
+    if (connection === "failed") return translate("Audio connection failed")
+    if (connection === "disconnected") return `${translate("Reconnecting audio…")} · ${clock(seconds)}`
+    if (connection !== "connected") return `${translate("Connecting audio…")} · ${clock(seconds)}`
     return clock(seconds)
   }
-  return call.status === "ringing" ? "Ringing…" : "Calling…"
+  return translate(call.status === "ringing" ? "Ringing…" : "Calling…")
 }
 
 function ControlButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: React.ReactNode }) {
+  const t = useT()
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      aria-label={label}
-      title={label}
+      aria-label={t(label)}
+      title={t(label)}
       className={cn(
         "flex size-11 items-center justify-center rounded-full transition-colors [&_svg]:size-5",
         active ? "bg-fg text-surface" : "bg-surface-2 text-fg hover:bg-primary-soft",
@@ -116,6 +117,7 @@ function ControlButton({ label, active, onClick, children }: { label: string; ac
 }
 
 function IncomingCard({ call, busy, onAccept, onDecline, compact }: { call: ActiveCall; busy: boolean; onAccept: () => void; onDecline: () => void; compact?: boolean }) {
+  const t = useT()
   return (
     <div className="flex items-center gap-3">
       <span className="relative flex shrink-0">
@@ -125,14 +127,14 @@ function IncomingCard({ call, busy, onAccept, onDecline, compact }: { call: Acti
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{call.contactName}</p>
         <p className="truncate text-xs text-muted">
-          {compact ? "Also calling" : "Incoming WhatsApp call"}
+          {t(compact ? "Also calling" : "Incoming WhatsApp call")}
           {call.contactPhone && call.contactPhone !== call.contactName ? ` · ${call.contactPhone}` : ""}
         </p>
       </div>
-      <Button size={compact ? "icon-sm" : "icon"} variant="danger" className="rounded-full" aria-label="Decline" title="Decline" onClick={onDecline} disabled={busy}>
+      <Button size={compact ? "icon-sm" : "icon"} variant="danger" className="rounded-full" aria-label="Decline" title={t("Decline")} onClick={onDecline} disabled={busy}>
         <PhoneOff />
       </Button>
-      <Button size={compact ? "icon-sm" : "icon"} className="rounded-full" aria-label="Accept" title="Accept" onClick={onAccept} loading={busy}>
+      <Button size={compact ? "icon-sm" : "icon"} className="rounded-full" aria-label="Accept" title={t("Accept")} onClick={onAccept} loading={busy}>
         <Phone />
       </Button>
     </div>
@@ -141,6 +143,7 @@ function IncomingCard({ call, busy, onAccept, onDecline, compact }: { call: Acti
 
 /** Global call UI: ringing card, in-call controls, call-waiting and the end-of-call summary. Mounted in the app shell. */
 export function CallOverlay() {
+  const t = useT()
   const m = useCallManager()
   const { active, waiting, ended, busy, muted, onHold, connectionState, remoteStream } = m
   const ringing = !!active && active.direction === "inbound" && active.status === "ringing"
@@ -170,7 +173,7 @@ export function CallOverlay() {
               key={`active-${active.id ?? "new"}`}
               layout
               role={ringing ? "alertdialog" : "region"}
-              aria-label={ringing ? `Incoming call from ${active.contactName}` : `Call with ${active.contactName}`}
+              aria-label={t(ringing ? "Incoming call from {name}" : "Call with {name}", { name: active.contactName })}
               initial={{ opacity: 0, y: 16, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 16, scale: 0.98 }}
@@ -208,11 +211,11 @@ export function CallOverlay() {
                     <button
                       type="button"
                       onClick={() => void m.hangUp()}
-                      aria-label="Hang up"
-                      title="Hang up"
+                      aria-label={t("Hang up")}
+                      title={t("Hang up")}
                       className="flex h-11 items-center justify-center gap-2 rounded-full bg-danger px-5 text-sm font-medium text-white transition hover:brightness-110 [&_svg]:size-5"
                     >
-                      <PhoneOff /> {active.status === "answered" ? "Hang up" : "Cancel"}
+                      <PhoneOff /> {t(active.status === "answered" ? "Hang up" : "Cancel")}
                     </button>
                   </div>
                 </div>
@@ -254,14 +257,14 @@ export function CallOverlay() {
 function endedLabel(status: string): string {
   switch (status) {
     case "ended":
-      return "Call ended"
+      return translate("Call ended")
     case "missed":
-      return "Not answered"
+      return translate("Not answered")
     case "rejected":
-      return "Declined"
+      return translate("Declined")
     case "failed":
-      return "Call failed"
+      return translate("Call failed")
     default:
-      return humanize(status)
+      return translate(humanize(status))
   }
 }

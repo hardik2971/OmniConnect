@@ -9,7 +9,7 @@ import { CheckCircle2, Loader2, XCircle } from "lucide-react"
 import { buttonClass } from "@/components/ui/button"
 import { subscriptionsApi } from "@/api/billing.api"
 import { errorMessage } from "@/lib/http"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 
 /** Landing page after the payment provider's checkout. Verifies, then returns to the plan page. */
 export function BillingCallbackView() {
@@ -18,6 +18,7 @@ export function BillingCallbackView() {
   const qc = useQueryClient()
   const [state, setState] = useState<{ kind: "verifying" | "ok" | "failed"; message?: string }>({ kind: "verifying" })
   const ran = useRef(false)
+  const t = useT()
 
   useEffect(() => {
     if (ran.current) return
@@ -54,14 +55,14 @@ export function BillingCallbackView() {
       </motion.div>
       <div>
         <h1 className="text-2xl font-semibold">
-          {state.kind === "verifying" ? "Confirming your payment" : state.kind === "ok" ? "Payment confirmed" : "We couldn't confirm the payment"}
+          {t(state.kind === "verifying" ? "Confirming your payment" : state.kind === "ok" ? "Payment confirmed" : "We couldn't confirm the payment")}
         </h1>
         <p className="mt-1 max-w-md text-sm text-muted">
           {state.kind === "verifying"
-            ? "This takes a few seconds. Keep this tab open."
+            ? t("This takes a few seconds. Keep this tab open.")
             : state.kind === "ok"
-              ? "Your plan is active. Taking you to your billing overview."
-              : `${state.message ?? ""} If you were charged, it will show up shortly; contact support if it doesn't.`}
+              ? t("Your plan is active. Taking you to your billing overview.")
+              : `${t(state.message ?? "")} ${t("If you were charged, it will show up shortly; contact support if it doesn't.")}`}
         </p>
       </div>
       {state.kind === "failed" && (

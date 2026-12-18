@@ -21,6 +21,7 @@ import { CURRENCY_OPTIONS, isOutOfStock, money, salePrice, useStoreCurrency } fr
 import { catalogApi, productsApi, shopifyApi, wooApi, type CatalogSyncResult } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { cn, formatDate, formatNumber } from "@/lib/utils"
+import { T, translate, useT, type Translate } from "@/lib/i18n"
 import { canAccess } from "@/lib/rbac"
 import { useRoles } from "@/store/auth-store"
 import type { Product } from "@/types/models"
@@ -28,12 +29,12 @@ import type { Product } from "@/types/models"
 /** Same limit as the API's `inventory=low_stock` filter. */
 const LOW_STOCK = 5
 
-function productFields(currency: string): FieldDef[] {
+function productFields(currency: string, t: Translate): FieldDef[] {
   return [
     { name: "name", label: "Product name", required: true, full: true },
     { name: "price", label: "Price", type: "number", required: true, min: 0.01 },
     { name: "sale_price", label: "Sale price", type: "number", min: 0, hint: "Optional. What customers pay instead of the price." },
-    { name: "currency", label: "Currency", type: "select", options: CURRENCY_OPTIONS, defaultValue: currency, placeholder: `Store currency (${currency})` },
+    { name: "currency", label: "Currency", type: "select", options: CURRENCY_OPTIONS, defaultValue: currency, placeholder: t("Store currency ({currency})", { currency }) },
     { name: "stock", label: "Stock", type: "number", min: 0, hint: "Leave empty if you don't track stock." },
     { name: "sku", label: "SKU" },
     { name: "retailer_id", label: "Catalog content ID", hint: "The item's ID in your WhatsApp catalog. Leave empty to use the SKU." },
@@ -63,11 +64,12 @@ function toForm(p: Product): Record<string, unknown> {
 }
 
 function syncToast(r: CatalogSyncResult) {
-  if (r.failed === 0) toast.success(`Synced ${r.synced} product${r.synced === 1 ? "" : "s"} to your WhatsApp catalog`)
-  else toast.warning(`Synced ${r.synced}. ${r.failed} need attention: ${Object.values(r.errors)[0] ?? "see the WhatsApp column"}`)
+  if (r.failed === 0) toast.success(r.synced === 1 ? translate("Synced 1 product to your WhatsApp catalog") : translate("Synced {n} products to your WhatsApp catalog", { n: r.synced }))
+  else toast.warning(translate("Synced {synced}. {failed} need attention: {reason}", { synced: r.synced, failed: r.failed, reason: Object.values(r.errors)[0] ?? translate("see the WhatsApp column") }))
 }
 
 function MetaCatalogCard() {
+  const t = useT()
   const q = useQuery({ queryKey: ["catalog"], queryFn: catalogApi.get })
   const sets = useQuery({ queryKey: ["catalog", "sets"], queryFn: catalogApi.sets, enabled: !!q.data?.connected })
   const [catalogId, setCatalogId] = useState("")
@@ -82,7 +84,7 @@ function MetaCatalogCard() {
       <CardHeader
         title="WhatsApp catalog"
         description="Connect your Meta commerce catalog so customers can browse and order inside WhatsApp."
-        action={q.data?.connected ? <Badge tone="success" dot>Connected</Badge> : <Badge>Not connected</Badge>}
+        action={q.data?.connected ? <Badge tone="success" dot>{t("Connected")}</Badge> : <Badge>{t("Not connected")}</Badge>}
       />
       <CardBody>
         {q.isLoading ? (
@@ -93,10 +95,10 @@ function MetaCatalogCard() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium">{q.data.catalog_name ?? "Meta catalog"}</p>
+                <p className="text-sm font-medium">{q.data.catalog_name ?? t("Meta catalog")}</p>
                 <p className="text-xs text-muted">
-                  Catalog ID {q.data.catalog_id}
-                  {q.data.connected_at && ` · connected ${formatDate(q.data.connected_at)}`}
+                  {t("Catalog ID")} {q.data.catalog_id}
+                  {q.data.connected_at && ` · ${t("connected {date}", { date: formatDate(q.data.connected_at) })}`}
                 </p>
               </div>
               {canManage && (
@@ -114,13 +116,13 @@ function MetaCatalogCard() {
               )}
             </div>
             <div>
-              <p className="mb-2 text-[13px] font-medium text-muted">Product sets</p>
+              <p className="mb-2 text-[13px] font-medium text-muted">{t("Product sets")}</p>
               {sets.isLoading ? (
                 <Skeleton className="h-8 w-1/2" />
               ) : sets.error ? (
-                <p className="text-sm text-muted">Product sets couldn&apos;t be loaded from Meta.</p>
+                <p className="text-sm text-muted">{t("Product sets couldn't be loaded from Meta.")}</p>
               ) : setRows.length === 0 ? (
-                <p className="text-sm text-muted">This catalog has no product sets yet.</p>
+                <p className="text-sm text-muted">{t("This catalog has no product sets yet.")}</p>
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {setRows.map((s) => (
@@ -134,7 +136,7 @@ function MetaCatalogCard() {
             </div>
           </div>
         ) : !canManage ? (
-          <p className="text-sm text-muted">Ask an administrator to connect your WhatsApp catalog.</p>
+          <p className="text-sm text-muted">{t("Ask an administrator to connect your WhatsApp catalog.")}</p>
         ) : (
           <form
             className="flex flex-col gap-3 sm:flex-row sm:items-end"
@@ -150,7 +152,7 @@ function MetaCatalogCard() {
                   {available.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
-                      {typeof c.product_count === "number" ? ` (${formatNumber(c.product_count)} products)` : ""}
+                      {typeof c.product_count === "number" ? ` (${t("{n} products", { n: formatNumber(c.product_count) })})` : ""}
                     </option>
                   ))}
                 </Select>
@@ -174,16 +176,16 @@ function SyncBadge({ p }: { p: Product }) {
   if (p.meta_sync_error)
     return (
       <span title={p.meta_sync_error}>
-        <Badge tone="warning" dot>Needs attention</Badge>
+        <Badge tone="warning" dot><T>Needs attention</T></Badge>
       </span>
     )
   if (p.meta_synced_at)
     return (
-      <span title={`Synced ${formatDate(p.meta_synced_at, true)}`}>
-        <Badge tone="success" dot>Synced</Badge>
+      <span title={translate("Synced {date}", { date: formatDate(p.meta_synced_at, true) })}>
+        <Badge tone="success" dot><T>Synced</T></Badge>
       </span>
     )
-  return <Badge>Not synced</Badge>
+  return <Badge><T>Not synced</T></Badge>
 }
 
 function Price({ p, currency }: { p: Product; currency: string }) {
@@ -194,20 +196,21 @@ function Price({ p, currency }: { p: Product; currency: string }) {
         <span className="font-medium">{money(sale, p.currency, currency)}</span> <span className="text-xs text-muted line-through">{money(p.price, p.currency, currency)}</span>
       </>
     )
-  return p.price === null || p.price === undefined ? <span className="text-muted">No price</span> : <>{money(p.price, p.currency, currency)}</>
+  return p.price === null || p.price === undefined ? <span className="text-muted"><T>No price</T></span> : <>{money(p.price, p.currency, currency)}</>
 }
 
 function StockLabel({ p }: { p: Product }) {
-  if (isOutOfStock(p)) return <Badge tone="danger">Out of stock</Badge>
-  if (p.stock === null || p.stock === undefined) return <span className="text-muted">Not tracked</span>
+  if (isOutOfStock(p)) return <Badge tone="danger"><T>Out of stock</T></Badge>
+  if (p.stock === null || p.stock === undefined) return <span className="text-muted"><T>Not tracked</T></span>
   return (
     <span className="flex items-center gap-2 tabular-nums">
-      {formatNumber(p.stock)} {p.stock <= LOW_STOCK && <Badge tone="warning">Low</Badge>}
+      {formatNumber(p.stock)} {p.stock <= LOW_STOCK && <Badge tone="warning"><T>Low</T></Badge>}
     </span>
   )
 }
 
 function ProductCard({ p, currency, actions, onOpen }: { p: Product; currency: string; actions: React.ReactNode; onOpen: () => void }) {
+  const t = useT()
   const low = !isOutOfStock(p) && typeof p.stock === "number" && p.stock <= LOW_STOCK
   return (
     <div className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface transition-shadow focus-within:shadow-lift hover:shadow-lift">
@@ -215,7 +218,7 @@ function ProductCard({ p, currency, actions, onOpen }: { p: Product; currency: s
         {p.image_url ? <img src={p.image_url} alt="" loading="lazy" className="size-full object-cover" /> : <Package className="size-8" />}
         {(p.is_active === false || isOutOfStock(p) || low) && (
           <span className="absolute left-2 top-2">
-            {p.is_active === false ? <Badge className="bg-surface">Hidden</Badge> : isOutOfStock(p) ? <Badge tone="danger">Out of stock</Badge> : <Badge tone="warning">{p.stock} left</Badge>}
+            {p.is_active === false ? <Badge className="bg-surface">{t("Hidden")}</Badge> : isOutOfStock(p) ? <Badge tone="danger">{t("Out of stock")}</Badge> : <Badge tone="warning">{t("{n} left", { n: p.stock ?? 0 })}</Badge>}
           </span>
         )}
       </div>
@@ -228,7 +231,7 @@ function ProductCard({ p, currency, actions, onOpen }: { p: Product; currency: s
           <p className="mt-1 text-sm tabular-nums">
             <Price p={p} currency={currency} />
           </p>
-          {p.sku && <p className="mt-0.5 truncate text-xs text-muted">SKU {p.sku}</p>}
+          {p.sku && <p className="mt-0.5 truncate text-xs text-muted">{t("SKU")} {p.sku}</p>}
         </div>
         <div className="relative z-[1]">{actions}</div>
       </div>
@@ -239,8 +242,9 @@ function ProductCard({ p, currency, actions, onOpen }: { p: Product; currency: s
 const STORE_NAMES: Record<string, string> = { woocommerce: "WooCommerce", shopify: "Shopify" }
 
 export function CatalogView() {
+  const t = useT()
   const currency = useStoreCurrency()
-  const fields = useMemo(() => productFields(currency), [currency])
+  const fields = useMemo(() => productFields(currency, t), [currency, t])
   const [inventory, setInventory] = useState("")
   const [source, setSource] = useState("")
   const [grid, setGrid] = useState(false)
@@ -280,12 +284,12 @@ export function CatalogView() {
         onRowClick={setDetails}
         toolbar={
           <>
-            <div className="flex rounded-lg bg-surface-2 p-0.5" role="group" aria-label="View">
+            <div className="flex rounded-lg bg-surface-2 p-0.5" role="group" aria-label={t("View")}>
               {([false, true] as const).map((v) => (
                 <button
                   key={String(v)}
                   type="button"
-                  aria-label={v ? "Grid view" : "List view"}
+                  aria-label={v ? t("Grid view") : t("List view")}
                   aria-pressed={grid === v}
                   onClick={() => setGrid(v)}
                   className={cn("flex size-8 items-center justify-center rounded-md transition-colors [&_svg]:size-4", grid === v ? "bg-surface text-fg shadow-soft" : "text-muted hover:text-fg")}
@@ -295,16 +299,16 @@ export function CatalogView() {
               ))}
             </div>
             {stores.length > 0 && (
-              <Select aria-label="Where from" value={source} onChange={(e) => setSource(e.target.value)} className="h-9 w-40">
+              <Select aria-label={t("Where from")} value={source} onChange={(e) => setSource(e.target.value)} className="h-9 w-40">
                 <option value="">All products</option>
                 {stores.map((s) => (
                   <option key={s} value={s}>
-                    {`From ${STORE_NAMES[s]}`}
+                    {t("From {store}", { store: STORE_NAMES[s] })}
                   </option>
                 ))}
               </Select>
             )}
-            <Select aria-label="Stock" value={inventory} onChange={(e) => setInventory(e.target.value)} className="h-9 w-36">
+            <Select aria-label={t("Stock")} value={inventory} onChange={(e) => setInventory(e.target.value)} className="h-9 w-36">
               <option value="">Any stock</option>
               <option value="in_stock">In stock</option>
               <option value="low_stock">Low stock</option>
@@ -315,7 +319,7 @@ export function CatalogView() {
               size="sm"
               variant="outline"
               disabled={!connected}
-              title={connected ? undefined : "Connect your WhatsApp catalog first"}
+              title={connected ? undefined : t("Connect your WhatsApp catalog first")}
               loading={syncAll.isPending}
               onClick={() => syncAll.mutate()}
             >
@@ -338,7 +342,7 @@ export function CatalogView() {
                 <div className="min-w-0">
                   <p className="truncate font-medium">{p.name}</p>
                   {(p.sku || STORE_NAMES[p.source ?? ""]) && (
-                    <p className="truncate text-xs text-muted">{[p.sku && `SKU ${p.sku}`, STORE_NAMES[p.source ?? ""]].filter(Boolean).join(" · ")}</p>
+                    <p className="truncate text-xs text-muted">{[p.sku && `${t("SKU")} ${p.sku}`, STORE_NAMES[p.source ?? ""]].filter(Boolean).join(" · ")}</p>
                   )}
                 </div>
               </div>
@@ -365,37 +369,37 @@ export function CatalogView() {
           { key: "is_active", header: "Status", cell: (p) => <StatusBadge status={p.is_active === false ? "inactive" : "active"} /> },
         ]}
       />
-      <Dialog open={!!details} onClose={() => setDetails(null)} title={details?.name ?? ""} description={details?.sku ? `SKU ${details.sku}` : undefined}>
+      <Dialog open={!!details} onClose={() => setDetails(null)} title={details?.name ?? ""} description={details?.sku ? `${t("SKU")} ${details.sku}` : undefined}>
         {details && (
           <div className="space-y-4">
             {details.image_url && <img src={details.image_url} alt={details.name} className="max-h-72 w-full rounded-lg bg-surface-2 object-contain" />}
             <dl className="grid grid-cols-[130px_1fr] gap-y-2.5 text-sm">
-              <dt className="text-muted">Price</dt>
+              <dt className="text-muted">{t("Price")}</dt>
               <dd className="tabular-nums">{details.price === null ? "—" : money(details.price, details.currency, currency)}</dd>
               {Number(details.sale_price) > 0 && (
                 <>
-                  <dt className="text-muted">Sale price</dt>
+                  <dt className="text-muted">{t("Sale price")}</dt>
                   <dd className="tabular-nums">{money(details.sale_price, details.currency, currency)}</dd>
                 </>
               )}
-              <dt className="text-muted">Stock</dt>
-              <dd>{isOutOfStock(details) ? "Out of stock" : (details.stock ?? "Not tracked")}</dd>
-              <dt className="text-muted">Comes from</dt>
-              <dd>{STORE_NAMES[details.source ?? ""] ?? "Added here"}</dd>
-              <dt className="text-muted">Catalog content ID</dt>
+              <dt className="text-muted">{t("Stock")}</dt>
+              <dd>{isOutOfStock(details) ? t("Out of stock") : (details.stock ?? t("Not tracked"))}</dd>
+              <dt className="text-muted">{t("Comes from")}</dt>
+              <dd>{STORE_NAMES[details.source ?? ""] ?? t("Added here")}</dd>
+              <dt className="text-muted">{t("Catalog content ID")}</dt>
               <dd className="break-all">{details.retailer_id ?? "—"}</dd>
-              <dt className="text-muted">WhatsApp catalog</dt>
+              <dt className="text-muted">{t("WhatsApp catalog")}</dt>
               <dd>
                 <SyncBadge p={details} />
                 {details.meta_sync_error && <p className="mt-1 text-xs text-danger">{details.meta_sync_error}</p>}
               </dd>
-              <dt className="text-muted">Added</dt>
+              <dt className="text-muted">{t("Added")}</dt>
               <dd>{formatDate(details.created_at)}</dd>
             </dl>
             {details.description && <p className="whitespace-pre-wrap text-sm">{details.description}</p>}
             {details.product_url && (
               <a href={details.product_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
-                <ExternalLink className="size-3.5" /> Open product page
+                <ExternalLink className="size-3.5" /> {t("Open product page")}
               </a>
             )}
           </div>

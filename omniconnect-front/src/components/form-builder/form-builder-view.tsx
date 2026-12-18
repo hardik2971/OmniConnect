@@ -35,6 +35,7 @@ import {
   type FormState,
 } from "@/components/form-builder/form-types"
 import { errorMessage } from "@/lib/http"
+import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import type { WhatsAppFlow } from "@/types/models"
 
@@ -42,16 +43,17 @@ const LIST = "/automations/whatsapp-flows"
 const snapshot = (s: FormState) => JSON.stringify([s.name, s.description, s.category, screensBody(s.screens)])
 
 function BlueprintsDialog({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (b: Blueprint) => void }) {
+  const t = useT()
   return (
     <Dialog open={open} onClose={onClose} size="lg" title="Start from an example" description="Pick one, then change the questions to fit.">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {BLUEPRINTS.map((b) => (
           <button key={b.name} type="button" onClick={() => onPick(b)} className="rounded-xl border border-border p-4 text-left transition-colors hover:border-primary/50 hover:bg-primary-soft/40">
             <span className="flex items-center justify-between gap-2">
-              <span className="font-medium">{b.name}</span>
-              <Badge>{b.screens().reduce((n, s) => n + s.fields.length, 0)} questions</Badge>
+              <span className="font-medium">{t(b.name)}</span>
+              <Badge>{t("{n} questions", { n: b.screens().reduce((n, s) => n + s.fields.length, 0) })}</Badge>
             </span>
-            <span className="mt-1 block text-[13px] text-muted">{b.description}</span>
+            <span className="mt-1 block text-[13px] text-muted">{t(b.description)}</span>
           </button>
         ))}
       </div>
@@ -61,6 +63,7 @@ function BlueprintsDialog({ open, onClose, onPick }: { open: boolean; onClose: (
 
 /** `onReload` is called when the saved form changed outside the builder (JSON edit). */
 function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () => void }) {
+  const t = useT()
   const router = useRouter()
   const qc = useQueryClient()
   const [s, setS] = useState<FormState>(() => (flow ? formFrom(flow) : blankForm()))
@@ -100,14 +103,14 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
   }
 
   const removeScreen = async () => {
-    if (screen.fields.length && !(await confirm({ title: `Delete screen ${index + 1}?`, description: "Its questions are deleted too.", confirmLabel: "Delete", danger: true }))) return
+    if (screen.fields.length && !(await confirm({ title: t("Delete screen {n}?", { n: index + 1 }), description: "Its questions are deleted too.", confirmLabel: "Delete", danger: true }))) return
     set({ screens: s.screens.filter((x) => x !== screen) })
     setAt(Math.max(0, index - 1))
   }
 
   const pick = async (b: Blueprint) => {
     setDialog(null)
-    if (s.screens.some((x) => x.fields.length) && !(await confirm({ title: `Use "${b.name}"?`, description: "It replaces the questions you have now.", confirmLabel: "Replace" }))) return
+    if (s.screens.some((x) => x.fields.length) && !(await confirm({ title: t("Use “{name}”?", { name: t(b.name) }), description: "It replaces the questions you have now.", confirmLabel: "Replace" }))) return
     set({ name: s.name.trim() ? s.name : b.name, category: b.category, screens: b.screens() })
     setAt(0)
     setChecked(false)
@@ -118,13 +121,13 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
     if (!s.name.trim()) return setNameError("Give the form a name.")
     if (publish) {
       setChecked(true)
-      if (!questions) return toast.error("Add at least one question.")
+      if (!questions) return toast.error(t("Add at least one question."))
       const bad = s.screens.findIndex((x) => x.fields.some(fieldProblem))
       if (bad >= 0) {
         setAt(bad)
-        return toast.error(`Finish the marked questions on screen ${bad + 1} first.`)
+        return toast.error(t("Finish the marked questions on screen {n} first.", { n: bad + 1 }))
       }
-      if (!(await confirm({ title: `Publish ${s.name.trim()}?`, description: "It can then be sent to customers. A published form can't be changed, but you can copy it and change the copy.", confirmLabel: "Publish" }))) return
+      if (!(await confirm({ title: t("Publish {name}?", { name: s.name.trim() }), description: "It can then be sent to customers. A published form can't be changed, but you can copy it and change the copy.", confirmLabel: "Publish" }))) return
     } else if (flow?.custom_json && !(await confirm({ title: "Replace the JSON version?", description: "This form was written as JSON or in Meta. Saving here keeps only what you see in the builder.", confirmLabel: "Replace" }))) return
 
     // Publishing an untouched JSON form must send that JSON, not the simplified screens.
@@ -143,7 +146,7 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
       setSaved(snapshot(s))
       keep(draft)
       if (publish) keep((await whatsappFlowsApi.update(draft.id, { status: "PUBLISHED" })) as WhatsAppFlow)
-      toast.success(publish ? "Form published" : "Form saved")
+      toast.success(t(publish ? "Form published" : "Form saved"))
       if (publish) router.push(LIST)
     } catch (e) {
       toast.error(errorMessage(e))
@@ -158,7 +161,7 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
     try {
       const made = await whatsappFlowsApi.duplicate(flow!.id)
       qc.invalidateQueries({ queryKey: ["whatsapp-flows"] })
-      toast.success("Copied as a draft")
+      toast.success(t("Copied as a draft"))
       router.push(`${LIST}/edit?id=${made.id}`)
     } catch (e) {
       toast.error(errorMessage(e))
@@ -172,7 +175,7 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
         back={LIST}
         title={
           <span className="flex flex-wrap items-center gap-3">
-            {flow ? (locked ? flow.name : "Edit form") : "New form"} {flow && <StatusBadge status={flow.status.toLowerCase()} />}
+            {flow ? (locked ? flow.name : t("Edit form")) : t("New form")} {flow && <StatusBadge status={flow.status.toLowerCase()} />}
           </span>
         }
         description={dirty ? "You have unsaved changes." : "Customers fill this in without leaving WhatsApp."}
@@ -205,11 +208,11 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
       />
       {locked && (
         <p className="mb-5 rounded-lg bg-warning-soft p-3 text-sm text-warning">
-          {flow.status === "DEPRECATED" ? "Meta retired this form, so it can't be changed." : "This form is live, so it can't be changed."} Copy it to make a new version.
+          {t(flow.status === "DEPRECATED" ? "Meta retired this form, so it can't be changed." : "This form is live, so it can't be changed.")} {t("Copy it to make a new version.")}
         </p>
       )}
       {!locked && flow?.custom_json && (
-        <p className="mb-5 rounded-lg bg-warning-soft p-3 text-sm text-warning">This form was written as JSON or in Meta. Parts this builder doesn&apos;t know aren&apos;t shown, and saving here removes them.</p>
+        <p className="mb-5 rounded-lg bg-warning-soft p-3 text-sm text-warning">{t("This form was written as JSON or in Meta. Parts this builder doesn't know aren't shown, and saving here removes them.")}</p>
       )}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-5">
@@ -237,7 +240,7 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
           <Card>
             <CardHeader title="Screens" description="Customers go through them in order." />
             <CardBody className="space-y-4">
-              <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Screens">
+              <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={t("Screens")}>
                 {s.screens.map((x, i) => (
                   <button
                     key={x.key}
@@ -251,7 +254,7 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
                       checked && x.fields.some(fieldProblem) && "border-danger",
                     )}
                   >
-                    {i + 1}. {x.title || "Untitled"}
+                    {i + 1}. {x.title || t("Untitled")}
                   </button>
                 ))}
                 {!locked && s.screens.length < 50 && (
@@ -274,7 +277,7 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Title" htmlFor="screen-title" hint={`${screen.title.length}/80`}>
-                  <Input id="screen-title" maxLength={80} value={screen.title} disabled={locked} placeholder={s.name || "Your details"} onChange={(e) => setScreen({ title: e.target.value })} />
+                  <Input id="screen-title" maxLength={80} value={screen.title} disabled={locked} placeholder={s.name || t("Your details")} onChange={(e) => setScreen({ title: e.target.value })} />
                 </Field>
                 <Field label="Button" htmlFor="screen-button" hint="At the bottom of the screen">
                   <Input id="screen-button" maxLength={35} value={screen.button_label} disabled={locked} placeholder={index === s.screens.length - 1 ? "Submit" : "Continue"} onChange={(e) => setScreen({ button_label: e.target.value })} />
@@ -303,7 +306,7 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
 
               {!locked && screen.fields.length < 50 && (
                 <div>
-                  <p className="mb-2 text-[13px] font-medium">Add a question</p>
+                  <p className="mb-2 text-[13px] font-medium">{t("Add a question")}</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
                     {FIELD_TYPES.map(({ type, label, caption, icon: Icon }) => (
                       <button
@@ -314,8 +317,8 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
                       >
                         <Icon className="size-4 shrink-0 text-primary" />
                         <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-medium">{label}</span>
-                          <span className="block truncate text-[11px] text-muted">{caption}</span>
+                          <span className="block truncate text-[13px] font-medium">{t(label)}</span>
+                          <span className="block truncate text-[11px] text-muted">{t(caption)}</span>
                         </span>
                       </button>
                     ))}
@@ -327,7 +330,7 @@ function Builder({ flow, onReload }: { flow: WhatsAppFlow | null; onReload?: () 
         </div>
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <p className="mb-3 text-center text-[13px] text-muted">
-            Preview, screen {index + 1} of {s.screens.length}
+            {t("Preview, screen {n} of {total}", { n: index + 1, total: s.screens.length })}
           </p>
           <FormPreview screen={screen} name={s.name} last={index === s.screens.length - 1} />
         </aside>

@@ -22,7 +22,7 @@ export function SettingsNav() {
   return (
     <>
       {/* Mobile: horizontal scroller */}
-      <nav aria-label="Settings" className="scrollbar-thin -mx-4 mb-5 flex gap-1.5 overflow-x-auto px-4 pb-1 lg:hidden">
+      <nav aria-label={t("Settings")} className="scrollbar-thin -mx-4 mb-5 flex gap-1.5 overflow-x-auto px-4 pb-1 lg:hidden">
         <Link
           href="/settings"
           className={cn("shrink-0 rounded-full border px-3 py-1.5 text-[13px]", pathname === "/settings" ? "border-primary bg-primary-soft text-primary-strong" : "border-border text-muted")}
@@ -43,7 +43,7 @@ export function SettingsNav() {
         ))}
       </nav>
       {/* Desktop: grouped rail */}
-      <nav aria-label="Settings" className="sticky top-24 hidden w-56 shrink-0 self-start lg:block">
+      <nav aria-label={t("Settings")} className="sticky top-24 hidden w-56 shrink-0 self-start lg:block">
         <Link href="/settings" className="mb-4 block font-display text-lg font-semibold">
           {t("Settings")}
         </Link>

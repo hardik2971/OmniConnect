@@ -12,11 +12,13 @@ import { EmptyState } from "@/components/shared/states"
 import { Stagger, StaggerItem } from "@/components/shared/motion"
 import { DOCS } from "@/components/help/docs-content"
 import { env } from "@/lib/env"
+import { T, useT } from "@/lib/i18n"
 
 const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? ""
 
 export function HelpView() {
   const [q, setQ] = useState("")
+  const t = useT()
   const results = useMemo(() => {
     const s = q.trim().toLowerCase()
     if (!s) return DOCS
@@ -34,7 +36,7 @@ export function HelpView() {
         />
       </PageHeader>
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="lagoon-pattern mb-8 rounded-[var(--radius-xl)] p-6 text-white sm:p-8">
-        <h2 className="text-2xl font-semibold">What do you need help with?</h2>
+        <h2 className="text-2xl font-semibold">{t("What do you need help with?")}</h2>
         <div className="mt-4 max-w-xl">
           <Input
             icon={<Search />}
@@ -57,11 +59,11 @@ export function HelpView() {
                 href={`/help/docs?doc=${d.slug}`}
                 className="group flex h-full flex-col rounded-[var(--radius-lg)] border border-border bg-surface p-4 shadow-soft transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lift"
               >
-                <span className="text-xs text-primary">{d.module}</span>
-                <span className="mt-1 font-medium">{d.title}</span>
-                <span className="mt-1 flex-1 text-[13px] text-muted">{d.summary}</span>
+                <span className="text-xs text-primary">{t(d.module)}</span>
+                <span className="mt-1 font-medium">{t(d.title)}</span>
+                <span className="mt-1 flex-1 text-[13px] text-muted">{t(d.summary)}</span>
                 <span className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-primary">
-                  Read guide <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                  {t("Read guide")} <ChevronRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
                 </span>
               </Link>
             </StaggerItem>
@@ -74,10 +76,10 @@ export function HelpView() {
           <CardBody className="flex gap-3">
             <BookOpen className="size-5 shrink-0 text-primary" />
             <div>
-              <p className="font-medium">All guides</p>
-              <p className="text-sm text-muted">Browse every guide, grouped by feature.</p>
+              <p className="font-medium">{t("All guides")}</p>
+              <p className="text-sm text-muted">{t("Browse every guide, grouped by feature.")}</p>
               <Link href="/help/docs" className="mt-2 inline-block text-sm font-medium text-primary hover:underline">
-                Open the guides
+                {t("Open the guides")}
               </Link>
             </div>
           </CardBody>
@@ -86,9 +88,9 @@ export function HelpView() {
           <CardBody className="flex gap-3">
             <Keyboard className="size-5 shrink-0 text-accent" />
             <div>
-              <p className="font-medium">Keyboard shortcuts</p>
+              <p className="font-medium">{t("Keyboard shortcuts")}</p>
               <p className="text-sm text-muted">
-                <kbd className="rounded border border-border px-1 text-xs">Ctrl K</kbd> opens search anywhere. Type <kbd className="rounded border border-border px-1 text-xs">/</kbd> in the composer for canned responses.
+                <kbd className="rounded border border-border px-1 text-xs">Ctrl K</kbd> <T>opens search anywhere. Type</T> <kbd className="rounded border border-border px-1 text-xs">/</kbd> <T>in the composer for canned responses.</T>
               </p>
             </div>
           </CardBody>
@@ -97,10 +99,10 @@ export function HelpView() {
           <CardBody className="flex gap-3">
             <LifeBuoy className="size-5 shrink-0 text-info" />
             <div>
-              <p className="font-medium">Contact support</p>
-              <p className="text-sm text-muted">Tell us what you were doing and what you expected to happen.</p>
+              <p className="font-medium">{t("Contact support")}</p>
+              <p className="text-sm text-muted">{t("Tell us what you were doing and what you expected to happen.")}</p>
               <Link href="/help/tickets" className="mt-2 block text-sm font-medium text-primary hover:underline">
-                Open a support ticket
+                {t("Open a support ticket")}
               </Link>
               <a
                 href={SUPPORT_EMAIL ? `mailto:${SUPPORT_EMAIL}` : `${env.websiteUrl}/contact-sales`}
@@ -108,7 +110,7 @@ export function HelpView() {
                 rel="noreferrer"
                 className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
               >
-                <Mail className="size-4" /> {SUPPORT_EMAIL || "Get in touch"}
+                <Mail className="size-4" /> {SUPPORT_EMAIL || t("Get in touch")}
               </a>
             </div>
           </CardBody>

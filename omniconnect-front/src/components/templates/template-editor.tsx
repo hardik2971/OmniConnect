@@ -23,6 +23,7 @@ import { ownMedia } from "@/components/templates/template-values"
 import { WhatsAppPreview, templateVariables } from "@/components/templates/whatsapp-preview"
 import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { ApiError, errorMessage } from "@/lib/http"
+import { T, useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import type { TemplateButton, TemplateComponent } from "@/types/models"
 
@@ -119,6 +120,7 @@ const LIMITS = { header: 60, body: 1024, footer: 60, button: 25 }
 /** `submitted`: the template already has a Meta id (edits are re-reviewed); otherwise it is new or a DRAFT. */
 function Editor({ initial, editingId, submitted }: { initial: State; editingId: string | null; submitted: boolean }) {
   const router = useRouter()
+  const t = useT()
   const [s, setS] = useState<State>(initial)
   const [saving, setSaving] = useState<"draft" | "submit" | null>(null)
   const connected = useWhatsAppConnected()
@@ -154,9 +156,9 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
   }
 
   const addButton = (type: TemplateButton["type"]) => {
-    if (s.buttons.length >= 10) return toast.error("WhatsApp allows up to 10 buttons.")
+    if (s.buttons.length >= 10) return toast.error(t("WhatsApp allows up to 10 buttons."))
     const cap = BUTTON_CAPS[type]
-    if (cap && s.buttons.filter((b) => b.type === type).length >= cap) return toast.error(`WhatsApp allows ${cap === 1 ? "one button" : `${cap} buttons`} of this kind.`)
+    if (cap && s.buttons.filter((b) => b.type === type).length >= cap) return toast.error(cap === 1 ? t("WhatsApp allows one button of this kind.") : t("WhatsApp allows {count} buttons of this kind.", { count: cap }))
     const b: TemplateButton =
       type === "URL" ? { type, text: "Visit website", url: "https://" } : type === "PHONE_NUMBER" ? { type, text: "Call us", phone_number: "+" } : type === "COPY_CODE" ? { type, example: "SAVE20" } : { type: "QUICK_REPLY", text: "" }
     set({ buttons: [...s.buttons, b] })
@@ -168,7 +170,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
     const e: Record<string, string> = {}
     if (!/^[a-z0-9_]{1,512}$/.test(s.name)) e.name = "Use lowercase letters, numbers and underscores only."
     if (!s.body.trim()) e.body = "The message body is required."
-    if (s.body.length > LIMITS.body) e.body = `Keep the body under ${LIMITS.body} characters.`
+    if (s.body.length > LIMITS.body) e.body = t("Keep the body under {count} characters.", { count: LIMITS.body })
     if (/^\s*\{\{|\}\}\s*$/.test(s.body)) e.body = "Meta rejects bodies that start or end with a variable."
     if (s.carousel) {
       const problem = carouselProblem(s.carousel, false)
@@ -202,12 +204,12 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
         : await messageTemplatesApi.create({ name: s.name, category: s.category, language: s.language, components, allow_category_change: true, submit })
       const sentToMeta = !!saved?.meta_template_id
       toast.success(
-        submitted ? "Template updated and resubmitted for review" : sentToMeta ? "Template submitted to Meta for review" : "Draft saved. Submit it for review when you are ready.",
+        t(submitted ? "Template updated and resubmitted for review" : sentToMeta ? "Template submitted to Meta for review" : "Draft saved. Submit it for review when you are ready."),
       )
       router.push("/campaigns/templates/your")
     } catch (err) {
       if (err instanceof ApiError && err.errors) setErrors(Object.fromEntries(Object.entries(err.errors).map(([k, v]) => [k, v[0]])))
-      toast.error(errorMessage(err))
+      toast.error(t(errorMessage(err)))
     } finally {
       setSaving(null)
     }
@@ -227,7 +229,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
       set({ body: body.slice(0, LIMITS.body), ...(r.footer && !s.footer.trim() ? { footer: r.footer.slice(0, LIMITS.footer) } : {}) })
       setAiOpen(false)
     } catch (err) {
-      toast.error(isAiUnavailable(err) ? AI_NOT_CONFIGURED : errorMessage(err))
+      toast.error(t(isAiUnavailable(err) ? AI_NOT_CONFIGURED : errorMessage(err)))
     } finally {
       setAiBusy(false)
     }
@@ -254,7 +256,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
               <Button
                 loading={saving === "submit"}
                 disabled={!!saving || connected !== true}
-                title={connected === false ? "Connect a WhatsApp number to submit templates" : undefined}
+                title={connected === false ? t("Connect a WhatsApp number to submit templates") : undefined}
                 onClick={() => save(true)}
               >
                 Submit for review
@@ -337,7 +339,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
               {headerVars.length > 0 && (
                 <Input
                   aria-label="Sample for the header variable"
-                  placeholder={`Sample for {{${headerVars[0]}}} in the header`}
+                  placeholder={t("Sample for {var} in the header", { var: `{{${headerVars[0]}}}` })}
                   value={s.samples[HEADER_SAMPLE] ?? ""}
                   onChange={(e) => set({ samples: { ...s.samples, [HEADER_SAMPLE]: e.target.value } })}
                 />
@@ -389,13 +391,13 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
               <AnimatePresence>
                 {vars.length > 0 && (
                   <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                    <p className="mb-2 text-[13px] font-medium">Sample values for review</p>
+                    <p className="mb-2 text-[13px] font-medium"><T>Sample values for review</T></p>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {vars.map((v) => (
-                        <Input key={v} aria-label={`Sample for ${v}`} placeholder={`Sample for {{${v}}}`} value={s.samples[v] ?? ""} onChange={(e) => set({ samples: { ...s.samples, [v]: e.target.value } })} />
+                        <Input key={v} aria-label={t("Sample for {var}", { var: v })} placeholder={t("Sample for {var}", { var: `{{${v}}}` })} value={s.samples[v] ?? ""} onChange={(e) => set({ samples: { ...s.samples, [v]: e.target.value } })} />
                       ))}
                     </div>
-                    {errors.samples && <p className="mt-1 text-xs text-danger">{errors.samples}</p>}
+                    {errors.samples && <p className="mt-1 text-xs text-danger">{t(errors.samples)}</p>}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -421,7 +423,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
               <AnimatePresence initial={false}>
                 {s.buttons.map((b, i) => (
                   <motion.div key={i} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 20 }} className="flex flex-wrap items-center gap-2 rounded-xl border border-border p-2.5">
-                    <span className="w-24 text-xs font-medium text-muted">{b.type === "QUICK_REPLY" ? "Quick reply" : b.type === "URL" ? "Website" : b.type === "PHONE_NUMBER" ? "Call" : "Copy code"}</span>
+                    <span className="w-24 text-xs font-medium text-muted">{t(b.type === "QUICK_REPLY" ? "Quick reply" : b.type === "URL" ? "Website" : b.type === "PHONE_NUMBER" ? "Call" : "Copy code")}</span>
                     {b.type !== "COPY_CODE" && (
                       <Input className="h-9 flex-1" maxLength={LIMITS.button} placeholder="Button text" value={b.text ?? ""} onChange={(e) => setButton(i, { text: e.target.value })} aria-label="Button text" />
                     )}
@@ -441,7 +443,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
                   </motion.div>
                 ))}
               </AnimatePresence>
-              {errors.buttons && <p className="text-xs text-danger">{errors.buttons}</p>}
+              {errors.buttons && <p className="text-xs text-danger">{t(errors.buttons)}</p>}
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={() => addButton("QUICK_REPLY")}>
                   <Reply /> Quick reply
@@ -457,7 +459,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
                     <Copy /> Copy code
                   </Button>
                 )}
-                {s.buttons.length === 0 && <span className="self-center text-xs text-muted"><Plus className="inline size-3" /> Add a button</span>}
+                {s.buttons.length === 0 && <span className="self-center text-xs text-muted"><Plus className="inline size-3" /> <T>Add a button</T></span>}
               </div>
             </CardBody>
           </Card>
@@ -465,7 +467,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
           )}
         </div>
         <aside className="lg:sticky lg:top-24 lg:self-start">
-          <p className="mb-3 text-center text-[13px] text-muted">Live preview</p>
+          <p className="mb-3 text-center text-[13px] text-muted"><T>Live preview</T></p>
           <WhatsAppPreview components={components} variables={s.samples} cards={s.carousel?.cards.map((c) => ({ vars: c.samples }))} />
         </aside>
       </div>

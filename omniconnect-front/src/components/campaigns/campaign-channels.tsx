@@ -5,13 +5,14 @@ import { ArrowDown, ArrowUp, Check, Radio, X, type LucideIcon } from "lucide-rea
 import { Button } from "@/components/ui/button"
 import { Select } from "@/components/ui/input"
 import { CHANNELS, type Channel } from "@/lib/channels"
+import { translate, useT } from "@/lib/i18n"
 import { cn, humanize } from "@/lib/utils"
 import type { CampaignChannelOption } from "@/types/models"
 
 /** Label and icon of a channel type; a type this screen doesn't know yet gets a plain one. */
 export function channelMeta(type?: string | null): { label: string; icon: LucideIcon } {
   const known = type && type in CHANNELS ? CHANNELS[type as Channel] : null
-  return { label: known?.label ?? humanize(type ?? "channel"), icon: known?.icon ?? Radio }
+  return { label: translate(known?.label ?? humanize(type ?? "channel")), icon: known?.icon ?? Radio }
 }
 
 const REASONS: Record<string, string> = {
@@ -23,6 +24,7 @@ const REASONS: Record<string, string> = {
   not_on_channel: "Never wrote to this channel",
   window_closed: "Didn't write in the last 24 hours",
   address_taken: "Number belongs to another contact",
+  email_unsubscribed: "Unsubscribed from email",
   delivery_failed: "Not delivered",
   not_delivered_in_time: "Not delivered in time",
   opted_out: "Opted out of campaigns",
@@ -32,13 +34,13 @@ const REASONS: Record<string, string> = {
 }
 
 /** Why a channel passed someone over, in words. */
-export const reasonLabel = (reason?: string | null) => (reason ? (REASONS[reason] ?? humanize(reason)) : "")
+export const reasonLabel = (reason?: string | null) => (reason ? translate(REASONS[reason] ?? humanize(reason)) : "")
 
 /** Who a channel reaches, in words. */
 export function reachText(o: CampaignChannelOption, written: boolean): string {
-  if (o.channel === "whatsapp") return written ? "People who wrote to you in the last 24 hours" : "Anyone with a WhatsApp number"
-  const who = o.reach === "any_number" ? "Anyone with a phone number" : o.reach === "any_address" ? "Anyone with an address for it" : "Only people who wrote to it"
-  return o.window === "always" ? `${who}, within 24 hours of their last message` : who
+  if (o.channel === "whatsapp") return translate(written ? "People who wrote to you in the last 24 hours" : "Anyone with a WhatsApp number")
+  const who = translate(o.reach === "any_number" ? "Anyone with a phone number" : o.reach === "any_address" ? "Anyone with an address for it" : "Only people who wrote to it")
+  return o.window === "always" ? translate("{who}, within 24 hours of their last message", { who }) : who
 }
 
 /** The first channel a campaign sends on. */
@@ -102,6 +104,7 @@ export function FallbackList({
   value: string[]
   onChange: (keys: string[]) => void
 }) {
+  const t = useT()
   const byKey = new Map(options.map((o) => [o.key, o]))
   const list = value.filter((k) => k !== primary)
   const addable = options.filter((o) => o.key !== primary && !list.includes(o.key))
@@ -125,7 +128,7 @@ export function FallbackList({
                   <Icon />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{o?.name ?? "Removed channel"}</span>
+                  <span className="block truncate text-sm font-medium">{o?.name ?? t("Removed channel")}</span>
                   <span className="block truncate text-xs text-muted">
                     {label}
                     {o && !o.can_send ? `, ${reasonLabel(o.reason).toLowerCase()}` : ""}
@@ -146,7 +149,7 @@ export function FallbackList({
         </ol>
       )}
       {addable.length > 0 && list.length < 5 && (
-        <Select aria-label="Add a channel to try next" value="" onChange={(e) => e.target.value && onChange([...list, e.target.value])}>
+        <Select aria-label={t("Add a channel to try next")} value="" onChange={(e) => e.target.value && onChange([...list, e.target.value])}>
           <option value="">{list.length ? "Add another channel to try next" : "Add a channel to try next"}</option>
           {addable.map((o) => (
             <option key={o.key} value={o.key}>

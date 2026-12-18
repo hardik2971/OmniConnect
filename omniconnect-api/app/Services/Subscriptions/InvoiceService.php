@@ -9,6 +9,8 @@ use App\Models\Subscription;
 use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -192,6 +194,102 @@ class InvoiceService
         RateLimiter::hit($key, 3600);
 
         return $to;
+    }
+
+    /**
+     * The invoice as a PDF file (dompdf, pure PHP: no browser or binary on the server). Only paid and refunded payments
+     * have one. Remote files and scripts are off; the document is built from our own data only.
+     *
+     * @throws BillingException
+     */
+    public function pdf(SubscriptionPayment $payment): array
+    {
+        if (! in_array($payment->status, ['paid', 'refunded'], true)) {
+            throw new BillingException('Only paid payments have an invoice.', 422);
+        }
+        $data = $this->data($payment);
+        $options = new Options;
+        $options->setIsRemoteEnabled(false);
+        $options->setIsPhpEnabled(false);
+        $options->setIsJavascriptEnabled(false);
+        $options->setDefaultFont('DejaVu Sans');
+        $options->setTempDir(sys_get_temp_dir());
+        $options->setFontCache(storage_path('framework/cache'));
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($this->pdfHtml($data), 'UTF-8');
+        $dompdf->setPaper('A4');
+        $dompdf->render();
+        $dompdf->addInfo('Title', $data['invoice_number']);
+
+        return ['file_name' => $data['invoice_number'].'.pdf', 'content' => (string) $dompdf->output()];
+    }
+
+    /** The PDF layout: tables only (dompdf has no flexbox), the same content as html(). */
+    private function pdfHtml(array $d): string
+    {
+        $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $money = fn ($v) => $e($d['currency']).' '.number_format((float) $v, 2);
+        $s = $d['supplier'];
+        $c = $d['customer'];
+        $t = $d['totals'];
+        $addr = fn (array $p) => implode('<br>', array_map($e, array_filter(array_merge(
+            $p['address_lines'], [trim($p['city'].' '.$p['zip']), $p['state'], $p['country']]
+        ))));
+        $lines = '';
+        foreach ($d['items'] as $item) {
+            $lines .= "<tr><td>{$e($item['description'])}</td><td>{$e($item['hsn_sac'])}</td><td class=\"r\">{$e($item['quantity'])}</td>"
+                ."<td class=\"r\">{$money($item['unit_amount'])}</td><td class=\"r\">{$money($item['amount'])}</td></tr>";
+        }
+        $taxRows = '';
+        if ($t['gst_applicable'] && $t['gst_total'] > 0) {
+            $half = $t['gst_rate'] / 2;
+            $taxRows = $t['is_inter_state']
+                ? "<tr><td colspan=\"4\">IGST @ {$e($t['gst_rate'])}%</td><td class=\"r\">{$money($t['igst'])}</td></tr>"
+                : "<tr><td colspan=\"4\">CGST @ {$e($half)}%</td><td class=\"r\">{$money($t['cgst'])}</td></tr>"
+                    ."<tr><td colspan=\"4\">SGST @ {$e($half)}%</td><td class=\"r\">{$money($t['sgst'])}</td></tr>";
+        }
+        $note = $t['gst_applicable'] && $t['gst_inclusive'] ? '<p class="muted">Prices include GST.</p>' : '';
+        $supplierContact = implode(' · ', array_map($e, array_filter([$s['email'], $s['phone'], $s['website']])));
+        $customerContact = implode('<br>', array_map($e, array_filter([$c['email'], $c['phone']])));
+        $supplierGstin = $s['gstin'] ? '<br>GSTIN: '.$e($s['gstin']) : '';
+        $customerGstin = $c['gstin'] ? '<br>GSTIN: '.$e($c['gstin']) : '';
+        $title = $t['gst_applicable'] ? 'Tax invoice' : 'Invoice';
+        $reference = $d['payment']['razorpay_payment_id'] ?? $d['payment']['creem_transaction_id'] ?? '';
+        $referenceLine = $reference ? '<p class="muted">Payment reference: '.$e($reference).'</p>' : '';
+
+        return <<<HTML
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>{$e($d['invoice_number'])}</title>
+<style>
+@page{margin:36px 40px}body{font-family:"DejaVu Sans",sans-serif;color:#1f2937;font-size:11px}
+h1{font-size:20px;margin:0 0 2px}.muted{color:#6b7280}.r{text-align:right}
+table{width:100%;border-collapse:collapse}.parties td{vertical-align:top;width:50%;padding:0}
+.items{margin-top:22px}.items th,.items td{padding:7px 6px;border-bottom:1px solid #e5e7eb;text-align:left}
+.items th{background:#f3f4f6;font-weight:bold}.items .r{text-align:right}.total td{font-weight:bold;font-size:12px;border-bottom:2px solid #1f2937}
+.label{font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#6b7280}
+</style></head><body>
+<table class="parties"><tr>
+<td><h1>{$e($title)}</h1><div class="muted">{$e($s['brand'])}</div></td>
+<td class="r"><strong>{$e($d['invoice_number'])}</strong><br>Date: {$e(substr($d['invoice_date'], 0, 10))}<br>Status: {$e(ucfirst((string) $d['status']))}</td>
+</tr></table>
+<br>
+<table class="parties"><tr>
+<td><div class="label">From</div><strong>{$e($s['name'])}</strong><br>{$addr($s)}{$supplierGstin}<br>{$supplierContact}</td>
+<td><div class="label">Bill to</div><strong>{$e($c['name'])}</strong><br>{$addr($c)}{$customerGstin}<br>{$customerContact}</td>
+</tr></table>
+<table class="items">
+<thead><tr><th>Description</th><th>SAC</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead>
+<tbody>
+{$lines}
+<tr><td colspan="4">Sub total</td><td class="r">{$money($t['sub_total'])}</td></tr>
+{$taxRows}
+<tr class="total"><td colspan="4">Total</td><td class="r">{$money($t['total'])}</td></tr>
+<tr><td colspan="4">Amount paid</td><td class="r">{$money($t['amount_paid'])}</td></tr>
+</tbody></table>
+{$note}
+{$referenceLine}
+</body></html>
+HTML;
     }
 
     /** A printable, self-contained HTML invoice (browser "Save as PDF"). */

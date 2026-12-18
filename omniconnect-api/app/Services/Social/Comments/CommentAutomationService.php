@@ -4,6 +4,7 @@ namespace App\Services\Social\Comments;
 
 use App\Events\Domain\ContactCreated;
 use App\Events\Realtime\MessageCreated;
+use App\Exceptions\AiProviderKeyException;
 use App\Exceptions\WhatsAppException;
 use App\Jobs\Social\ProcessCommentEvent;
 use App\Models\ChannelConnection;
@@ -13,12 +14,15 @@ use App\Models\CommentRule;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Services\AI\AiProviderResolver;
 use App\Services\AI\ClaudeClient;
 use App\Services\Channels\Channels;
 use App\Services\Contacts\ContactService;
 use App\Services\Inbox\ConversationService;
 use App\Services\Inbox\MessageFormatter;
+use App\Services\Subscriptions\EntitlementService;
 use App\Support\Realtime;
+use App\Support\Tenant;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -129,7 +133,7 @@ class CommentAutomationService
                 return [$rule, null];
             }
             if ($rule->trigger_type === 'ai_intent') {
-                [$yes, $problem] = $this->intentMatches((string) $rule->intent, $comment['text']);
+                [$yes, $problem] = $this->intentMatches($rule, $comment['text']);
                 if ($yes) {
                     return [$rule, null];
                 }
@@ -166,17 +170,33 @@ class CommentAutomationService
         return false;
     }
 
-    /** @return array{0: bool, 1: ?string} */
-    private function intentMatches(string $intent, string $text): array
+    /**
+     * Asks the AI whether the comment is what the rule looks for. Each check is one of the plan's AI replies when it
+     * runs on the platform's AI; once they are used up the AI is not asked: the rule's keywords decide if it has any,
+     * else it doesn't match (and the note says why).
+     *
+     * @return array{0: bool, 1: ?string}
+     */
+    private function intentMatches(CommentRule $rule, string $text): array
     {
+        $intent = (string) $rule->intent;
         $text = trim($text);
         if ($text === '' || trim($intent) === '') {
             return [false, null];
         }
         try {
-            $ai = app(ClaudeClient::class);
+            $ai = app(ClaudeClient::class)->for('comment_dm');
             if (! $ai->isConfigured()) {
                 return [false, 'AI is not set up, so the AI rule could not check this comment.'];
+            }
+            $businessId = (string) Tenant::id();
+            if (! app(AiProviderResolver::class)->ownTarget($businessId, 'comment_dm') && ! app(EntitlementService::class)->checkLimit($businessId, 'ai_replies_per_month')['allowed']) {
+                $keywords = $rule->keywords ?? [];
+                if ($keywords && self::keywordsMatch($keywords, (string) $rule->match_type, $text)) {
+                    return [true, null];
+                }
+
+                return [false, 'The plan\'s AI replies for this month are used up, so the AI rule was not checked'.($keywords ? ' (its keywords did not match).' : '.')];
             }
             $answer = $ai->complete(
                 'You decide whether a social media comment matches what a business is looking for. Answer with YES or NO only.',
@@ -188,7 +208,8 @@ class CommentAutomationService
         } catch (\Throwable $e) {
             Log::warning('[comment-dm] AI intent check failed', ['error' => $e->getMessage()]);
 
-            return [false, 'The AI could not check this comment.'];
+            // The workspace's own key failed or hit its spending limit: say why.
+            return [false, $e instanceof AiProviderKeyException ? mb_substr($e->getMessage(), 0, 255) : 'The AI could not check this comment.'];
         }
     }
 

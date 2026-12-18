@@ -13,7 +13,7 @@ import { SkeletonRows } from "@/components/ui/skeleton"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { useDebounce } from "@/hooks/use-debounce"
 import { errorMessage } from "@/lib/http"
-import { T } from "@/lib/i18n"
+import { T, translate } from "@/lib/i18n"
 import { timeAgo } from "@/lib/utils"
 
 /** Sends an email template, filled in for the customer, into an email chat. */
@@ -27,8 +27,8 @@ export function EmailTemplatePicker({ conversationId, onClose }: { conversationI
     setSending(id)
     try {
       const m = await emailTemplatesApi.send(id, conversationId)
-      if (m.status === "failed") toast.error(m.error?.message ?? "The email could not be sent.")
-      else toast.success("Email sent")
+      if (m.status === "failed") toast.error(m.error?.message ?? translate("The email could not be sent."))
+      else toast.success(translate("Email sent"))
       qc.invalidateQueries({ queryKey: ["messages", conversationId] })
       onClose()
     } catch (e) {

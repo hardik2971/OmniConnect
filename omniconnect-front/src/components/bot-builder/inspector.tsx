@@ -17,6 +17,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { ChipInput } from "@/components/shared/chip-input"
 import { errorMessage, http } from "@/lib/http"
+import { T, useT } from "@/lib/i18n"
 import { pipelinesApi } from "@/api/crm.api"
 import { CONDITION_OPERATORS, NODE_SPECS, TAG_OPERATORS, formatDelay, isVoiceKind, missingConfig, rows, strings, text, type Condition } from "@/components/bot-builder/node-types"
 import { VoiceFields } from "@/components/bot-builder/voice-inspector"
@@ -28,12 +29,13 @@ type KV = { key: string; value: string }
 const VARIABLE_HINT = "Use {{variable}} for saved answers and contact attributes, e.g. {{name}} or {{phone}}."
 
 function ListEditor({ value, onChange, max, label, hint, maxLength }: { value: string[]; onChange: (v: string[]) => void; max: number; label: string; hint?: string; maxLength?: number }) {
+  const t = useT()
   return (
     <Field label={label} hint={hint}>
       <div className="space-y-1.5">
         {value.map((v, i) => (
           <div key={i} className="flex gap-1.5">
-            <Input className="h-9" maxLength={maxLength} value={v} onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))} aria-label={`${label} ${i + 1}`} />
+            <Input className="h-9" maxLength={maxLength} value={v} onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))} aria-label={`${t(label)} ${i + 1}`} />
             <Button variant="ghost" size="icon-sm" className="size-9" aria-label="Remove" onClick={() => onChange(value.filter((_, j) => j !== i))}>
               <X />
             </Button>
@@ -67,6 +69,7 @@ function PairsEditor<T extends Record<string, string>>({
   placeholders: [string, string]
   blank: T
 }) {
+  const t = useT()
   return (
     <Field label={label} hint={hint}>
       <div className="space-y-1.5">
@@ -76,7 +79,7 @@ function PairsEditor<T extends Record<string, string>>({
               <Input
                 key={k}
                 className="h-9"
-                aria-label={`${label} ${i + 1} ${placeholders[n]}`}
+                aria-label={`${t(label)} ${i + 1} ${t(placeholders[n])}`}
                 placeholder={placeholders[n]}
                 value={row[k] ?? ""}
                 onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))}
@@ -96,10 +99,11 @@ function PairsEditor<T extends Record<string, string>>({
 }
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  const t = useT()
   return (
     <label className="flex items-center justify-between gap-3 text-sm">
-      {label}
-      <Switch checked={checked} onCheckedChange={onChange} label={label} />
+      {t(label)}
+      <Switch checked={checked} onCheckedChange={onChange} label={t(label)} />
     </label>
   )
 }
@@ -147,6 +151,7 @@ export function Inspector({
   onChange: (data: Data) => void
   onDelete: () => void
 }) {
+  const t = useT()
   const d = node.data
   const set = (patch: Data) => onChange({ ...d, ...patch })
   const kind = node.type
@@ -230,9 +235,9 @@ export function Inspector({
   return (
     <div className="space-y-4 p-4">
       <div>
-        <p className="font-display text-lg font-semibold">{spec.label}</p>
-        <p className="text-[13px] text-muted">{spec.description}</p>
-        {missing && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">This step needs {missing} before the chatbot can go live.</p>}
+        <p className="font-display text-lg font-semibold">{t(spec.label)}</p>
+        <p className="text-[13px] text-muted">{t(spec.description)}</p>
+        {missing && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{t("This step needs {what} before the chatbot can go live.", { what: missing })}</p>}
       </div>
 
       <datalist id="bot-variables">
@@ -252,19 +257,19 @@ export function Inspector({
       {kind === "start" && (
         <>
           <div className="rounded-xl border border-border bg-surface-2 p-3 text-sm">
-            <p className="text-xs text-muted">Starts with</p>
+            <p className="text-xs text-muted">{t("Starts with")}</p>
             <p className="font-medium">{startsWith}</p>
           </div>
           <Button variant="outline" size="sm" onClick={onEditStart}>
             Change what starts it
           </Button>
-          <p className="text-sm text-muted">Connect the first step to Start.</p>
+          <p className="text-sm text-muted">{t("Connect the first step to Start.")}</p>
         </>
       )}
 
       {is("message", "question", "whatsapp_flow", "catalog", "collect_payment", "collect_payment_creem") && (
         <Field label={is("question") ? "Question" : isPayment ? "Message with the payment link" : "Message"} hint={VARIABLE_HINT}>
-          <Textarea aria-label={is("question") ? "Question text" : "Message text"} value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} className="min-h-[110px]" maxLength={4096} />
+          <Textarea aria-label={t(is("question") ? "Question text" : "Message text")} value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} className="min-h-[110px]" maxLength={4096} />
         </Field>
       )}
 
@@ -291,7 +296,7 @@ export function Inspector({
                 </div>
               ))}
               <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[10px] border border-border px-3 text-sm hover:bg-surface-2">
-                <Upload className="size-4" /> {uploading ? "Uploading…" : "Upload a file"}
+                <Upload className="size-4" /> {t(uploading ? "Uploading…" : "Upload a file")}
                 <input
                   type="file"
                   hidden
@@ -351,14 +356,14 @@ export function Inspector({
             {conditions.map((c, i) => (
               <div key={i} className="space-y-1.5 rounded-lg border border-border p-2">
                 <div className="flex items-center justify-between text-xs font-medium text-muted">
-                  {i === 0 ? "If" : "Else if"}
+                  {t(i === 0 ? "If" : "Else if")}
                   <Button variant="ghost" size="icon-sm" aria-label="Remove rule" onClick={() => set({ conditions: conditions.filter((_, j) => j !== i) })}>
                     <X />
                   </Button>
                 </div>
                 <Select
                   className="h-9"
-                  aria-label="Check"
+                  aria-label={t("Check")}
                   value={c.source === "tag" ? "tag" : "variable"}
                   onChange={(e) => setCondition(i, e.target.value === "tag" ? { source: "tag", variable: "", operator: "has", value: "" } : { source: undefined, operator: "equals", value: "" })}
                 >
@@ -369,7 +374,7 @@ export function Inspector({
                   <Input list="bot-variables" className="h-9" aria-label="Variable" placeholder="Variable, e.g. department" value={c.variable ?? ""} onChange={(e) => setCondition(i, { variable: e.target.value })} />
                 )}
                 <div className="grid grid-cols-2 gap-1.5">
-                  <Select className="h-9" aria-label="Operator" value={c.operator || "equals"} onChange={(e) => setCondition(i, { operator: e.target.value })}>
+                  <Select className="h-9" aria-label={t("Operator")} value={c.operator || "equals"} onChange={(e) => setCondition(i, { operator: e.target.value })}>
                     {Object.entries(c.source === "tag" ? TAG_OPERATORS : CONDITION_OPERATORS).map(([v, l]) => (
                       <option key={v} value={v}>
                         {l}
@@ -403,7 +408,7 @@ export function Inspector({
                 value={Math.round(waitMinutes / waitUnit)}
                 onChange={(e) => set({ wait_minutes: Math.min(1440, Math.max(0, Math.round(Number(e.target.value) || 0) * waitUnit)) })}
               />
-              <Select aria-label="Unit" value={waitUnit} onChange={(e) => set({ wait_minutes: Math.min(1440, Math.max(1, Math.round(waitMinutes / waitUnit)) * Number(e.target.value)) })}>
+              <Select aria-label={t("Unit")} value={waitUnit} onChange={(e) => set({ wait_minutes: Math.min(1440, Math.max(1, Math.round(waitMinutes / waitUnit)) * Number(e.target.value)) })}>
                 <option value={1}>minutes</option>
                 <option value={60}>hours</option>
               </Select>
@@ -416,15 +421,15 @@ export function Inspector({
       )}
 
       {kind === "end_session" && (
-        <Field label="Closing message" hint={`Optional. ${VARIABLE_HINT}`}>
-          <Textarea aria-label="Closing message" value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} maxLength={4096} placeholder="Thank you, {{name}}. Have a good day!" />
+        <Field label="Closing message" hint={`${t("Optional.")} ${t(VARIABLE_HINT)}`}>
+          <Textarea aria-label={t("Closing message")} value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} maxLength={4096} placeholder="Thank you, {{name}}. Have a good day!" />
         </Field>
       )}
 
       {kind === "search_product" && (
         <>
           <Field label="Search for">
-            <Select aria-label="Search for" value={text(d.search_source) || "message"} onChange={(e) => set({ search_source: e.target.value })}>
+            <Select aria-label={t("Search for")} value={text(d.search_source) || "message"} onChange={(e) => set({ search_source: e.target.value })}>
               <option value="message">The customer&apos;s last message</option>
               <option value="variable">A saved answer</option>
             </Select>
@@ -443,14 +448,14 @@ export function Inspector({
           <Field label="Save the found names as" hint="Optional variable name.">
             <Input value={text(d.save_variable)} onChange={(e) => set({ save_variable: e.target.value.replace(/\s+/g, "_") })} placeholder="products_found" />
           </Field>
-          <p className="text-xs text-muted">Searches the products on your Products page. They are sent as product cards when all of them are in your WhatsApp catalog, otherwise as a list.</p>
+          <p className="text-xs text-muted">{t("Searches the products on your Products page. They are sent as product cards when all of them are in your WhatsApp catalog, otherwise as a list.")}</p>
         </>
       )}
 
       {kind === "create_deal" && (
         <>
           <Field label="Pipeline">
-            <Select aria-label="Pipeline" value={text(d.deal_pipeline_id)} onChange={(e) => set({ deal_pipeline_id: e.target.value, deal_stage_id: "" })}>
+            <Select aria-label={t("Pipeline")} value={text(d.deal_pipeline_id)} onChange={(e) => set({ deal_pipeline_id: e.target.value, deal_stage_id: "" })}>
               <option value="">Your default pipeline</option>
               {(pipelines.data ?? []).map((p) => (
                 <option key={p.id} value={p.id}>
@@ -460,7 +465,7 @@ export function Inspector({
             </Select>
           </Field>
           <Field label="Stage">
-            <Select aria-label="Stage" value={text(d.deal_stage_id)} onChange={(e) => set({ deal_stage_id: e.target.value })}>
+            <Select aria-label={t("Stage")} value={text(d.deal_stage_id)} onChange={(e) => set({ deal_stage_id: e.target.value })}>
               <option value="">The first stage</option>
               {(pipelines.data?.find((p) => (text(d.deal_pipeline_id) ? p.id === d.deal_pipeline_id : p.is_default))?.stages ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
@@ -479,7 +484,7 @@ export function Inspector({
       )}
 
       {kind === "time_delay" && (
-        <Field label="Wait" hint={`Up to 3 hours. Currently ${formatDelay(delay)}.`}>
+        <Field label="Wait" hint={t("Up to 3 hours. Currently {time}.", { time: formatDelay(delay) })}>
           <div className="grid grid-cols-2 gap-2">
             <Input
               type="number"
@@ -488,7 +493,7 @@ export function Inspector({
               value={Math.round(delay / delayUnit)}
               onChange={(e) => set({ delay_seconds: Math.min(10800, Math.max(0, Math.round(Number(e.target.value) || 0) * delayUnit)) })}
             />
-            <Select aria-label="Unit" value={delayUnit} onChange={(e) => set({ delay_seconds: Math.min(10800, Math.max(1, Math.round(delay / delayUnit)) * Number(e.target.value)) })}>
+            <Select aria-label={t("Unit")} value={delayUnit} onChange={(e) => set({ delay_seconds: Math.min(10800, Math.max(1, Math.round(delay / delayUnit)) * Number(e.target.value)) })}>
               {DELAY_UNITS.map((u) => (
                 <option key={u.value} value={u.value}>
                   {u.label}
@@ -504,7 +509,7 @@ export function Inspector({
           {templateSelect("template_id", "Template")}
           <PairsEditor<KV>
             label="Template variables"
-            hint={<>For a template with placeholders: the number (1, 2, …) and what to fill in. {VARIABLE_HINT}</>}
+            hint={`${t("For a template with placeholders: the number (1, 2, …) and what to fill in.")} ${t(VARIABLE_HINT)}`}
             value={objToKv(d.notify_template_variables)}
             onChange={(v) => set({ notify_template_variables: kvToObj(v) })}
             keys={["key", "value"]}
@@ -576,7 +581,7 @@ export function Inspector({
 
       {kind === "set_tags" && (
         <Field label="Tags" hint="New tags are created automatically.">
-          <ChipInput value={strings(d.tags)} onChange={(v) => set({ tags: v })} suggestions={Array.isArray(tags.data) ? tags.data : []} placeholder="lead, vip" />
+          <ChipInput value={strings(d.tags)} onChange={(v) => set({ tags: v })} suggestions={Array.isArray(tags.data) ? tags.data : []} placeholder={t("lead, vip")} />
         </Field>
       )}
 
@@ -588,7 +593,7 @@ export function Inspector({
               return (
                 <div key={i} className="space-y-1.5 rounded-lg border border-border p-2">
                   <div className="flex gap-1.5">
-                    <Select className="h-9" aria-label="Save to" value={u.type === "variable" ? "variable" : "custom_attribute"} onChange={(e) => patch({ type: e.target.value })}>
+                    <Select className="h-9" aria-label={t("Save to")} value={u.type === "variable" ? "variable" : "custom_attribute"} onChange={(e) => patch({ type: e.target.value })}>
                       <option value="custom_attribute">Contact attribute</option>
                       <option value="variable">Flow variable</option>
                     </Select>
@@ -661,7 +666,7 @@ export function Inspector({
       {kind === "product" && (
         <Field label="Products" hint={products.error ? "Connect a catalog in Commerce settings to pick products." : "Up to 30 products from your WhatsApp catalog."}>
           <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-border p-2">
-            {(products.data ?? []).length === 0 && <p className="text-xs text-muted">{products.isLoading ? "Loading products…" : "No catalog products found."}</p>}
+            {(products.data ?? []).length === 0 && <p className="text-xs text-muted">{t(products.isLoading ? "Loading products…" : "No catalog products found.")}</p>}
             {(products.data ?? []).map((p) => {
               const ids = strings(d.product_ids)
               const on = ids.includes(String(p.id))
@@ -713,7 +718,7 @@ export function Inspector({
                 <Textarea value={String(d.content_text ?? "")} onChange={(e) => set({ content_text: e.target.value })} placeholder="New lead {{name}} ({{phone}}) wants a call back." />
               </Field>
               {templateSelect("notify_fallback_template_id", "Fallback template", "No fallback")}
-              <p className="-mt-2 text-xs text-muted">Text only reaches a number that messaged you in the last 24 hours; the fallback template is sent otherwise.</p>
+              <p className="-mt-2 text-xs text-muted">{t("Text only reaches a number that messaged you in the last 24 hours; the fallback template is sent otherwise.")}</p>
             </>
           )}
         </>
@@ -746,14 +751,14 @@ export function Inspector({
           <Field label="Expires after (minutes)">
             <Input type="number" min={2} max={10080} value={Number(d.payment_expiry_minutes ?? 30)} onChange={(e) => set({ payment_expiry_minutes: Math.min(10080, Math.max(2, Number(e.target.value) || 2)) })} />
           </Field>
-          <p className="text-xs text-muted">The chatbot waits here and continues down Paid or Expired. It only sends while the 24-hour window is open.</p>
+          <p className="text-xs text-muted">{t("The chatbot waits here and continues down Paid or Expired. It only sends while the 24-hour window is open.")}</p>
         </>
       )}
 
       {kind === "webhook" && (
         <>
           <div className="grid grid-cols-[100px_1fr] gap-2">
-            <Select aria-label="Method" value={text(d.webhook_method) || "POST"} onChange={(e) => set({ webhook_method: e.target.value })}>
+            <Select aria-label={t("Method")} value={text(d.webhook_method) || "POST"} onChange={(e) => set({ webhook_method: e.target.value })}>
               {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
                 <option key={m}>{m}</option>
               ))}
@@ -807,9 +812,9 @@ export function Inspector({
         <>
           {google.data && !google.data.connected && (
             <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">
-              Google isn&apos;t connected yet, so no rows will be added.{" "}
+              <T>Google isn&apos;t connected yet, so no rows will be added.</T>{" "}
               <Link href="/connectors/integrations" className="font-medium underline">
-                Connect Google
+                <T>Connect Google</T>
               </Link>
             </p>
           )}
@@ -831,7 +836,7 @@ export function Inspector({
           </div>
           <PairsEditor<{ name: string; value: string }>
             label="Columns"
-            hint={<>Each step adds one row. Column names become the header row of an empty sheet. {VARIABLE_HINT}</>}
+            hint={`${t("Each step adds one row. Column names become the header row of an empty sheet.")} ${t(VARIABLE_HINT)}`}
             value={rows<{ name: string; value: string }>(d.row_values).map((r) => ({ name: String(r.name ?? ""), value: String(r.value ?? "") }))}
             onChange={(v) => set({ row_values: v, data_action: "append" })}
             keys={["name", "value"]}
@@ -844,10 +849,10 @@ export function Inspector({
       {kind === "start-ai-agent" && (
         <>
           <AiBotSelect value={text(d.ai_chatbot_id)} onChange={(id) => set({ ai_chatbot_id: id })} />
-          <p className="text-sm text-muted">The chatbot ends here and the AI agent answers from your knowledge base. It hands the chat to your team when the customer asks for a person.</p>
+          <p className="text-sm text-muted">{t("The chatbot ends here and the AI agent answers from your knowledge base. It hands the chat to your team when the customer asks for a person.")}</p>
         </>
       )}
-      {is("subscribe", "unsubscribe") && <p className="text-sm text-muted">{spec.description}. Nothing else to set up.</p>}
+      {is("subscribe", "unsubscribe") && <p className="text-sm text-muted">{t("{description}. Nothing else to set up.", { description: t(spec.description) })}</p>}
 
       {kind !== "start" && (
         <Button variant="ghost" size="sm" className="text-danger" onClick={onDelete}>

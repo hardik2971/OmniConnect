@@ -83,16 +83,73 @@ function Section({ title, description, children }: { title: string; description:
   )
 }
 
+/** Adds a post, reel or boosted-ad post by its ID; the API checks that it belongs to the account first. */
+function PostIdInput({ connectionId, value, onChange }: { connectionId: string; value: CommentPost[]; onChange: (v: CommentPost[]) => void }) {
+  const [id, setId] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const add = async () => {
+    const postId = id.trim()
+    if (!postId) return
+    setBusy(true)
+    setError(null)
+    try {
+      const p = await commentAutomationsApi.lookupPost(connectionId, postId)
+      if (!value.some((x) => x.id === p.id)) onChange([...value, { id: p.id, caption: p.caption ?? null, thumbnail_url: p.thumbnail_url ?? null, permalink: p.permalink ?? null }])
+      setId("")
+    } catch (e) {
+      setError(e instanceof ApiError ? (e.errors?.post_id?.[0] ?? e.message) : errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Field label="Add a post by its ID" htmlFor="cr-post-id" hint="For an older post, a reel, or the post behind a boosted ad. We check that it belongs to this account." error={error ?? undefined}>
+      <div className="flex gap-2">
+        <Input
+          id="cr-post-id"
+          value={id}
+          maxLength={120}
+          onChange={(e) => setId(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault()
+              void add()
+            }
+          }}
+          placeholder="Post, reel or ad post ID"
+        />
+        <Button variant="outline" loading={busy} disabled={!id.trim()} onClick={() => void add()}>
+          <Plus /> <T>Add</T>
+        </Button>
+      </div>
+    </Field>
+  )
+}
+
 function PostPicker({ connectionId, value, onChange }: { connectionId: string; value: CommentPost[]; onChange: (v: CommentPost[]) => void }) {
   const t = useT()
   const posts = useQuery({ queryKey: ["comment-automations", "posts", connectionId], queryFn: () => commentAutomationsApi.posts(connectionId), retry: false })
-  if (posts.isLoading) return <SkeletonRows rows={2} />
-  if (posts.error) return <p role="alert" className="text-sm text-danger">{t(errorMessage(posts.error))}</p>
-  if (!posts.data?.length) return <p className="text-sm text-muted">{t("No posts were found on this account.")}</p>
+  const latest = posts.data ?? []
+  // Chosen posts that aren't among the latest (typed by hand, or older) come first so they can be removed.
+  const list = [...value.filter((p) => !latest.some((x) => x.id === p.id)), ...latest]
   const chosen = new Set(value.map((p) => p.id))
   return (
+    <div className="space-y-3">
+      <PostIdInput connectionId={connectionId} value={value} onChange={onChange} />
+      {posts.isLoading && <SkeletonRows rows={2} />}
+      {posts.error && <p role="alert" className="text-sm text-danger">{t(errorMessage(posts.error))}</p>}
+      {!posts.isLoading && !posts.error && !list.length && <p className="text-sm text-muted">{t("No posts were found on this account.")}</p>}
+      {list.length > 0 && <PostGrid list={list} chosen={chosen} value={value} onChange={onChange} />}
+    </div>
+  )
+}
+
+function PostGrid({ list, chosen, value, onChange }: { list: CommentPost[]; chosen: Set<string>; value: CommentPost[]; onChange: (v: CommentPost[]) => void }) {
+  const t = useT()
+  return (
     <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-      {posts.data.map((p) => {
+      {list.map((p) => {
         const on = chosen.has(p.id)
         return (
           <li key={p.id}>
@@ -254,13 +311,18 @@ function Form({ rule, overview }: { rule: CommentRule | null; overview: CommentO
                 </Select>
               </Field>
               <Field label="Keywords" error={err("keywords")} hint="Upper and lower case don't matter.">
-                <ChipInput value={f.keywords} onChange={(keywords) => set({ keywords })} placeholder="Type a word and press Enter" />
+                <ChipInput value={f.keywords} onChange={(keywords) => set({ keywords })} placeholder={t("Type a word and press Enter")} />
               </Field>
             </div>
           )}
           {f.trigger_type === "ai_intent" && (
             <Field label="Answer comments that…" htmlFor="cr-intent" error={err("intent")} hint="For example: ask about the price, or want to buy.">
               <Textarea id="cr-intent" maxLength={500} value={f.intent ?? ""} onChange={(e) => set({ intent: e.target.value })} />
+            </Field>
+          )}
+          {f.trigger_type === "ai_intent" && (
+            <Field label="Backup keywords (optional)" hint="Each AI check uses one of your plan's AI replies. When they run out for the month, these words decide instead.">
+              <ChipInput value={f.keywords} onChange={(keywords) => set({ keywords })} placeholder={t("Type a word and press Enter")} />
             </Field>
           )}
         </Section>
@@ -270,9 +332,9 @@ function Form({ rule, overview }: { rule: CommentRule | null; overview: CommentO
             checked={f.like_comment && f.channel !== "instagram"}
             disabled={f.channel === "instagram"}
             onCheckedChange={(v) => set({ like_comment: v })}
-            label={f.channel === "instagram" ? "Like the comment (Facebook only: Instagram doesn't allow it)" : "Like the comment (Facebook only)"}
+            label={f.channel === "instagram" ? t("Like the comment (Facebook only: Instagram doesn't allow it)") : t("Like the comment (Facebook only)")}
           />
-          <Switch checked={f.public_reply} onCheckedChange={(v) => set({ public_reply: v })} label="Reply under the comment" />
+          <Switch checked={f.public_reply} onCheckedChange={(v) => set({ public_reply: v })} label={t("Reply under the comment")} />
           {f.public_reply && (
             <div className="space-y-2">
               {f.public_replies.map((text, i) => (
@@ -303,7 +365,7 @@ function Form({ rule, overview }: { rule: CommentRule | null; overview: CommentO
         </Section>
 
         <Section title="In private" description="One private message goes to the person who commented. It appears in the inbox, and their answer opens the chat.">
-          <Switch checked={f.send_dm} onCheckedChange={(v) => set({ send_dm: v, follow_up: v ? f.follow_up : "none" })} label="Send a private message" />
+          <Switch checked={f.send_dm} onCheckedChange={(v) => set({ send_dm: v, follow_up: v ? f.follow_up : "none" })} label={t("Send a private message")} />
           {f.send_dm && (
             <Field label="Message" htmlFor="cr-dm" error={err("dm_text")} hint="{name} is replaced by the person's name. Meta allows one message until they answer.">
               <Textarea id="cr-dm" className="min-h-24" maxLength={1000} value={f.dm_text ?? ""} onChange={(e) => set({ dm_text: e.target.value })} placeholder="Hi {name}, here is the link you asked for:" />
@@ -348,11 +410,11 @@ function Form({ rule, overview }: { rule: CommentRule | null; overview: CommentO
         </Section>
 
         <Section title="Limits" description="Keep a person who comments many times from getting the same answer again and again.">
-          <Switch checked={f.once_per_post} onCheckedChange={(v) => set({ once_per_post: v })} label="Answer each person once per post" />
+          <Switch checked={f.once_per_post} onCheckedChange={(v) => set({ once_per_post: v })} label={t("Answer each person once per post")} />
           <Field label="Wait before answering the same person again (minutes)" htmlFor="cr-cooldown" error={err("cooldown_minutes")} hint="0 means no wait.">
             <Input id="cr-cooldown" type="number" min={0} max={10080} className="w-32" value={f.cooldown_minutes} onChange={(e) => set({ cooldown_minutes: Math.max(0, Number(e.target.value) || 0) })} />
           </Field>
-          <Switch checked={f.is_active} onCheckedChange={(v) => set({ is_active: v })} label="Rule is switched on" />
+          <Switch checked={f.is_active} onCheckedChange={(v) => set({ is_active: v })} label={t("Rule is switched on")} />
         </Section>
       </div>
     </>

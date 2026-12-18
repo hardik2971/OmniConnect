@@ -20,6 +20,7 @@ import { ApiError, errorMessage } from "@/lib/http"
 import { routeAfterAuth } from "@/lib/post-login"
 import { capturePlanIntent, parsePlanParams, planIntentLabel } from "@/lib/plan-intent"
 import { env } from "@/lib/env"
+import { T, translate, useT } from "@/lib/i18n"
 
 const schema = z.object({
   name: z.string().min(2, "Enter your full name"),
@@ -43,6 +44,7 @@ type Values = z.infer<typeof schema>
 const FIELD: Record<string, keyof Values> = { phone_number: "phone", name: "name", business_name: "business_name", email: "email", password: "password" }
 
 export function SignUpView() {
+  const t = useT()
   const router = useRouter()
   const params = useSearchParams()
   // Website pricing links carry ?plan=pro&cycle=yearly: shown here, stored for onboarding → billing.
@@ -74,7 +76,7 @@ export function SignUpView() {
     setCode("")
     setCodeError(undefined)
     setStep("verify")
-    toast.success(`We sent a 6-digit code to ${email}`)
+    toast.success(translate("We sent a 6-digit code to {email}", { email }))
   }
 
   /** Maps API errors onto the form; returns true when the server asks for the e-mail code. */
@@ -91,7 +93,7 @@ export function SignUpView() {
     for (const [k, v] of Object.entries(e.errors)) {
       if (k === "otp") needsCode = true
       else if (FIELD[k]) form.setError(FIELD[k], { message: v[0] })
-      else toast.error(v[0])
+      else toast.error(translate(v[0]))
     }
     return needsCode
   }
@@ -151,7 +153,7 @@ export function SignUpView() {
       {plan && (
         <p className="-mt-2 mb-5 flex items-center gap-2 rounded-xl bg-primary-soft px-3 py-2 text-[13px] text-primary-strong">
           <Sparkles className="size-4 shrink-0" aria-hidden />
-          Your trial includes everything. The {planIntentLabel(plan)} plan will be ready when you subscribe.
+          {t("Your trial includes everything. The {plan} plan will be ready when you subscribe.", { plan: planIntentLabel(plan) })}
         </p>
       )}
       <AnimatePresence mode="wait" initial={false}>
@@ -183,7 +185,9 @@ export function SignUpView() {
             <div className="flex items-start gap-3 rounded-xl border border-border bg-surface p-3">
               <MailCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
               <p className="text-sm text-muted">
-                Enter the 6-digit code we sent to <span className="font-medium text-fg">{form.getValues("email")}</span> to confirm it&apos;s your address.
+                {t("Enter the 6-digit code we sent to {email} to confirm it's your address.").split("{email}")[0]}
+                <span className="font-medium text-fg">{form.getValues("email")}</span>
+                {t("Enter the 6-digit code we sent to {email} to confirm it's your address.").split("{email}")[1]}
               </p>
             </div>
             <Field
@@ -191,7 +195,7 @@ export function SignUpView() {
               error={codeError}
               hint={
                 <button type="button" onClick={resend} disabled={busy} className="text-primary hover:underline disabled:opacity-50">
-                  Send a new code
+                  <T>Send a new code</T>
                 </button>
               }
             >
@@ -209,26 +213,26 @@ export function SignUpView() {
       {step === "details" && socialEnabled() && (
         <>
           <div className="my-6 flex items-center gap-3 text-xs text-muted">
-            <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+            <span className="h-px flex-1 bg-border" /> <T>or</T> <span className="h-px flex-1 bg-border" />
           </div>
           <SocialSignIn mode="signup" next="/onboarding" businessName={() => form.getValues("business_name")} />
         </>
       )}
       <p className="mt-6 text-center text-xs text-muted">
-        By continuing you agree to the{" "}
+        {t("By continuing you agree to the {terms} and {privacy}.").split(/\{terms\}|\{privacy\}/)[0]}
         <a href={`${env.websiteUrl}/legal/terms`} className="underline" target="_blank" rel="noreferrer">
-          Terms
-        </a>{" "}
-        and{" "}
-        <a href={`${env.websiteUrl}/legal/privacy`} className="underline" target="_blank" rel="noreferrer">
-          Privacy Policy
+          <T>Terms</T>
         </a>
-        .
+        {t("By continuing you agree to the {terms} and {privacy}.").split(/\{terms\}|\{privacy\}/)[1]}
+        <a href={`${env.websiteUrl}/legal/privacy`} className="underline" target="_blank" rel="noreferrer">
+          <T>Privacy Policy</T>
+        </a>
+        {t("By continuing you agree to the {terms} and {privacy}.").split(/\{terms\}|\{privacy\}/)[2]}
       </p>
       <p className="mt-8 text-center text-sm text-muted">
-        Already have an account?{" "}
+        <T>Already have an account?</T>{" "}
         <Link href="/signin" className="font-medium text-primary hover:underline">
-          Sign in
+          <T>Sign in</T>
         </Link>
       </p>
     </>

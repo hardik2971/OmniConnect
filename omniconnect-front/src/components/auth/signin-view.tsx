@@ -17,6 +17,7 @@ import { SocialSignIn, useSocialRedirectResult } from "@/components/auth/social-
 import { authApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { routeAfterAuth } from "@/lib/post-login"
+import { T, translate, useT } from "@/lib/i18n"
 
 /** Public demo workspace (set both env vars to show the card; leave empty to hide it). */
 const DEMO = {
@@ -30,6 +31,7 @@ const schema = z.object({
 })
 
 export function SignInView() {
+  const t = useT()
   const router = useRouter()
   const next = useSearchParams().get("next")
   const socialPending = useSocialRedirectResult(next)
@@ -55,17 +57,17 @@ export function SignInView() {
     setMode("password")
     form.setValue("email", DEMO.email, { shouldValidate: true })
     form.setValue("password", DEMO.password, { shouldValidate: true })
-    toast.success("Demo credentials filled. Press Sign in.")
+    toast.success(translate("Demo credentials filled. Press Sign in."))
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('form button[type="submit"]')?.focus())
   }
 
   const sendCode = async () => {
-    if (!/\S+@\S+\.\S+/.test(codeEmail)) return toast.error("Enter a valid email address")
+    if (!/\S+@\S+\.\S+/.test(codeEmail)) return toast.error(translate("Enter a valid email address"))
     setBusy(true)
     try {
       await authApi.loginOtpRequest({ email: codeEmail })
       setCodeSent(true)
-      toast.success(`Code sent to ${codeEmail}`)
+      toast.success(translate("Code sent to {email}", { email: codeEmail }))
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -102,7 +104,7 @@ export function SignInView() {
                 icon={<KeyRound />}
                 {...form.register("password")}
                 trailing={
-                  <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"} className="-m-2 p-3 text-muted hover:text-fg">
+                  <button type="button" onClick={() => setShow((s) => !s)} aria-label={t(show ? "Hide password" : "Show password")} className="-m-2 p-3 text-muted hover:text-fg">
                     {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                 }
@@ -110,7 +112,7 @@ export function SignInView() {
             </Field>
             <div className="flex justify-end">
               <Link href="/forgot-password" className="text-[13px] font-medium text-primary hover:underline">
-                Forgot password?
+                <T>Forgot password?</T>
               </Link>
             </div>
             <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting}>
@@ -124,7 +126,7 @@ export function SignInView() {
             </Field>
             {codeSent ? (
               <>
-                <Field label="6-digit code" hint={<button type="button" className="text-primary hover:underline" onClick={sendCode}>Send a new code</button>}>
+                <Field label="6-digit code" hint={<button type="button" className="text-primary hover:underline" onClick={sendCode}><T>Send a new code</T></button>}>
                   <OtpInput value={code} onChange={setCode} autoFocus />
                 </Field>
                 <Button size="lg" className="w-full" disabled={code.length < 6} loading={busy} onClick={verifyCode}>
@@ -141,7 +143,7 @@ export function SignInView() {
       </AnimatePresence>
 
       <div className="my-6 flex items-center gap-3 text-xs text-muted">
-        <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+        <span className="h-px flex-1 bg-border" /> <T>or</T> <span className="h-px flex-1 bg-border" />
       </div>
       <Button variant="outline" size="lg" className="w-full" onClick={() => setMode(mode === "password" ? "code" : "password")}>
         {mode === "password" ? "Sign in with an email code" : "Sign in with a password"}
@@ -149,11 +151,11 @@ export function SignInView() {
       <div className="mt-2.5">
         <SocialSignIn mode="signin" next={next} />
       </div>
-      {socialPending && <p className="mt-3 text-center text-sm text-muted" role="status">Finishing sign-in…</p>}
+      {socialPending && <p className="mt-3 text-center text-sm text-muted" role="status"><T>Finishing sign-in…</T></p>}
       <p className="mt-8 text-center text-sm text-muted">
-        New to OmniConnect?{" "}
+        <T>New to OmniConnect?</T>{" "}
         <Link href="/signup" className="font-medium text-primary hover:underline">
-          Create a workspace
+          <T>Create a workspace</T>
         </Link>
       </p>
 
@@ -166,15 +168,15 @@ export function SignInView() {
           transition={{ delay: 0.15 }}
           whileHover={{ y: -2 }}
           whileTap={{ scale: 0.99 }}
-          aria-label="Fill the sign-in form with the demo account"
+          aria-label={t("Fill the sign-in form with the demo account")}
           className="group mt-6 w-full rounded-2xl border border-dashed border-primary/40 bg-primary/5 p-4 text-left transition-colors hover:border-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20"
         >
           <span className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
-              <Sparkles className="size-3.5" aria-hidden /> Demo access
+              <Sparkles className="size-3.5" aria-hidden /> <T>Demo access</T>
             </span>
             <span className="inline-flex items-center gap-1 text-xs font-medium text-muted transition-colors group-hover:text-primary">
-              <MousePointerClick className="size-3.5" aria-hidden /> Click to fill
+              <MousePointerClick className="size-3.5" aria-hidden /> <T>Click to fill</T>
             </span>
           </span>
           <span className="mt-3 grid gap-1.5 text-sm">

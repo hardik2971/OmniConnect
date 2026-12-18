@@ -13,12 +13,13 @@ import { confirm } from "@/components/shared/confirm"
 import { CampaignsNav } from "@/components/campaigns/campaigns-nav"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { timeAgo } from "@/lib/utils"
 
 /** Emails built from blocks, for email chats (and later email campaigns). */
 export function EmailTemplatesView() {
   const router = useRouter()
+  const t = useT()
   const list = useList<EmailTemplate>(["email-templates"], (p) => emailTemplatesApi.list(p))
   const remove = useMutate((id: string) => emailTemplatesApi.remove(id), { success: "Email template deleted", invalidate: [["email-templates"]] })
   const edit = (r: EmailTemplate) => router.push(`/campaigns/templates/email/edit?id=${r.id}`)
@@ -90,7 +91,7 @@ export function EmailTemplatesView() {
                       icon: <Trash2 />,
                       danger: true,
                       onSelect: async () => {
-                        if (await confirm({ title: `Delete ${r.name}?`, description: "Emails already sent keep their content.", danger: true, confirmLabel: "Delete" })) remove.mutate(r.id)
+                        if (await confirm({ title: t("Delete {name}?", { name: r.name }), description: "Emails already sent keep their content.", danger: true, confirmLabel: "Delete" })) remove.mutate(r.id)
                       },
                     },
                   ]}

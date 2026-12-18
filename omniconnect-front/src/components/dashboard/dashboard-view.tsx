@@ -165,7 +165,7 @@ export function DashboardView() {
                   value={d?.average_response_time_seconds}
                   format={(n) => formatDuration(n)}
                   loading={loading}
-                  hint={`${d?.live_campaigns ?? 0} live ${d?.live_campaigns === 1 ? "campaign" : "campaigns"}`}
+                  hint={t(d?.live_campaigns === 1 ? "{n} live campaign" : "{n} live campaigns", { n: d?.live_campaigns ?? 0 })}
                 />
               </StaggerItem>
             </Stagger>
@@ -173,7 +173,7 @@ export function DashboardView() {
 
           <Stagger className="grid grid-cols-2 gap-4 xl:grid-cols-4">
             <StaggerItem>
-              <StatCard label="Conversations" icon={<MessagesSquare />} value={d?.conversations_in_range} loading={loading} hint={`Last ${days} days`} />
+              <StatCard label="Conversations" icon={<MessagesSquare />} value={d?.conversations_in_range} loading={loading} hint={t("Last {days} days", { days })} />
             </StaggerItem>
             <StaggerItem>
               <StatCard
@@ -183,11 +183,11 @@ export function DashboardView() {
                 value={automated}
                 format={(n) => formatPercent(n)}
                 loading={loading}
-                hint={`${formatNumber(d?.automated_conversations ?? 0)} ${d?.automated_conversations === 1 ? "chat" : "chats"} with a bot or AI reply`}
+                hint={t(d?.automated_conversations === 1 ? "{n} chat with a bot or AI reply" : "{n} chats with a bot or AI reply", { n: formatNumber(d?.automated_conversations ?? 0) })}
               />
             </StaggerItem>
             <StaggerItem>
-              <StatCard label="Solved" icon={<CheckCheck />} tone="info" value={d?.resolved_in_range} loading={loading} hint={`Last ${days} days`} />
+              <StatCard label="Solved" icon={<CheckCheck />} tone="info" value={d?.resolved_in_range} loading={loading} hint={t("Last {days} days", { days })} />
             </StaggerItem>
             <StaggerItem>
               <StatCard
@@ -195,7 +195,7 @@ export function DashboardView() {
                 icon={<Send />}
                 value={d?.messages_in_range?.delivered}
                 loading={loading}
-                hint={`of ${formatNumber(d?.messages_in_range?.sent ?? 0)} sent, ${formatNumber(d?.messages_in_range?.failed ?? 0)} failed`}
+                hint={t("of {sent} sent, {failed} failed", { sent: formatNumber(d?.messages_in_range?.sent ?? 0), failed: formatNumber(d?.messages_in_range?.failed ?? 0) })}
               />
             </StaggerItem>
           </Stagger>
@@ -203,7 +203,7 @@ export function DashboardView() {
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <ChartCard
               title="Conversations"
-              description={`Chats customers wrote in each day, last ${days} days`}
+              description={t("Chats customers wrote in each day, last {days} days", { days })}
               data={d?.conversations_by_day}
               loading={loading}
               kind="bar"
@@ -213,7 +213,7 @@ export function DashboardView() {
               ]}
             />
             <Card>
-              <CardHeader title="Campaign results" description={`All campaigns, last ${days} days`} />
+              <CardHeader title="Campaign results" description={t("All campaigns, last {days} days", { days })} />
               <CardBody>
                 {loading ? (
                   <SkeletonRows rows={4} />
@@ -237,7 +237,7 @@ export function DashboardView() {
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <ChartCard
               title="Message volume"
-              description={`Sent and received each day, last ${days} days`}
+              description={t("Sent and received each day, last {days} days", { days })}
               data={d?.messages_by_day}
               loading={loading}
               series={[
@@ -388,15 +388,17 @@ function UpcomingBookings() {
 }
 
 function Metric({ label, value, pct }: { label: string; value?: number; pct?: boolean }) {
+  const t = useT()
   return (
     <span className="text-sm">
       <span className="block font-display font-semibold tabular-nums">{pct ? formatPercent(value ?? 0) : (value ?? 0).toLocaleString()}</span>
-      <span className="text-xs text-muted">{label}</span>
+      <span className="text-xs text-muted">{t(label)}</span>
     </span>
   )
 }
 
 function QuickStart() {
+  const t = useT()
   const items = [
     { href: "/contacts/import", icon: Users, title: "Import contacts", body: "Bring in a CSV and tag people as they land." },
     { href: "/campaigns/templates/new", icon: Megaphone, title: "Write a template", body: "Get a message approved by Meta for broadcasts." },
@@ -414,8 +416,8 @@ function QuickStart() {
             <i.icon className="size-4" />
           </span>
           <span>
-            <span className="block text-sm font-semibold">{i.title}</span>
-            <span className="block text-[13px] text-muted">{i.body}</span>
+            <span className="block text-sm font-semibold">{t(i.title)}</span>
+            <span className="block text-[13px] text-muted">{t(i.body)}</span>
           </span>
         </Link>
       ))}

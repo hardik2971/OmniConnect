@@ -13,6 +13,7 @@ import { Dialog } from "@/components/ui/dialog"
 import { Field, Select, Textarea } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/http"
+import { T, translate, useT } from "@/lib/i18n"
 import { useAuthStore } from "@/store/auth-store"
 import type { BotFlow, BotTrigger } from "@/types/models"
 
@@ -21,10 +22,12 @@ export function startsWith(flow: Pick<BotFlow, "trigger_type" | "trigger_keyword
   const words = flow.trigger_keywords ?? []
   if (type === "phone_call") {
     const lines = flow.phone_lines ?? []
-    return lines.length ? `Calls to ${lines.map((l) => l.number).join(", ")}` : "No phone number yet"
+    return lines.length ? translate("Calls to {numbers}", { numbers: lines.map((l) => l.number).join(", ") }) : translate("No phone number yet")
   }
-  if (type !== "keyword") return TRIGGERS[type].label
-  return words.length ? `On ${words.slice(0, 3).map((w) => `“${w}”`).join(", ")}${words.length > 3 ? ` and ${words.length - 3} more` : ""}` : "No keyword yet. A rule or a teammate can start it."
+  if (type !== "keyword") return translate(TRIGGERS[type].label)
+  if (!words.length) return translate("No keyword yet. A rule or a teammate can start it.")
+  const shown = words.slice(0, 3).map((w) => `“${w}”`).join(", ")
+  return words.length > 3 ? translate("On {keywords} and {n} more", { keywords: shown, n: words.length - 3 }) : translate("On {keywords}", { keywords: shown })
 }
 
 /** What starts the chatbot, and its description. */
@@ -33,6 +36,7 @@ export function FlowSettingsDialog({ flow, open, onClose, onSaved }: { flow: Bot
   const [keywords, setKeywords] = useState<string[]>(flow.trigger_keywords ?? [])
   const [match, setMatch] = useState<"exact" | "contains">(flow.trigger_match === "contains" ? "contains" : "exact")
   const [description, setDescription] = useState(flow.description ?? "")
+  const t = useT()
   const [busy, setBusy] = useState(false)
   const isVoice = flow.trigger_type === "phone_call"
   const [voice, setVoice] = useState(flow.voice ?? "")
@@ -49,12 +53,12 @@ export function FlowSettingsDialog({ flow, open, onClose, onSaved }: { flow: Bot
         let saved = await botApi.update(flow.id, { voice: voice || null, description: description.trim() || null })
         if (isAdmin && linesChanged) saved = await botApi.phoneLines(flow.id, lineIds)
         onSaved(saved)
-        toast.success("Voice flow settings saved")
+        toast.success(t("Voice flow settings saved"))
         onClose()
         return
       }
       onSaved(await botApi.update(flow.id, { trigger_type: trigger, trigger_keywords: keywords, trigger_match: match, description: description.trim() || null }))
-      toast.success("Chatbot settings saved")
+      toast.success(t("Chatbot settings saved"))
       onClose()
     } catch (e) {
       toast.error(errorMessage(e))
@@ -94,23 +98,23 @@ export function FlowSettingsDialog({ flow, open, onClose, onSaved }: { flow: Bot
                       <span className="block font-medium">{l.number}</span>
                       <span className="block text-xs text-muted">
                         {l.name}
-                        {l.bot_flow_id && l.bot_flow_id !== flow.id ? ` · now answered by ${l.bot_flow_name ?? "another flow"}` : l.voice_bot_name ? ` · now answered by ${l.voice_bot_name}` : ""}
+                        {l.bot_flow_id && l.bot_flow_id !== flow.id ? ` · ${t("now answered by {name}", { name: l.bot_flow_name ?? t("another flow") })}` : l.voice_bot_name ? ` · ${t("now answered by {name}", { name: l.voice_bot_name })}` : ""}
                       </span>
                     </span>
                   </label>
                 ))}
                 {lines.data && !lines.data.length && (
                   <p className="text-sm text-muted">
-                    No phone number is connected yet.{" "}
+                    <T>No phone number is connected yet.</T>{" "}
                     <Link href="/calling/numbers" className="font-medium text-primary underline">
-                      Connect a number
+                      <T>Connect a number</T>
                     </Link>
                   </p>
                 )}
               </div>
             </Field>
             <Field label="Voice" hint="Steps speak with this voice unless they pick another one.">
-              <Select aria-label="Voice" value={voice} onChange={(e) => setVoice(e.target.value)}>
+              <Select aria-label={t("Voice")} value={voice} onChange={(e) => setVoice(e.target.value)}>
                 <option value="">Joanna, English (United States)</option>
                 {(voices.data ?? []).map((v) => (
                   <option key={v.id} value={v.id}>
@@ -123,7 +127,7 @@ export function FlowSettingsDialog({ flow, open, onClose, onSaved }: { flow: Bot
         )}
         {!isVoice && (
         <Field label="Start with" hint={TRIGGERS[trigger].hint}>
-          <Select aria-label="Start with" value={trigger} onChange={(e) => setTrigger(e.target.value as BotTrigger)}>
+          <Select aria-label={t("Start with")} value={trigger} onChange={(e) => setTrigger(e.target.value as BotTrigger)}>
             {Object.entries(TRIGGERS).filter(([k]) => k !== "phone_call").map(([k, t]) => (
               <option key={k} value={k}>
                 {t.label}
@@ -135,10 +139,10 @@ export function FlowSettingsDialog({ flow, open, onClose, onSaved }: { flow: Bot
         {!isVoice && trigger === "keyword" && (
           <>
             <Field label="Start keywords" hint="Leave empty to start it only from a rule or a teammate.">
-              <ChipInput value={keywords} onChange={setKeywords} placeholder="track, order status" />
+              <ChipInput value={keywords} onChange={setKeywords} placeholder={t("track, order status")} />
             </Field>
             <Field label="Match">
-              <Select aria-label="Match" value={match} onChange={(e) => setMatch(e.target.value as "exact" | "contains")}>
+              <Select aria-label={t("Match")} value={match} onChange={(e) => setMatch(e.target.value as "exact" | "contains")}>
                 <option value="exact">The whole message is the keyword</option>
                 <option value="contains">The message contains the keyword</option>
               </Select>
@@ -146,7 +150,7 @@ export function FlowSettingsDialog({ flow, open, onClose, onSaved }: { flow: Bot
           </>
         )}
         <Field label="Description">
-          <Textarea aria-label="Description" value={description} onChange={(e) => setDescription(e.target.value)} className="min-h-[70px]" maxLength={5000} />
+          <Textarea aria-label={t("Description")} value={description} onChange={(e) => setDescription(e.target.value)} className="min-h-[70px]" maxLength={5000} />
         </Field>
       </div>
     </Dialog>

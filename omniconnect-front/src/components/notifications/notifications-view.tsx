@@ -17,6 +17,7 @@ import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { onRealtime } from "@/providers/realtime"
 import { cn, timeAgo } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { NotificationItem } from "@/types/models"
 
 function iconFor(type: string) {
@@ -32,6 +33,7 @@ function iconFor(type: string) {
 
 export function NotificationsView() {
   const router = useRouter()
+  const t = useT()
   const [filter, setFilter] = useState<"all" | "unread">("all")
   const list = useList<NotificationItem>(["notifications", "page"], (p) => notificationsApi.list(p), {
     filters: { unread: filter === "unread" ? true : undefined },
@@ -127,8 +129,8 @@ export function NotificationsView() {
                     {iconFor(n.type)}
                   </span>
                   <button className="min-w-0 flex-1 text-left" onClick={() => open(n)}>
-                    <p className={cn("text-sm", n.read_at ? "text-fg" : "font-semibold")}>{n.title}</p>
-                    {n.body && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{n.body}</p>}
+                    <p className={cn("text-sm", n.read_at ? "text-fg" : "font-semibold")}>{t(n.title)}</p>
+                    {n.body && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{t(n.body)}</p>}
                     <p className="mt-1 text-xs text-muted">{timeAgo(n.created_at)}</p>
                   </button>
                   <div className="flex shrink-0 gap-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
@@ -152,7 +154,7 @@ export function NotificationsView() {
         {p && p.total_pages > 1 && (
           <div className="flex items-center justify-between border-t border-border px-5 py-2.5 text-[13px] text-muted">
             <span>
-              Page {p.page} of {p.total_pages}
+              {t("Page {page} of {pages}", { page: p.page, pages: p.total_pages })}
             </span>
             <div className="flex gap-1">
               <Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={p.page <= 1} onClick={() => list.setPage(p.page - 1)}>

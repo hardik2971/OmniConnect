@@ -21,6 +21,7 @@ import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { downloadBlob, formatDate, humanize } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { Contact, Order, Product } from "@/types/models"
 
 type Line = { product_id: string; quantity: string }
@@ -31,6 +32,7 @@ function unitPrice(p: Product): number {
 }
 
 function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useT()
   const currency = useStoreCurrency()
   const products = useQuery({ queryKey: ["products", "order-picker"], queryFn: () => productsApi.list({ per_page: 100, sort: "name", order: "asc" }), enabled: open })
   const [contact, setContact] = useState<Contact | null>(null)
@@ -133,21 +135,21 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
               return (
                 <div key={i} className="flex items-center gap-2">
                   <Select
-                    aria-label={`Product ${i + 1}`}
+                    aria-label={t("Product {n}", { n: i + 1 })}
                     value={l.product_id}
                     onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, product_id: e.target.value } : x)))}
                     className="min-w-0"
                   >
-                    <option value="">{products.isLoading ? "Loading products…" : catalog.length ? "Choose a product…" : "No priced products in your catalog"}</option>
+                    <option value="">{products.isLoading ? t("Loading products…") : catalog.length ? t("Choose a product…") : t("No priced products in your catalog")}</option>
                     {catalog.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} · {money(unitPrice(c), c.currency, currency)}
-                        {c.stock !== null && c.stock !== undefined ? ` · ${c.stock} in stock` : ""}
+                        {c.stock !== null && c.stock !== undefined ? ` · ${t("{n} in stock", { n: c.stock })}` : ""}
                       </option>
                     ))}
                   </Select>
                   <Input
-                    aria-label={`Quantity ${i + 1}`}
+                    aria-label={t("Quantity {n}", { n: i + 1 })}
                     type="number"
                     min={1}
                     step={1}
@@ -161,7 +163,7 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Remove item ${i + 1}`}
+                    aria-label={t("Remove item {n}", { n: i + 1 })}
                     disabled={lines.length === 1}
                     onClick={() => setLines(lines.filter((_, j) => j !== i))}
                   >
@@ -229,13 +231,13 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
 
         <div className="flex flex-col gap-3 rounded-xl bg-surface-2/60 p-4 sm:flex-row sm:items-center sm:justify-between">
           <label className="flex items-center gap-3 text-sm">
-            <Switch checked={notify} onCheckedChange={setNotify} label="Send the order confirmation on WhatsApp" />
-            Send the order confirmation on WhatsApp
+            <Switch checked={notify} onCheckedChange={setNotify} label={t("Send the order confirmation on WhatsApp")} />
+            {t("Send the order confirmation on WhatsApp")}
           </label>
           <div className="text-right text-sm">
-            <p className="text-muted">Subtotal {money(subtotal, lineCurrency, currency)}</p>
-            {!!result?.amount && <p className="text-muted">Discount -{money(result.amount, lineCurrency, currency)}</p>}
-            <p className="text-base font-semibold tabular-nums">Total {money(total, lineCurrency, currency)}</p>
+            <p className="text-muted">{t("Subtotal")} {money(subtotal, lineCurrency, currency)}</p>
+            {!!result?.amount && <p className="text-muted">{t("Discount")} -{money(result.amount, lineCurrency, currency)}</p>}
+            <p className="text-base font-semibold tabular-nums">{t("Total")} {money(total, lineCurrency, currency)}</p>
           </div>
         </div>
       </div>
@@ -244,61 +246,62 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
 }
 
 function OrderDetails({ order, onClose, currency }: { order: Order | null; onClose: () => void; currency: string }) {
+  const t = useT()
   return (
-    <Dialog open={!!order} onClose={onClose} title={order ? `Order ${orderRef(order.id)}` : ""} description={order ? formatDate(order.ordered_at ?? order.created_at, true) : undefined} size="md">
+    <Dialog open={!!order} onClose={onClose} title={order ? t("Order {ref}", { ref: orderRef(order.id) }) : ""} description={order ? formatDate(order.ordered_at ?? order.created_at, true) : undefined} size="md">
       {order && (
         <div className="space-y-4 text-sm">
           <div className="flex flex-wrap gap-2">
             <StatusBadge status={order.status} />
             <StatusBadge status={order.payment_status ?? "unpaid"} />
-            {order.payment_method && <Badge>{order.payment_method === "cod" ? "Cash on delivery" : humanize(order.payment_method)}</Badge>}
-            <Badge>{order.source === "manual" ? "Added manually" : "WhatsApp catalog"}</Badge>
+            {order.payment_method && <Badge>{order.payment_method === "cod" ? t("Cash on delivery") : t(humanize(order.payment_method))}</Badge>}
+            <Badge>{order.source === "manual" ? t("Added manually") : t("WhatsApp catalog")}</Badge>
           </div>
           <div>
-            <p className="font-medium">{order.contact_name ?? "Unknown customer"}</p>
+            <p className="font-medium">{order.contact_name ?? t("Unknown customer")}</p>
             {order.contact_phone && <p className="text-muted">{order.contact_phone}</p>}
           </div>
           <ul className="divide-y divide-border rounded-xl border border-border">
             {(order.items ?? []).map((i, k) => (
               <li key={i.id ?? k} className="flex justify-between gap-3 px-3 py-2">
                 <span>
-                  {i.quantity} × {i.name ?? i.retailer_id ?? "Item"}
+                  {i.quantity} × {i.name ?? i.retailer_id ?? t("Item")}
                 </span>
                 <span className="tabular-nums">{money(Number(i.price) * i.quantity, i.currency ?? order.currency, currency)}</span>
               </li>
             ))}
             {order.discount_code && (
               <li className="flex justify-between gap-3 px-3 py-2 text-muted">
-                <span>Discount ({order.discount_code})</span>
+                <span>{t("Discount ({code})", { code: order.discount_code })}</span>
                 <span className="tabular-nums">-{money(order.discount_amount, order.currency, currency)}</span>
               </li>
             )}
             {Number(order.shipping_amount ?? 0) > 0 && (
               <li className="flex justify-between gap-3 px-3 py-2 text-muted">
-                <span>Shipping</span>
+                <span>{t("Shipping")}</span>
                 <span className="tabular-nums">{money(order.shipping_amount, order.currency, currency)}</span>
               </li>
             )}
             <li className="flex justify-between gap-3 px-3 py-2 font-semibold">
-              <span>Total</span>
+              <span>{t("Total")}</span>
               <span className="tabular-nums">{money(order.total_amount, order.currency, currency)}</span>
             </li>
           </ul>
           {order.shipping_address && (
             <div>
-              <p className="text-[13px] font-medium text-muted">Shipping address</p>
+              <p className="text-[13px] font-medium text-muted">{t("Shipping address")}</p>
               <p className="whitespace-pre-line">{order.shipping_address}</p>
             </div>
           )}
           {order.note && (
             <div>
-              <p className="text-[13px] font-medium text-muted">Notes</p>
+              <p className="text-[13px] font-medium text-muted">{t("Notes")}</p>
               <p className="whitespace-pre-line">{order.note}</p>
             </div>
           )}
           {order.payment_link_url && (
             <a href={order.payment_link_url} target="_blank" rel="noreferrer" className="text-sm font-medium text-primary hover:underline">
-              Open payment link
+              {t("Open payment link")}
             </a>
           )}
         </div>
@@ -308,6 +311,7 @@ function OrderDetails({ order, onClose, currency }: { order: Order | null; onClo
 }
 
 export function OrdersView() {
+  const t = useT()
   const currency = useStoreCurrency()
   const [status, setStatus] = useState("")
   const [payment, setPayment] = useState("")
@@ -379,11 +383,11 @@ export function OrdersView() {
         onRowClick={setViewing}
         toolbar={
           <>
-            <Select aria-label="Order status" value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-40">
+            <Select aria-label={t("Order status")} value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-40">
               <option value="">All statuses</option>
               {ORDER_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
             </Select>
-            <Select aria-label="Payment status" value={payment} onChange={(e) => { setPayment(e.target.value); list.setPage(1) }} className="h-9 w-40">
+            <Select aria-label={t("Payment status")} value={payment} onChange={(e) => { setPayment(e.target.value); list.setPage(1) }} className="h-9 w-40">
               <option value="">All payments</option>
               {ORDER_PAYMENT_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
             </Select>
@@ -414,7 +418,7 @@ export function OrdersView() {
             header: "Customer",
             cell: (o) => (
               <div>
-                <p>{o.contact_name ?? "Unknown"}</p>
+                <p>{o.contact_name ?? t("Unknown")}</p>
                 {o.contact_phone && <p className="text-xs text-muted">{o.contact_phone}</p>}
               </div>
             ),
@@ -424,7 +428,7 @@ export function OrdersView() {
             header: "Items",
             hideOnMobile: true,
             cell: (o) => (
-              <span className="line-clamp-2 text-muted">{(o.items ?? []).map((i) => `${i.quantity}× ${i.name ?? i.retailer_id ?? "Item"}`).join(", ") || "—"}</span>
+              <span className="line-clamp-2 text-muted">{(o.items ?? []).map((i) => `${i.quantity}× ${i.name ?? i.retailer_id ?? t("Item")}`).join(", ") || "—"}</span>
             ),
           },
           { key: "total", header: "Total", cell: (o) => <span className="font-medium tabular-nums">{money(o.total_amount, o.currency, currency)}</span> },
@@ -434,7 +438,7 @@ export function OrdersView() {
             cell: (o) => (
               <div onClick={(e) => e.stopPropagation()}>
                 <Select
-                  aria-label="Change order status"
+                  aria-label={t("Change order status")}
                   value={o.status}
                   onChange={(e) => setOrderStatus.mutate({ id: o.id, status: e.target.value as OrderStatus })}
                   className="h-8 w-36 text-[13px]"
@@ -450,13 +454,13 @@ export function OrdersView() {
             cell: (o) => (
               <div className="flex flex-col items-start gap-1">
                 <StatusBadge status={o.payment_status ?? "unpaid"} />
-                {o.payment_method && <Badge>{o.payment_method === "cod" ? "Cash on delivery" : humanize(o.payment_method)}</Badge>}
+                {o.payment_method && <Badge>{o.payment_method === "cod" ? t("Cash on delivery") : t(humanize(o.payment_method))}</Badge>}
               </div>
             ),
           },
           {
             key: "actions",
-            header: <span className="sr-only">Actions</span>,
+            header: <span className="sr-only">{t("Actions")}</span>,
             className: "w-12 text-right",
             cell: (o) => {
               const unpaid = (o.payment_status ?? "unpaid") === "unpaid"
@@ -507,7 +511,7 @@ export function OrdersView() {
         open={!!refunding}
         onClose={() => setRefunding(null)}
         title="Refund order"
-        description={refunding ? `Order ${orderRef(refunding.id)} for ${money(refunding.total_amount, refunding.currency, currency)}` : undefined}
+        description={refunding ? t("Order {ref} for {amount}", { ref: orderRef(refunding.id), amount: money(refunding.total_amount, refunding.currency, currency) }) : undefined}
         size="sm"
         footer={
           <>
@@ -523,7 +527,7 @@ export function OrdersView() {
         }
       >
         {refunding?.payment_provider === "creem" ? (
-          <p className="text-sm text-muted">Creem refunds the full amount to the customer.</p>
+          <p className="text-sm text-muted">{t("Creem refunds the full amount to the customer.")}</p>
         ) : (
           <Field label="Refund amount" hint="Leave empty to refund the full amount.">
             <Input type="number" min={1} step="0.01" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} placeholder={String(Number(refunding?.total_amount ?? 0))} />

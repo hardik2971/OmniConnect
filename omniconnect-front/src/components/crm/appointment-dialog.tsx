@@ -12,6 +12,7 @@ import { useMutate } from "@/hooks/use-mutate"
 import { ApiError, errorMessage } from "@/lib/http"
 import { dateIn, timeIn, toUtc } from "@/lib/zoned"
 import type { Appointment, AppointmentStatus } from "@/types/crm"
+import { useT } from "@/lib/i18n"
 
 export const APPOINTMENT_STATUS: Record<AppointmentStatus, { label: string; tone: "primary" | "success" | "danger" | "warning" }> = {
   scheduled: { label: "Scheduled", tone: "primary" },
@@ -42,6 +43,7 @@ export function AppointmentDialog({
   const [status, setStatus] = useState<AppointmentStatus>(appointment?.status ?? "scheduled")
   const [notes, setNotes] = useState(appointment?.notes ?? "")
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const t = useT()
   const links = useQuery({ queryKey: ["scheduling-links", "all"], queryFn: () => schedulingLinksApi.list({ per_page: 100 }), enabled: !appointment })
   const people = useQuery({ queryKey: ["staff", "all"], queryFn: () => staffApi.list({ per_page: 100 }) })
   const service = links.data?.items.find((l) => l.id === link)
@@ -85,7 +87,7 @@ export function AppointmentDialog({
       open
       onClose={onClose}
       title={appointment ? (appointment.service_name ?? "Appointment") : "New appointment"}
-      description={`Times are in ${zone.replace(/_/g, " ")}.`}
+      description={t("Times are in {zone}.", { zone: zone.replace(/_/g, " ") })}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -106,17 +108,17 @@ export function AppointmentDialog({
       >
         {errors.form && (
           <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger sm:col-span-2">
-            {errors.form}
+            {t(errors.form)}
           </p>
         )}
         {appointment ? (
           <div className="rounded-xl bg-surface-2/60 p-3 text-sm sm:col-span-2">
             <Link href={`/contacts/details?id=${appointment.contact_id}`} className="font-medium text-primary hover:underline">
-              {appointment.contact_name ?? "Deleted contact"}
+              {appointment.contact_name ?? t("Deleted contact")}
             </Link>
             <p className="text-muted">
               {appointment.contact_phone}
-              {appointment.source === "link" ? " Booked from your booking page." : ""}
+              {appointment.source === "link" ? ` ${t("Booked from your booking page.")}` : ""}
             </p>
           </div>
         ) : (
@@ -124,7 +126,7 @@ export function AppointmentDialog({
             <Field label="Contact" required htmlFor="ap-contact" error={errors.contact_id} className="sm:col-span-2">
               <ContactPicker id="ap-contact" value={contact} onChange={setContact} />
             </Field>
-            <Field label="Service" htmlFor="ap-link" error={errors.scheduling_link_id} hint={service ? `${service.duration_minutes} minutes` : "30 minutes without a service"}>
+            <Field label="Service" htmlFor="ap-link" error={errors.scheduling_link_id} hint={service ? t("{n} minutes", { n: service.duration_minutes }) : "30 minutes without a service"}>
               <Select
                 id="ap-link"
                 value={link}

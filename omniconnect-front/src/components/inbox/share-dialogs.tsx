@@ -20,6 +20,7 @@ import { useDebounce } from "@/hooks/use-debounce"
 import { useMutate } from "@/hooks/use-mutate"
 import { cn, formatDate } from "@/lib/utils"
 import type { DiscountCode, Message, Product } from "@/types/models"
+import { T, useT } from "@/lib/i18n"
 
 interface Props {
   conversationId: string
@@ -35,6 +36,7 @@ function ProductPicker({ picked, onToggle, synced }: { picked: string[]; onToggl
   const currency = useStoreCurrency()
   const [search, setSearch] = useState("")
   const [stock, setStock] = useState<"all" | "in_stock">("all")
+  const t = useT()
   const term = useDebounce(search, 300)
   const params = { per_page: 50, search: term || undefined, is_active: "1", inventory: stock === "in_stock" ? stock : undefined }
   const q = useQuery({ queryKey: ["products", "share", params], queryFn: () => productsApi.list(params) })
@@ -71,7 +73,7 @@ function ProductPicker({ picked, onToggle, synced }: { picked: string[]; onToggl
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{p.name}</span>
                   <span className="block truncate text-xs text-muted">
-                    {missing ? "Not in your WhatsApp catalog yet" : [isOutOfStock(p) ? "Out of stock" : typeof p.stock === "number" && `${p.stock} in stock`, p.sku].filter(Boolean).join(" · ")}
+                    {missing ? t("Not in your WhatsApp catalog yet") : [isOutOfStock(p) ? t("Out of stock") : typeof p.stock === "number" && t("{n} in stock", { n: p.stock }), p.sku].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <span className="text-right text-sm tabular-nums">
@@ -136,6 +138,7 @@ export function SendCatalogDialog({ conversationId, onClose, onSent }: Props) {
   const [ids, setIds] = useState<string[]>([])
   const [body, setBody] = useState("Here's our catalog. Tap to browse and order right here.")
   const [footer, setFooter] = useState("")
+  const t = useT()
   const connected = !!catalog.data?.connected
   const send = useMutate(
     () => conversationsApi.sendCatalog(conversationId, { body: body.trim(), footer: footer.trim() || undefined, product_ids: mode === "some" ? ids : undefined }),
@@ -169,11 +172,11 @@ export function SendCatalogDialog({ conversationId, onClose, onSent }: Props) {
           title="No WhatsApp catalog connected"
           description={
             <>
-              Connect it under{" "}
+              <T>Connect it under</T>{" "}
               <Link href="/commerce/catalog" className="font-medium text-primary hover:underline">
-                Commerce, Catalog
+                <T>Commerce, Catalog</T>
               </Link>{" "}
-              first.
+              <T>first.</T>
             </>
           }
         />
@@ -183,7 +186,7 @@ export function SendCatalogDialog({ conversationId, onClose, onSent }: Props) {
           {mode === "some" && (
             <div className="space-y-2">
               <ProductPicker synced picked={ids} onToggle={(p) => setIds((v) => (v.includes(p.id) ? v.filter((x) => x !== p.id) : v.length < MAX_LIST ? [...v, p.id] : v))} />
-              {ids.length === MAX_LIST && <p className="text-xs text-muted">WhatsApp shows up to {MAX_LIST} products in one message.</p>}
+              {ids.length === MAX_LIST && <p className="text-xs text-muted">{t("WhatsApp shows up to {n} products in one message.", { n: MAX_LIST })}</p>}
             </div>
           )}
           <Field label="Message" htmlFor="catalog-body" required>
@@ -202,6 +205,7 @@ export function SendDiscountDialog({ conversationId, onClose, onSent, onInsert }
   const [creating, setCreating] = useState(false)
   const [picked, setPicked] = useState<DiscountCode | null>(null)
   const [note, setNote] = useState("")
+  const t = useT()
   const q = useQuery({ queryKey: ["discount-codes", "active"], queryFn: () => discountsApi.list({ state: "active", per_page: 50 }) })
   const send = useMutate(() => conversationsApi.sendDiscount(conversationId, { discount_code_id: picked!.id, note: note.trim() || undefined }), { onSuccess: onSent })
   const items = q.data?.items ?? []
@@ -254,7 +258,7 @@ export function SendDiscountDialog({ conversationId, onClose, onSent, onInsert }
               <button key={d.id} type="button" aria-pressed={picked?.id === d.id} onClick={() => setPicked(d)} className={row(picked?.id === d.id)}>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{d.code}</span>
-                  <span className="block text-xs text-muted">{d.expires_at ? `Until ${formatDate(d.expires_at, true)}` : "No end date"}</span>
+                  <span className="block text-xs text-muted">{d.expires_at ? t("Until {date}", { date: formatDate(d.expires_at, true) }) : t("No end date")}</span>
                   <span className="mt-1 flex flex-wrap gap-1 empty:hidden">
                     <DiscountStoreBadges d={d} />
                   </span>
@@ -276,6 +280,7 @@ export function SendFormDialog({ conversationId, onClose, onSent }: Props) {
   const [picked, setPicked] = useState("")
   const [body, setBody] = useState("Please fill in this short form.")
   const [button, setButton] = useState("Open form")
+  const t = useT()
   const q = useQuery({ queryKey: ["whatsapp-flows", "published"], queryFn: whatsappFlowsApi.published })
   const send = useMutate(() => conversationsApi.sendForm(conversationId, { whatsapp_flow_id: picked, body: body.trim(), button_text: button.trim() || undefined }), { onSuccess: onSent })
   return (
@@ -313,7 +318,7 @@ export function SendFormDialog({ conversationId, onClose, onSent }: Props) {
           )}
         </div>
         <Field label="Message" required>
-          <Textarea value={body} maxLength={1024} onChange={(e) => setBody(e.target.value)} aria-label="Form message" />
+          <Textarea value={body} maxLength={1024} onChange={(e) => setBody(e.target.value)} aria-label={t("Form message")} />
         </Field>
         <Field label="Button">
           <Input value={button} maxLength={30} onChange={(e) => setButton(e.target.value)} aria-label="Button text" />

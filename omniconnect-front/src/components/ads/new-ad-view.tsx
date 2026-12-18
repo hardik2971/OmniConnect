@@ -367,7 +367,7 @@ export function NewAdView() {
               {plan.sets.map((s, i) => (
                 <AdSetEditor
                   key={s.key}
-                  plan={plan}
+                  plan={full}
                   set={s}
                   index={i}
                   currency={currency}

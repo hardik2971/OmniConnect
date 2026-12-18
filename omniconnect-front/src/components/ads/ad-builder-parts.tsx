@@ -17,7 +17,8 @@ import { errorMessage } from "@/lib/http"
 import { countryOptions } from "@/lib/countries"
 import { T, translate, useI18n, useT } from "@/lib/i18n"
 import { formatNumber } from "@/lib/utils"
-import { CTA_LABELS, dailyFor, GOALS, newAd, utmFor, type AdForm, type Plan, type SetForm } from "@/components/ads/ad-builder-model"
+import { CTA_LABELS, dailyFor, GOALS, hasWhere, newAd, targetingOf, utmFor, type AdForm, type Plan, type SetForm } from "@/components/ads/ad-builder-model"
+import { CustomAudiencesFields, InterestsField, PlacementsField, PlacesField, SavedAudienceField } from "@/components/ads/ad-targeting"
 
 const AGES = Array.from({ length: 48 }, (_, i) => 18 + i)
 const MAX_IMAGE = 8 * 1024 * 1024
@@ -103,58 +104,67 @@ export function AdSetEditor({
             <Input id={id("budget")} type="number" inputMode="decimal" min={0.5} step="any" value={set.budget} onChange={(e) => onChange({ budget: e.target.value })} />
           </Field>
         )}
-        <Field label="Countries" htmlFor={id("countries")} required error={err(`${at}.countries`)} className="sm:col-span-2">
-          <Select id={id("countries")} value="" onChange={(e) => e.target.value && onChange({ countries: [...set.countries, e.target.value] })} disabled={set.countries.length >= 25}>
-            <option value="">Add a country…</option>
-            {options.filter((o) => !set.countries.includes(o.value)).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-          {set.countries.length > 0 && (
-            <ul className="mt-2 flex flex-wrap gap-1.5">
-              {set.countries.map((c) => {
-                const label = options.find((o) => o.value === c)?.label ?? c
-                return (
-                  <li key={c}>
-                    <button type="button" onClick={() => onChange({ countries: set.countries.filter((x) => x !== c) })} className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-strong" aria-label={t("Remove {name}", { name: label })}>
-                      {label} <X className="size-3" />
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </Field>
-        <Field label="Age" htmlFor={id("age")} error={err(`${at}.age_max`)}>
-          <div className="flex items-center gap-2">
-            <Select id={id("age")} aria-label="Youngest" value={set.age_min} onChange={(e) => onChange({ age_min: e.target.value })}>
-              {AGES.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </Select>
-            <span className="text-sm text-muted">
-              <T>to</T>
-            </span>
-            <Select aria-label="Oldest" value={set.age_max} onChange={(e) => onChange({ age_max: e.target.value })}>
-              {AGES.map((a) => (
-                <option key={a} value={a}>
-                  {a === 65 ? "65+" : a}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </Field>
-        <Field label="Gender" htmlFor={id("gender")}>
-          <Select id={id("gender")} value={set.gender} onChange={(e) => onChange({ gender: e.target.value as SetForm["gender"] })}>
-            <option value="all">Everyone</option>
-            <option value="women">Women</option>
-            <option value="men">Men</option>
-          </Select>
-        </Field>
+        <SavedAudienceField plan={plan} set={set} at={at} err={err} onChange={onChange} />
+        {!set.saved_audience_id && (
+          <>
+            <Field label="Countries" htmlFor={id("countries")} required={!set.locations.length} error={err(`${at}.countries`)} className="sm:col-span-2">
+              <Select id={id("countries")} value="" onChange={(e) => e.target.value && onChange({ countries: [...set.countries, e.target.value] })} disabled={set.countries.length >= 25}>
+                <option value="">Add a country…</option>
+                {options.filter((o) => !set.countries.includes(o.value)).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
+              {set.countries.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5">
+                  {set.countries.map((c) => {
+                    const label = options.find((o) => o.value === c)?.label ?? c
+                    return (
+                      <li key={c}>
+                        <button type="button" onClick={() => onChange({ countries: set.countries.filter((x) => x !== c) })} className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-strong" aria-label={t("Remove {name}", { name: label })}>
+                          {label} <X className="size-3" />
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </Field>
+            <PlacesField set={set} at={at} err={err} onChange={onChange} />
+            <Field label="Age" htmlFor={id("age")} error={err(`${at}.age_max`)}>
+              <div className="flex items-center gap-2">
+                <Select id={id("age")} aria-label="Youngest" value={set.age_min} onChange={(e) => onChange({ age_min: e.target.value })}>
+                  {AGES.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </Select>
+                <span className="text-sm text-muted">
+                  <T>to</T>
+                </span>
+                <Select aria-label="Oldest" value={set.age_max} onChange={(e) => onChange({ age_max: e.target.value })}>
+                  {AGES.map((a) => (
+                    <option key={a} value={a}>
+                      {a === 65 ? "65+" : a}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </Field>
+            <Field label="Gender" htmlFor={id("gender")}>
+              <Select id={id("gender")} value={set.gender} onChange={(e) => onChange({ gender: e.target.value as SetForm["gender"] })}>
+                <option value="all">Everyone</option>
+                <option value="women">Women</option>
+                <option value="men">Men</option>
+              </Select>
+            </Field>
+            <InterestsField set={set} at={at} err={err} onChange={onChange} />
+          </>
+        )}
+        <CustomAudiencesFields plan={plan} set={set} at={at} err={err} onChange={onChange} />
+        <PlacementsField plan={plan} set={set} at={at} err={err} onChange={onChange} />
       </CardBody>
     </Card>
   )
@@ -458,7 +468,9 @@ export function EstimateCard({ plan, set, index }: { plan: Plan; set: SetForm; i
         page_id: plan.page_id || undefined,
         pixel_id: plan.pixel_id || undefined,
         conversion_event: plan.objective === "sales" ? plan.conversion_event : undefined,
+        special_ad_category: plan.special && plan.special !== "NONE" ? plan.special : null,
         countries: set.countries,
+        ...targetingOf(set),
         age_min: Number(set.age_min),
         age_max: Number(set.age_max),
         gender: set.gender,
@@ -474,15 +486,15 @@ export function EstimateCard({ plan, set, index }: { plan: Plan; set: SetForm; i
         title="Estimated daily results"
         description={set.name || t("Ad set {n}", { n: String(index + 1) })}
         action={
-          <Button type="button" size="sm" variant="outline" loading={ask.isPending} disabled={!set.countries.length || !plan.account_id} onClick={() => ask.mutate(undefined)}>
+          <Button type="button" size="sm" variant="outline" loading={ask.isPending} disabled={!hasWhere(set) || !plan.account_id} onClick={() => ask.mutate(undefined)}>
             {ask.data ? "Check again" : "Estimate"}
           </Button>
         }
       />
       <CardBody className="text-sm">
-        {!set.countries.length ? (
+        {!hasWhere(set) ? (
           <p className="text-muted">
-            <T>Choose a country first.</T>
+            <T>Choose a country, a place or a saved audience first.</T>
           </p>
         ) : ask.error ? (
           <p className="text-danger">{errorMessage(ask.error)}</p>

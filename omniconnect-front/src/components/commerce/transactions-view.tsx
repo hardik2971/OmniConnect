@@ -14,11 +14,13 @@ import { paymentsApi } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatCurrency, formatDate, humanize } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { PaymentTransaction } from "@/types/models"
 
 const STATUSES = ["captured", "partially_refunded", "refunded", "disputed"]
 
 export function TransactionsView() {
+  const tr = useT()
   const provider = useProvider()
   const api = paymentsApi(provider)
   const connection = usePaymentConnection(provider)
@@ -51,7 +53,7 @@ export function TransactionsView() {
         onSearch={list.setSearch}
         searchPlaceholder="Search by payment ID, payer or customer"
         toolbar={
-          <Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-44">
+          <Select aria-label={tr("Status")} value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-44">
             <option value="">All statuses</option>
             {STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
           </Select>
@@ -77,14 +79,14 @@ export function TransactionsView() {
           {
             key: "customer",
             header: "Customer",
-            cell: (t) => t.contact?.name ?? t.payer_name ?? t.payer_email ?? t.vpa ?? <span className="text-muted">Unknown</span>,
+            cell: (t) => t.contact?.name ?? t.payer_name ?? t.payer_email ?? t.vpa ?? <span className="text-muted">{tr("Unknown")}</span>,
           },
           { key: "method", header: "Method", hideOnMobile: true, cell: (t) => (t.method ? <Badge>{humanize(t.method)}</Badge> : "—") },
           { key: "amount", header: "Amount", cell: (t) => <span className="font-medium tabular-nums">{money(t)}</span> },
           { key: "status", header: "Status", cell: (t) => <StatusBadge status={t.status} /> },
           {
             key: "refund",
-            header: <span className="sr-only">Refund</span>,
+            header: <span className="sr-only">{tr("Refund")}</span>,
             className: "text-right",
             cell: (t) =>
               t.status === "captured" || (provider === "razorpay" && t.status === "partially_refunded") ? (
@@ -95,7 +97,7 @@ export function TransactionsView() {
                   onClick={async () => {
                     if (
                       await confirm({
-                        title: `Refund ${money(t)}?`,
+                        title: tr("Refund {amount}?", { amount: money(t) }),
                         description: "The remaining amount goes back to the customer's original payment method.",
                         danger: true,
                         confirmLabel: "Refund",

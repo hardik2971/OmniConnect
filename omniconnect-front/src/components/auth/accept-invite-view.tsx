@@ -14,8 +14,10 @@ import { authApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { routeAfterAuth } from "@/lib/post-login"
 import { ROLE_LABELS } from "@/lib/rbac"
+import { T, translate, useT } from "@/lib/i18n"
 
 export function AcceptInviteView() {
+  const t = useT()
   const router = useRouter()
   const token = useSearchParams().get("token") ?? ""
   const invite = useQuery({ queryKey: ["invitation", token], queryFn: () => authApi.invitation(token), enabled: !!token })
@@ -38,9 +40,9 @@ export function AcceptInviteView() {
   const accept = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!inv.user_exists) {
-      if (name.trim().length < 2) return toast.error("Enter your name")
+      if (name.trim().length < 2) return toast.error(translate("Enter your name"))
       if (password.length < 8 || !/[a-z]/i.test(password) || !/\d/.test(password))
-        return toast.error("Use a password of 8+ characters with at least one letter and one number")
+        return toast.error(translate("Use a password of 8+ characters with at least one letter and one number"))
     }
     setBusy(true)
     try {
@@ -59,11 +61,13 @@ export function AcceptInviteView() {
         <MailCheck className="size-6" />
       </div>
       <AuthHeading
-        title={`Join ${inv.business_name}`}
+        title={t("Join {business}", { business: inv.business_name })}
         subtitle={
           <>
-            {inv.inviter_name ? `${inv.inviter_name} invited you` : "You've been invited"} as{" "}
-            {(inv.roles ?? []).map((r) => ROLE_LABELS[r] ?? r).join(", ") || "a member"}.
+            {t(inv.inviter_name ? "{name} invited you as {roles}." : "You've been invited as {roles}.", {
+              name: inv.inviter_name ?? "",
+              roles: (inv.roles ?? []).map((r) => t(ROLE_LABELS[r] ?? r)).join(", ") || t("a member"),
+            })}
           </>
         }
       />
@@ -82,7 +86,7 @@ export function AcceptInviteView() {
           </>
         )}
         {inv.user_exists && (
-          <p className="text-sm text-muted">You already have an OmniConnect account with this email. Accepting adds this workspace to it.</p>
+          <p className="text-sm text-muted"><T>You already have an OmniConnect account with this email. Accepting adds this workspace to it.</T></p>
         )}
         <Button type="submit" size="lg" className="w-full" loading={busy}>
           Accept invitation

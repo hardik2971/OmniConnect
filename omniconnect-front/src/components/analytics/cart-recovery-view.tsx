@@ -15,13 +15,14 @@ import { AnalyticsNav, RangeSelect, rangeParams, type AnalyticsRange } from "@/c
 import { ShopifyConnectionCard, useShopifyStatus } from "@/components/commerce/shopify-shared"
 import { shopifyApi } from "@/api/commerce.api"
 import { formatCurrency, formatNumber, formatPercent, timeAgo } from "@/lib/utils"
+import { T, useT } from "@/lib/i18n"
 
 function Step({ label, value, of }: { label: string; value: number; of: number }) {
   const share = of ? (value / of) * 100 : 0
   return (
     <li>
       <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
-        <span>{label}</span>
+        <span><T>{label}</T></span>
         <span className="tabular-nums">
           <span className="font-medium">{formatNumber(value)}</span> <span className="text-muted">({formatPercent(share)})</span>
         </span>
@@ -32,6 +33,7 @@ function Step({ label, value, of }: { label: string; value: number; of: number }
 }
 
 export function CartRecoveryView() {
+  const t = useT()
   const status = useShopifyStatus()
   const connected = !!status.data?.connected
   const [range, setRange] = useState<AnalyticsRange>("30d")
@@ -55,7 +57,7 @@ export function CartRecoveryView() {
       ) : (
         <>
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="Abandoned carts" value={s?.carts.total} hint={s ? `Worth ${cash(s.abandoned_value ?? 0)}` : undefined} loading={stats.isLoading} icon={<ShoppingCart />} />
+            <StatCard label="Abandoned carts" value={s?.carts.total} hint={s ? t("Worth {amount}", { amount: cash(s.abandoned_value ?? 0) }) : undefined} loading={stats.isLoading} icon={<ShoppingCart />} />
             <StatCard label="Reminders sent" value={s?.carts.reminded} loading={stats.isLoading} icon={<Send />} tone="info" />
             <StatCard label="Recovered" value={s?.carts.recovered} loading={stats.isLoading} icon={<Undo2 />} tone="accent" />
             <StatCard label="Recovered revenue" value={s?.recovered_revenue} format={cash} loading={stats.isLoading} icon={<Wallet />} tone="warning" />
@@ -82,7 +84,7 @@ export function CartRecoveryView() {
                 title="Latest carts"
                 action={
                   <Link href="/commerce/abandoned-carts" className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
-                    All carts <ArrowRight className="size-3.5" />
+                    {t("All carts")} <ArrowRight className="size-3.5" />
                   </Link>
                 }
               />
@@ -98,7 +100,7 @@ export function CartRecoveryView() {
                     {carts.data.items.map((c) => (
                       <li key={c.id} className="flex items-center gap-3 py-2.5 text-sm">
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">{c.customer_name ?? "Guest"}</span>
+                          <span className="block truncate font-medium">{c.customer_name ?? t("Guest")}</span>
                           <span className="block text-xs text-muted">{timeAgo(c.created_at)}</span>
                         </span>
                         <span className="tabular-nums">{formatCurrency(Number(c.total_price ?? 0), (c.currency || currency).toUpperCase())}</span>

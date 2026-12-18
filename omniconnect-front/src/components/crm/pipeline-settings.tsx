@@ -11,6 +11,7 @@ import { confirm } from "@/components/shared/confirm"
 import { TintDot, TintPicker } from "@/components/crm/crm-shared"
 import { useMutate } from "@/hooks/use-mutate"
 import type { Pipeline, PipelineStage, Tint } from "@/types/crm"
+import { useT } from "@/lib/i18n"
 
 const KEYS = [["pipelines"], ["pipeline-board"], ["pipeline-stats"], ["deals"]]
 
@@ -38,6 +39,7 @@ function StageRow({
   const [probability, setProbability] = useState(String(stage.probability))
   const [rotting, setRotting] = useState(stage.rotting_days ? String(stage.rotting_days) : "")
   const [moveTo, setMoveTo] = useState("")
+  const t = useT()
   const save = useMutate((b: StageBody) => pipelinesApi.updateStage(stage.id, b), { success: "Stage saved", invalidate: KEYS, onSuccess: onToggle })
   const remove = useMutate(() => pipelinesApi.removeStage(stage.id, moveTo || undefined), { success: "Stage deleted", invalidate: KEYS })
   const isOpen = stage.type === "open"
@@ -49,11 +51,11 @@ function StageRow({
         <button type="button" onClick={onToggle} aria-expanded={open} className="min-w-0 flex-1 truncate py-1 text-left text-sm font-medium hover:text-primary">
           {stage.name}
         </button>
-        {isOpen ? <span className="text-xs tabular-nums text-muted">{stage.probability}%</span> : <Badge tone={stage.type === "won" ? "success" : "danger"}>{stage.type === "won" ? "Won" : "Lost"}</Badge>}
-        <Button variant="ghost" size="icon-sm" aria-label={`Move ${stage.name} up`} disabled={first} onClick={() => onMove(-1)}>
+        {isOpen ? <span className="text-xs tabular-nums text-muted">{stage.probability}%</span> : <Badge tone={stage.type === "won" ? "success" : "danger"}>{stage.type === "won" ? t("Won") : t("Lost")}</Badge>}
+        <Button variant="ghost" size="icon-sm" aria-label={t("Move {name} up", { name: stage.name })} disabled={first} onClick={() => onMove(-1)}>
           <ArrowUp />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label={`Move ${stage.name} down`} disabled={last} onClick={() => onMove(1)}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("Move {name} down", { name: stage.name })} disabled={last} onClick={() => onMove(1)}>
           <ArrowDown />
         </Button>
       </div>
@@ -80,7 +82,7 @@ function StageRow({
           <div className="flex flex-wrap items-center gap-2">
             {canDelete && (
               <>
-                <Select aria-label="Move deals to" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} className="h-8 w-52 text-[13px]">
+                <Select aria-label={t("Move deals to")} value={moveTo} onChange={(e) => setMoveTo(e.target.value)} className="h-8 w-52 text-[13px]">
                   <option value="">Move its deals to…</option>
                   {others.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -94,7 +96,7 @@ function StageRow({
                   className="text-danger hover:bg-danger-soft hover:text-danger"
                   loading={remove.isPending}
                   onClick={async () => {
-                    if (await confirm({ title: `Delete the stage “${stage.name}”?`, danger: true, confirmLabel: "Delete stage" })) remove.mutate(undefined)
+                    if (await confirm({ title: t("Delete the stage “{name}”?", { name: stage.name }), danger: true, confirmLabel: "Delete stage" })) remove.mutate(undefined)
                   }}
                 >
                   <Trash2 /> Delete
@@ -128,6 +130,7 @@ export function PipelineSettings({ pipeline, onClose, onDeleted }: { pipeline: P
   const [name, setName] = useState(pipeline.name)
   const [openId, setOpenId] = useState<string | null>(null)
   const [newStage, setNewStage] = useState("")
+  const t = useT()
   const rename = useMutate((n: string) => pipelinesApi.update(pipeline.id, { name: n }), { success: "Pipeline renamed", invalidate: [["pipelines"]] })
   const makeDefault = useMutate(() => pipelinesApi.update(pipeline.id, { is_default: true }), { success: "Default pipeline changed", invalidate: [["pipelines"]] })
   const remove = useMutate(() => pipelinesApi.remove(pipeline.id), {
@@ -167,7 +170,7 @@ export function PipelineSettings({ pipeline, onClose, onDeleted }: { pipeline: P
           </Button>
         </form>
         <div>
-          <p className="mb-2 text-[13px] font-medium">Stages</p>
+          <p className="mb-2 text-[13px] font-medium">{t("Stages")}</p>
           <ul className="space-y-2">
             {stages.map((s, i) => (
               <StageRow
@@ -198,7 +201,7 @@ export function PipelineSettings({ pipeline, onClose, onDeleted }: { pipeline: P
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
           {pipeline.is_default ? (
-            <Badge tone="primary">Default pipeline</Badge>
+            <Badge tone="primary">{t("Default pipeline")}</Badge>
           ) : (
             <>
               <Button variant="outline" size="sm" loading={makeDefault.isPending} onClick={() => makeDefault.mutate(undefined)}>
@@ -209,7 +212,7 @@ export function PipelineSettings({ pipeline, onClose, onDeleted }: { pipeline: P
                 size="sm"
                 className="ml-auto text-danger hover:bg-danger-soft hover:text-danger"
                 onClick={async () => {
-                  if (await confirm({ title: `Delete “${pipeline.name}”?`, description: "Only an empty pipeline can be deleted.", danger: true, confirmLabel: "Delete pipeline" }))
+                  if (await confirm({ title: t("Delete “{name}”?", { name: pipeline.name }), description: "Only an empty pipeline can be deleted.", danger: true, confirmLabel: "Delete pipeline" }))
                     remove.mutate(undefined)
                 }}
               >

@@ -13,8 +13,10 @@ import { authApi } from "@/api/auth.api"
 import { errorMessage } from "@/lib/http"
 import { routeAfterAuth } from "@/lib/post-login"
 import { useAuthStore } from "@/store/auth-store"
+import { T, translate, useT } from "@/lib/i18n"
 
 export function VerifyView() {
+  const t = useT()
   const router = useRouter()
   const params = useSearchParams()
   const method = params.get("method") === "totp" ? "totp" : "email"
@@ -45,7 +47,7 @@ export function VerifyView() {
   const resend = async () => {
     try {
       await authApi.resend2faEmail({ challenge_token: challenge ?? undefined, email: email ?? undefined })
-      toast.success("A new code is on its way")
+      toast.success(translate("A new code is on its way"))
     } catch (err) {
       toast.error(errorMessage(err))
     }
@@ -63,7 +65,7 @@ export function VerifyView() {
             ? "Enter one of the recovery codes you saved when two-step verification was turned on."
             : method === "totp"
               ? "Enter the 6-digit code from your authenticator app."
-              : `Enter the 6-digit code we emailed${email ? ` to ${email}` : ""}.`
+              : email ? t("Enter the 6-digit code we emailed to {email}.", { email }) : "Enter the 6-digit code we emailed."
         }
       />
       <form onSubmit={verify} className="space-y-5">
@@ -82,19 +84,19 @@ export function VerifyView() {
           Verify
         </Button>
         <button type="button" onClick={() => setUseRecovery(!useRecovery)} className="w-full text-center text-sm font-medium text-primary hover:underline">
-          {useRecovery ? "Use a verification code instead" : "Use a recovery code"}
+          {t(useRecovery ? "Use a verification code instead" : "Use a recovery code")}
         </button>
       </form>
       <div className="mt-6 flex items-center justify-between text-sm">
         {method === "email" ? (
           <button onClick={resend} className="font-medium text-primary hover:underline">
-            Resend code
+            <T>Resend code</T>
           </button>
         ) : (
           <span />
         )}
         <Link href="/signin" className="text-muted hover:text-fg">
-          Use another account
+          <T>Use another account</T>
         </Link>
       </div>
     </>

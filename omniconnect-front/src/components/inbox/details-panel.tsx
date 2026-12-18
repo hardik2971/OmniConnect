@@ -23,16 +23,19 @@ import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import { CHANNELS, channelOf } from "@/lib/channels"
 import { errorMessage } from "@/lib/http"
 import { contactName, contactPhone } from "@/components/inbox/inbox-utils"
+import { saveContact } from "@/components/contacts/number-change"
 import { formatCurrency, formatDate, humanize, timeAgo } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
+import { useT } from "@/lib/i18n"
 import { LIFECYCLE } from "@/components/contacts/lifecycle"
 import type { Contact, Conversation, LifecycleStage } from "@/types/models"
 
 function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  const t = useT()
   return (
     <section className="border-b border-border px-4 py-4">
       <div className="mb-2.5 flex items-center justify-between">
-        <h3 className="font-sans text-[13px] font-semibold text-fg">{title}</h3>
+        <h3 className="font-sans text-[13px] font-semibold text-fg">{t(title)}</h3>
         {action}
       </div>
       {children}
@@ -68,6 +71,7 @@ const STORE: Record<string, string> = { shopify: "Shopify", woocommerce: "WooCom
 /** This customer's latest orders from every store, and carts they left open. */
 function ContactOrders({ contactId }: { contactId: string }) {
   const q = useQuery({ queryKey: ["contacts", contactId, "commerce"], queryFn: () => contactsApi.commerce(contactId) })
+  const t = useT()
   const { orders = [], carts = [] } = q.data ?? {}
   if (!orders.length && !carts.length) return null
   const cash = (total: string | null, currency: string | null) => formatCurrency(Number(total ?? 0), currency ?? "INR")
@@ -77,14 +81,14 @@ function ContactOrders({ contactId }: { contactId: string }) {
         {carts.map((c) => (
           <li key={c.id} className="flex items-center gap-2 rounded-lg bg-warning-soft px-2.5 py-2 text-[13px]">
             <span className="min-w-0 flex-1">
-              <span className="block font-medium text-warning">Open cart</span>
+              <span className="block font-medium text-warning">{t("Open cart")}</span>
               <span className="block truncate text-xs text-muted">
-                {c.items} item{c.items === 1 ? "" : "s"}, {timeAgo(c.date)}
+                {t(c.items === 1 ? "{n} item" : "{n} items", { n: c.items })}, {timeAgo(c.date)}
                 {c.recovery_url && (
                   <>
                     {", "}
                     <a href={c.recovery_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                      open
+                      {t("open")}
                     </a>
                   </>
                 )}
@@ -107,11 +111,12 @@ function ContactOrders({ contactId }: { contactId: string }) {
   )
 }
 
-/** Edit the contact's name, email and stage, and mute their alerts, without leaving the chat. */
+/** Edit the contact's name, email, number and stage, and mute their alerts, without leaving the chat. */
 function ContactEditor({ contactId, conversationId }: { contactId: string; conversationId: string }) {
   const q = useQuery({ queryKey: ["contact", contactId], queryFn: () => contactsApi.get(contactId) })
+  const t = useT()
   const invalidate = [["contacts"], ["contact", contactId], ["conversations"], ["conversation", conversationId]]
-  const save = useMutate((body: Partial<ContactBody>) => contactsApi.update(contactId, body), { success: "Contact saved", invalidate })
+  const save = useMutate((body: Partial<ContactBody>) => saveContact(contactId, body), { success: "Contact saved", invalidate })
   const mute = useMutate((is_muted: boolean) => contactsApi.update(contactId, { is_muted }), {
     success: (c) => (c.is_muted ? "Alerts for this contact are off" : "Alerts for this contact are on"),
     invalidate,
@@ -126,7 +131,7 @@ function ContactEditor({ contactId, conversationId }: { contactId: string; conve
             variant="ghost"
             size="sm"
             loading={mute.isPending}
-            title={c.is_muted ? "Alerts for this contact are off" : "Stop alerts for this contact's messages"}
+            title={t(c.is_muted ? "Alerts for this contact are off" : "Stop alerts for this contact's messages")}
             onClick={() => mute.mutate(!c.is_muted)}
           >
             {!mute.isPending && (c.is_muted ? <BellRing /> : <BellOff />)} {c.is_muted ? "Unmute" : "Mute"}
@@ -151,8 +156,18 @@ function ContactForm({ contact, saving, onSave }: { contact: Contact; saving: bo
   const [name, setName] = useState(contact.name ?? "")
   const [email, setEmail] = useState(contact.email ?? "")
   const [stage, setStage] = useState<LifecycleStage | "">(contact.lifecycle_stage ?? "")
+  const [countryCode, setCountryCode] = useState(contact.country_code ?? "")
+  const [number, setNumber] = useState(contact.contact_no ?? "")
+  const t = useT()
+  // Members who only see masked numbers can't change them (the API refuses too).
+  const masked = (contact.contact_no ?? "").includes("*")
+  const digits = (v: string) => v.replace(/\D/g, "")
   const changes: Partial<ContactBody> = {}
   if (name.trim() && name.trim() !== contact.name) changes.name = name.trim()
+  if (!masked && digits(number) && (digits(number) !== digits(contact.contact_no ?? "") || digits(countryCode) !== digits(contact.country_code ?? ""))) {
+    changes.country_code = digits(countryCode)
+    changes.contact_no = digits(number)
+  }
   if (email.trim() !== (contact.email ?? "")) changes.email = email.trim() || null
   if (stage && stage !== contact.lifecycle_stage) changes.lifecycle_stage = stage
   const dirty = Object.keys(changes).length > 0
@@ -166,7 +181,30 @@ function ContactForm({ contact, saving, onSave }: { contact: Contact; saving: bo
     >
       <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Contact name" maxLength={255} className="h-9 text-[13px]" />
       <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Contact email" maxLength={255} className="h-9 text-[13px]" />
-      <Select aria-label="Lifecycle stage" value={stage} onChange={(e) => setStage(e.target.value as LifecycleStage | "")} className="h-9">
+      <div className="flex gap-2">
+        <Input
+          value={countryCode}
+          onChange={(e) => setCountryCode(e.target.value)}
+          placeholder="91"
+          aria-label={t("Country code")}
+          inputMode="numeric"
+          maxLength={6}
+          disabled={masked}
+          className="h-9 w-16 text-[13px]"
+        />
+        <Input
+          type="tel"
+          value={number}
+          onChange={(e) => setNumber(e.target.value)}
+          placeholder={t("Phone number")}
+          aria-label={t("Phone number")}
+          maxLength={32}
+          disabled={masked}
+          title={masked ? t("Numbers are hidden for your role") : undefined}
+          className="h-9 min-w-0 flex-1 text-[13px]"
+        />
+      </div>
+      <Select aria-label={t("Lifecycle stage")} value={stage} onChange={(e) => setStage(e.target.value as LifecycleStage | "")} className="h-9">
         {/* The API can't clear a stage once set, so "Not set" is only shown while empty. */}
         {!contact.lifecycle_stage && <option value="">No lifecycle stage</option>}
         {Object.entries(LIFECYCLE).map(([v, s]) => (
@@ -191,6 +229,7 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
   const tagOptions = useQuery({ queryKey: ["conversation-tags", "all"], queryFn: () => conversationTagsApi.list({ per_page: 100 }) })
   const notes = useQuery({ queryKey: ["notes", id], queryFn: () => conversationNotesApi.forConversation(id) })
   const qc = useQueryClient()
+  const t = useT()
   // Hidden when no AI provider is configured on the server (from /auth/me features).
   const aiEnabled = useAiEnabled()
   const summary = useQuery({ queryKey: ["ai-summary", id], queryFn: () => conversationsApi.aiSummary(id), enabled: false, retry: false })
@@ -227,7 +266,7 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
         </div>
         {conversation.contact_id && (
           <Link href={`/contacts/details?id=${conversation.contact_id}`} className="text-xs font-medium text-primary hover:underline">
-            <UserRound className="mr-1 inline size-3" /> Open contact
+            <UserRound className="mr-1 inline size-3" /> {t("Open contact")}
           </Link>
         )}
       </div>
@@ -237,7 +276,7 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
       <Section title="Assignment">
         <div className="space-y-2">
           <Select
-            aria-label="Assign to agent"
+            aria-label={t("Assign to agent")}
             value={conversation.assignee_id ?? ""}
             onChange={(e) => assign.mutate({ assignee_id: e.target.value || null, team_id: conversation.team_id })}
             className="h-9"
@@ -250,15 +289,15 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
             ))}
           </Select>
           <Select
-            aria-label="Assign to team"
+            aria-label={t("Assign to team")}
             value={conversation.team_id ?? ""}
             onChange={(e) => assign.mutate({ assignee_id: conversation.assignee_id, team_id: e.target.value || null })}
             className="h-9"
           >
             <option value="">No team</option>
-            {teams.data?.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
+            {teams.data?.map((tm) => (
+              <option key={tm.id} value={tm.id}>
+                {tm.name}
               </option>
             ))}
           </Select>
@@ -268,13 +307,13 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
       {aiEnabled && (
         <Section
           title="AI replies"
-          action={<Switch label="AI replies" checked={!!conversation.ai_agent_active} disabled={setAi.isPending} onCheckedChange={(v) => setAi.mutate({ ai_agent_active: v })} />}
+          action={<Switch label={t("AI replies")} checked={!!conversation.ai_agent_active} disabled={setAi.isPending} onCheckedChange={(v) => setAi.mutate({ ai_agent_active: v })} />}
         >
           {conversation.ai_agent_active && (
             <AiBotSelect className="mb-2 h-9" value={conversation.ai_chatbot_id} disabled={setAi.isPending} onChange={(botId) => setAi.mutate({ ai_agent_active: true, ai_chatbot_id: botId })} />
           )}
           <p className="text-[13px] text-muted">
-            {conversation.ai_agent_active ? "The AI agent answers this customer. It stops when someone on your team replies." : "Let the AI agent answer new messages in this chat."}
+            {t(conversation.ai_agent_active ? "The AI agent answers this customer. It stops when someone on your team replies." : "Let the AI agent answer new messages in this chat.")}
           </p>
         </Section>
       )}
@@ -286,8 +325,8 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
         <ChipInput
           value={conversation.tags ?? []}
           onChange={(tags) => setTags.mutate(tags)}
-          placeholder="Add a tag"
-          suggestions={tagOptions.data?.items.map((t) => t.name)}
+          placeholder={t("Add a tag")}
+          suggestions={tagOptions.data?.items.map((tg) => tg.name)}
         />
       </Section>
 
@@ -315,7 +354,7 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
           </Button>
         )}
         {summary.error ? (
-          <p className="mt-2 text-xs text-danger">{isAiUnavailable(summary.error) ? AI_NOT_CONFIGURED : errorMessage(summary.error, "Couldn't summarise right now.")}</p>
+          <p className="mt-2 text-xs text-danger">{t(isAiUnavailable(summary.error) ? AI_NOT_CONFIGURED : errorMessage(summary.error, "Couldn't summarise right now."))}</p>
         ) : null}
       </Section>
       )}
@@ -339,9 +378,9 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
               <p className="whitespace-pre-wrap">{n.body}</p>
               <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted">
                 <span>
-                  {n.author?.name ?? "Team"}, {timeAgo(n.created_at)}
+                  {n.author?.name ?? t("Team")}, {timeAgo(n.created_at)}
                 </span>
-                <button aria-label="Delete note" className="opacity-0 transition-opacity group-hover:opacity-100" onClick={() => delNote.mutate(n.id)}>
+                <button aria-label={t("Delete note")} className="opacity-0 transition-opacity group-hover:opacity-100" onClick={() => delNote.mutate(n.id)}>
                   <Trash2 className="size-3.5 hover:text-danger" />
                 </button>
               </div>
@@ -352,19 +391,19 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
 
       <Section title="Conversation">
         <dl className="grid grid-cols-2 gap-y-2 text-[13px]">
-          <dt className="text-muted">Started</dt>
+          <dt className="text-muted">{t("Started")}</dt>
           <dd className="text-right">{formatDate(conversation.created_at)}</dd>
-          <dt className="text-muted">Last customer message</dt>
+          <dt className="text-muted">{t("Last customer message")}</dt>
           <dd className="text-right">{conversation.last_inbound_at ? timeAgo(conversation.last_inbound_at) : "—"}</dd>
-          <dt className="text-muted">Channel</dt>
+          <dt className="text-muted">{t("Channel")}</dt>
           <dd className="text-right">{CHANNELS[channel].label}</dd>
           {channel === "webchat" ? (
             <>
-              <dt className="text-muted">Last on your site</dt>
+              <dt className="text-muted">{t("Last on your site")}</dt>
               <dd className="text-right">{conversation.web_visitor?.last_seen_at ? timeAgo(conversation.web_visitor.last_seen_at) : "—"}</dd>
               {conversation.web_visitor?.page_url && (
                 <>
-                  <dt className="text-muted">Page</dt>
+                  <dt className="text-muted">{t("Page")}</dt>
                   <dd className="min-w-0 text-right">
                     <a href={conversation.web_visitor.page_url} target="_blank" rel="noreferrer" className="block truncate text-primary hover:underline" title={conversation.web_visitor.page_url}>
                       {conversation.web_visitor.page_url.replace(/^https?:\/\//, "")}
@@ -375,8 +414,8 @@ export function DetailsPanel({ conversation }: { conversation: Conversation }) {
             </>
           ) : (
             <>
-              <dt className="text-muted">Reply window</dt>
-              <dd className="text-right">{conversation.window_state === "open" || (!conversation.is_expired && conversation.window_state !== "expired") ? "Open" : "Closed"}</dd>
+              <dt className="text-muted">{t("Reply window")}</dt>
+              <dd className="text-right">{conversation.window_state === "open" || (!conversation.is_expired && conversation.window_state !== "expired") ? t("Open") : t("Closed")}</dd>
             </>
           )}
         </dl>

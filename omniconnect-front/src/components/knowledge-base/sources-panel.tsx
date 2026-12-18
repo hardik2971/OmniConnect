@@ -14,6 +14,7 @@ import { DataTable } from "@/components/shared/data-table"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { cn, formatDate, formatNumber } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { KnowledgeChunk, KnowledgeMatch, KnowledgeSource } from "@/types/ai"
 
 const TYPES = {
@@ -23,6 +24,7 @@ const TYPES = {
 }
 
 function AddSource({ kbId, onClose }: { kbId: string; onClose: () => void }) {
+  const t = useT()
   const [type, setType] = useState<KnowledgeSource["type"]>("file")
   const [name, setName] = useState("")
   const [file, setFile] = useState<File | null>(null)
@@ -80,9 +82,9 @@ function AddSource({ kbId, onClose }: { kbId: string; onClose: () => void }) {
             className={cn("flex cursor-pointer flex-col items-center gap-1 rounded-xl border border-dashed p-6 text-center text-sm focus-within:border-primary", over ? "border-primary bg-primary-soft" : "border-border hover:bg-surface-2/60")}
           >
             <FileText className="size-6 text-muted" />
-            <span className="max-w-full truncate font-medium">{file ? file.name : "Choose a file or drop it here"}</span>
-            <span className="text-[13px] text-muted">Word, text, Markdown, CSV, JSON or PDF, up to 10 MB</span>
-            <input type="file" aria-label="File" className="sr-only" accept=".txt,.md,.csv,.json,.docx,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <span className="max-w-full truncate font-medium">{file ? file.name : t("Choose a file or drop it here")}</span>
+            <span className="text-[13px] text-muted">{t("Word, text, Markdown, CSV, JSON or PDF, up to 10 MB")}</span>
+            <input type="file" aria-label={t("File")} className="sr-only" accept=".txt,.md,.csv,.json,.docx,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </label>
         )}
         {type === "url" && (
@@ -130,6 +132,7 @@ function SourceText({ source, onClose }: { source: KnowledgeSource; onClose: () 
 
 /** Files, pages and sheets of one knowledge base. */
 export function SourcesPanel({ kbId }: { kbId: string }) {
+  const t = useT()
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<KnowledgeSource | null>(null)
   const list = useList<KnowledgeSource>(["knowledge-bases", kbId, "sources"], (p) => knowledgeSourcesApi.list(kbId, p), { pollWhile: (rows) => rows.some((s) => s.status === "pending") })
@@ -166,7 +169,7 @@ export function SourcesPanel({ kbId }: { kbId: string }) {
             className: "w-16",
             cell: (s) => (
               <span onClick={(e) => e.stopPropagation()}>
-                <Switch label={`Use ${s.name}`} checked={s.is_active} onCheckedChange={() => toggle.mutate(s)} />
+                <Switch label={t("Use {name}", { name: s.name })} checked={s.is_active} onCheckedChange={() => toggle.mutate(s)} />
               </span>
             ),
           },
@@ -181,7 +184,7 @@ export function SourcesPanel({ kbId }: { kbId: string }) {
                   <div className="min-w-0">
                     <p className="max-w-64 truncate font-medium sm:max-w-sm">{s.name}</p>
                     <p className="text-[13px] text-muted">
-                      {TYPES[s.type].label}, {formatNumber(s.chunks_count)} {s.chunks_count === 1 ? "part" : "parts"}
+                      {t(TYPES[s.type].label)}, {s.chunks_count === 1 ? t("1 part") : t("{count} parts", { count: formatNumber(s.chunks_count) })}
                     </p>
                   </div>
                 </div>
@@ -194,29 +197,29 @@ export function SourcesPanel({ kbId }: { kbId: string }) {
             cell: (s) =>
               s.status === "failed" ? (
                 <div>
-                  <Badge tone="danger">Not read</Badge>
+                  <Badge tone="danger">{t("Not read")}</Badge>
                   <p className="mt-1 line-clamp-2 max-w-60 text-xs text-muted">{s.error}</p>
                 </div>
               ) : (
-                <Badge tone={s.status === "indexed" ? "success" : "warning"}>{s.status === "indexed" ? "Ready" : "Reading…"}</Badge>
+                <Badge tone={s.status === "indexed" ? "success" : "warning"}>{s.status === "indexed" ? t("Ready") : t("Reading…")}</Badge>
               ),
           },
           { key: "at", header: "Last read", hideOnMobile: true, cell: (s) => <span className="text-muted">{s.indexed_at ? formatDate(s.indexed_at, true) : "—"}</span> },
           {
             key: "actions",
-            header: <span className="sr-only">Actions</span>,
+            header: <span className="sr-only">{t("Actions")}</span>,
             className: "w-24 text-right",
             cell: (s) => (
               <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
-                <Button variant="ghost" size="icon-sm" aria-label={`Read ${s.name} again`} disabled={reindex.isPending} onClick={() => reindex.mutate(s.id)}>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Read {name} again", { name: s.name })} disabled={reindex.isPending} onClick={() => reindex.mutate(s.id)}>
                   <RefreshCw />
                 </Button>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`Delete ${s.name}`}
+                  aria-label={t("Delete {name}", { name: s.name })}
                   onClick={async () => {
-                    if (await confirm({ title: `Delete “${s.name}”?`, description: "The AI agents stop using its text.", danger: true, confirmLabel: "Delete" })) remove.mutate(s.id)
+                    if (await confirm({ title: t("Delete “{name}”?", { name: s.name }), description: "The AI agents stop using its text.", danger: true, confirmLabel: "Delete" })) remove.mutate(s.id)
                   }}
                 >
                   <Trash2 />
@@ -234,6 +237,7 @@ export function SourcesPanel({ kbId }: { kbId: string }) {
 
 /** Shows which knowledge a question finds, best match first. */
 export function KnowledgeTest({ kbId }: { kbId: string }) {
+  const t = useT()
   const [q, setQ] = useState("")
   const [limit, setLimit] = useState(3)
   const [found, setFound] = useState<KnowledgeMatch[] | null>(null)
@@ -250,10 +254,10 @@ export function KnowledgeTest({ kbId }: { kbId: string }) {
         <div className="min-w-52 flex-1">
           <Input icon={<Search />} value={q} maxLength={500} onChange={(e) => setQ(e.target.value)} placeholder="How long does a refund take?" aria-label="Question to look up" />
         </div>
-        <Select aria-label="Number of matches" value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="w-32">
+        <Select aria-label={t("Number of matches")} value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="w-32">
           {[3, 5, 10].map((n) => (
             <option key={n} value={n}>
-              Top {n}
+              {t("Top {n}", { n })}
             </option>
           ))}
         </Select>
@@ -261,15 +265,15 @@ export function KnowledgeTest({ kbId }: { kbId: string }) {
           Search
         </Button>
       </form>
-      <p className="text-[13px] text-muted">The search matches words, not meaning. If an answer is missing here, add the words your customers use.</p>
-      {found?.length === 0 && <p className="rounded-xl bg-surface-2/60 px-4 py-6 text-center text-sm text-muted">Nothing here matches that question.</p>}
+      <p className="text-[13px] text-muted">{t("The search matches words, not meaning. If an answer is missing here, add the words your customers use.")}</p>
+      {found?.length === 0 && <p className="rounded-xl bg-surface-2/60 px-4 py-6 text-center text-sm text-muted">{t("Nothing here matches that question.")}</p>}
       <ul className="space-y-2">
         {found?.map((m, i) => (
           <li key={m.id} className="rounded-xl border border-border bg-surface p-4">
             <p className="flex items-center gap-2 text-sm font-medium">
               <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary-soft text-[11px] text-primary-strong">{i + 1}</span>
-              <span className="min-w-0 truncate">{m.title || "Untitled"}</span>
-              <Badge className="ml-auto">{m.kind === "entry" ? "Question and answer" : "Source"}</Badge>
+              <span className="min-w-0 truncate">{m.title || t("Untitled")}</span>
+              <Badge className="ml-auto">{m.kind === "entry" ? t("Question and answer") : t("Source")}</Badge>
             </p>
             <p className="mt-1.5 line-clamp-6 whitespace-pre-wrap text-[13px] text-muted">{m.content}</p>
           </li>

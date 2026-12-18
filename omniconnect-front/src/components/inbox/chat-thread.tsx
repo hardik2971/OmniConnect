@@ -29,6 +29,7 @@ import { canAccess } from "@/lib/rbac"
 import { cn, downloadBlob, uid } from "@/lib/utils"
 import { onRealtime } from "@/providers/realtime"
 import { useAuthStore } from "@/store/auth-store"
+import { useT } from "@/lib/i18n"
 import type { Paginated } from "@/types/api"
 import type { Conversation, Message, UploadedMedia } from "@/types/models"
 
@@ -51,6 +52,7 @@ export function ChatThread({
   const [pending, setPending] = useState<Message[]>([])
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const t = useT()
   /** Teammate currently typing in this chat (WhatsApp sends no customer typing events). */
   const [typingName, setTypingName] = useState<string | null>(null)
   const typing = typingName !== null
@@ -226,7 +228,7 @@ export function ChatThread({
     stickToBottom.current = true
     qc.invalidateQueries({ queryKey: ["messages", id] })
     qc.invalidateQueries({ queryKey: ["conversations"] })
-    if (m.status === "failed") toast.error(m.error?.message ?? "WhatsApp rejected the message.")
+    if (m.status === "failed") toast.error(m.error?.message ?? t("WhatsApp rejected the message."))
   }
 
   const invalidateConv = [["conversations"], ["inbox-summary"], ["conversation", id]]
@@ -272,7 +274,7 @@ export function ChatThread({
           <p className="truncate text-sm font-semibold">{contactName(conversation)}</p>
           <p className="truncate text-xs text-muted">
             {typing ? (
-              <span className="text-primary">{typingName} is typing a reply…</span>
+              <span className="text-primary">{t("{name} is typing a reply…", { name: typingName ?? "" })}</span>
             ) : other ? (
               <>
                 <ChannelIcon className="mr-1 inline size-3" />
@@ -282,11 +284,11 @@ export function ChatThread({
             ) : (
               contactPhone(conversation)
             )}
-            {conversation.assignee_name && !typing && <> &nbsp;Assigned to {conversation.assignee_name}</>}
+            {conversation.assignee_name && !typing && <> &nbsp;{t("Assigned to {name}", { name: conversation.assignee_name })}</>}
           </p>
         </div>
         <Select
-          aria-label="Conversation status"
+          aria-label={t("Conversation status")}
           value={conversation.status}
           onChange={(e) => patch.mutate({ status: e.target.value as Conversation["status"] })}
           className="hidden h-8 w-[112px] text-[13px] sm:block"
@@ -296,7 +298,7 @@ export function ChatThread({
           <option value="solved">Solved</option>
         </Select>
         {canPhoneCall && (
-          <Button variant="ghost" size="icon-sm" aria-label="Call from your phone" title="Call from your phone" onClick={() => setPhoneCalling(true)}>
+          <Button variant="ghost" size="icon-sm" aria-label="Call from your phone" title={t("Call from your phone")} onClick={() => setPhoneCalling(true)}>
             <PhoneOutgoing />
           </Button>
         )}
@@ -304,7 +306,7 @@ export function ChatThread({
           variant={conversation.is_bot_active ? "secondary" : "ghost"}
           size="icon-sm"
           aria-label={conversation.is_bot_active ? "Pause chatbot" : "Hand over to chatbot"}
-          title={conversation.is_bot_active ? "Chatbot is replying. Click to pause it." : "Hand over to chatbot"}
+          title={t(conversation.is_bot_active ? "Chatbot is replying. Click to pause it." : "Hand over to chatbot")}
           onClick={() => patch.mutate({ is_bot_active: !conversation.is_bot_active })}
           className={cn(conversation.is_bot_active && "text-accent")}
         >
@@ -315,7 +317,7 @@ export function ChatThread({
           size="icon-sm"
           aria-label="Mark solved"
           className="hidden sm:inline-flex"
-          onClick={() => patch.mutate({ status: "solved" }, { onSuccess: () => toast.success("Marked as solved") })}
+          onClick={() => patch.mutate({ status: "solved" }, { onSuccess: () => toast.success(t("Marked as solved")) })}
         >
           <CheckCircle2 />
         </Button>
@@ -328,7 +330,7 @@ export function ChatThread({
           items={[
             // Status controls are hidden in the header on phones; offer them here.
             ...(conversation.status !== "solved"
-              ? [{ label: "Mark solved", icon: <CheckCircle2 />, onSelect: () => patch.mutate({ status: "solved" as const }, { onSuccess: () => toast.success("Marked as solved") }) }]
+              ? [{ label: "Mark solved", icon: <CheckCircle2 />, onSelect: () => patch.mutate({ status: "solved" as const }, { onSuccess: () => toast.success(t("Marked as solved")) }) }]
               : [{ label: "Reopen conversation", icon: <CheckCircle2 />, onSelect: () => patch.mutate({ status: "open" as const }) }]),
             {
               label: conversation.is_favorite ? "Remove from favourites" : "Add to favourites",
@@ -381,7 +383,7 @@ export function ChatThread({
                     danger: true,
                     onSelect: async () => {
                       const ok = await confirm({
-                        title: `Delete the chat with ${contactName(conversation)}?`,
+                        title: t("Delete the chat with {name}?", { name: contactName(conversation) }),
                         description: "Its messages, notes and tags leave the inbox for your whole team. The contact and call history stay. If they write again, an empty chat opens.",
                         danger: true,
                         confirmLabel: "Delete chat",
@@ -414,9 +416,9 @@ export function ChatThread({
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : (
           <div className="mx-auto max-w-3xl space-y-2">
-            {q.isFetchingNextPage && <p className="text-center text-xs text-muted">Loading earlier messages…</p>}
+            {q.isFetchingNextPage && <p className="text-center text-xs text-muted">{t("Loading earlier messages…")}</p>}
             {messages.length === 0 && (
-              <p className="mt-20 text-center text-sm text-muted">{other ? "No messages yet." : "No messages yet. Say hello, or send a template to start the conversation."}</p>
+              <p className="mt-20 text-center text-sm text-muted">{t(other ? "No messages yet." : "No messages yet. Say hello, or send a template to start the conversation.")}</p>
             )}
             {messages.map((m, i) => {
               const day = dayLabel(m.created_at)
@@ -437,7 +439,7 @@ export function ChatThread({
             <AnimatePresence>
               {typing && (
                 <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex items-center justify-end gap-2" aria-live="polite">
-                  <span className="text-[11px] text-muted">{typingName} is typing</span>
+                  <span className="text-[11px] text-muted">{t("{name} is typing", { name: typingName ?? "" })}</span>
                   <span className="flex gap-1 rounded-2xl rounded-br-md bg-bubble-out px-3 py-3 shadow-soft">
                     {[0, 1, 2].map((d) => (
                       <motion.span key={d} className="size-1.5 rounded-full bg-muted" animate={{ y: [0, -3, 0] }} transition={{ duration: 0.8, repeat: Infinity, delay: d * 0.15 }} />

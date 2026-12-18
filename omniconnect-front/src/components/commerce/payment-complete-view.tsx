@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { publicPaymentApi, type PaymentProvider, type PublicPaymentStatus } from "@/api/commerce.api"
 import { errorMessage } from "@/lib/http"
 import { formatCurrency, formatDate } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 type Result = PublicPaymentStatus["result"]
 
@@ -34,6 +35,7 @@ function hintFrom(params: URLSearchParams): Result {
 }
 
 export function PaymentCompleteView() {
+  const t = useT()
   const params = useSearchParams()
   const provider: PaymentProvider = params.get("provider") === "razorpay" ? "razorpay" : "creem"
   const requestId = params.get("request") ?? ""
@@ -73,41 +75,41 @@ export function PaymentCompleteView() {
           <Clock className="size-14 text-warning" />
         )}
       </motion.div>
-      <h1 className="text-xl font-semibold">{canLookUp && q.isLoading ? "Checking your payment" : copy.title}</h1>
-      {data?.merchant && <p className="mt-1 text-sm text-muted">to {data.merchant}</p>}
+      <h1 className="text-xl font-semibold">{canLookUp && q.isLoading ? t("Checking your payment") : t(copy.title)}</h1>
+      {data?.merchant && <p className="mt-1 text-sm text-muted">{t("to {merchant}", { merchant: data.merchant })}</p>}
 
       {data && (data.amount !== null || data.description) && (
         <dl className="mx-auto mt-5 max-w-xs space-y-1.5 rounded-xl bg-surface-2/60 p-4 text-left text-sm">
           {data.amount !== null && (
             <div className="flex justify-between gap-4">
-              <dt className="text-muted">Amount</dt>
+              <dt className="text-muted">{t("Amount")}</dt>
               <dd className="font-medium tabular-nums">{formatCurrency(data.amount, (data.currency || "USD").toUpperCase())}</dd>
             </div>
           )}
           {data.description && (
             <div className="flex justify-between gap-4">
-              <dt className="text-muted">For</dt>
+              <dt className="text-muted">{t("For")}</dt>
               <dd className="truncate text-right">{data.description}</dd>
             </div>
           )}
           {data.paid_at && (
             <div className="flex justify-between gap-4">
-              <dt className="text-muted">Paid</dt>
+              <dt className="text-muted">{t("Paid")}</dt>
               <dd>{formatDate(data.paid_at, true)}</dd>
             </div>
           )}
         </dl>
       )}
 
-      {!(canLookUp && q.isLoading) && <p className="mt-5 text-sm text-muted">{copy.body}</p>}
+      {!(canLookUp && q.isLoading) && <p className="mt-5 text-sm text-muted">{t(copy.body)}</p>}
       {checking && !q.isLoading && (
         <p className="mt-3 flex items-center justify-center gap-2 text-xs text-muted">
-          <Loader2 className="size-3.5 animate-spin" /> Checking again…
+          <Loader2 className="size-3.5 animate-spin" /> {t("Checking again…")}
         </p>
       )}
       {q.error && (
         <div className="mt-4 space-y-2">
-          <p className="text-xs text-muted">{errorMessage(q.error, "We couldn't look this payment up right now.")}</p>
+          <p className="text-xs text-muted">{t(errorMessage(q.error, "We couldn't look this payment up right now."))}</p>
           <Button size="sm" variant="outline" onClick={() => q.refetch()}>
             Try again
           </Button>

@@ -10,10 +10,12 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { useMutate } from "@/hooks/use-mutate"
 import { ApiError } from "@/lib/http"
+import { T, useT } from "@/lib/i18n"
 
 /** Public page of the unsubscribe link in campaign mail (`/unsubscribe?token=…`): asks once, then confirms. */
 export function UnsubscribeView() {
   const token = useSearchParams().get("token") ?? ""
+  const t = useT()
   const qc = useQueryClient()
   const key = ["email-unsubscribe", token]
   const status = useQuery({ queryKey: key, queryFn: () => emailUnsubscribeApi.status(token), enabled: !!token, retry: false })
@@ -30,13 +32,13 @@ export function UnsubscribeView() {
       <span className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary [&_svg]:size-5">{unsubscribed ? <MailCheck /> : <MailX />}</span>
       {unsubscribed ? (
         <>
-          <h1 className="mt-4 text-xl font-semibold">You&apos;re unsubscribed</h1>
-          <p className="mt-2 text-sm text-muted">{business} won&apos;t send you campaign messages anymore. Replies to your own messages still reach you.</p>
+          <h1 className="mt-4 text-xl font-semibold"><T>You&apos;re unsubscribed</T></h1>
+          <p className="mt-2 text-sm text-muted">{t("{business} won't send you marketing email anymore. Replies to your own messages still reach you.", { business })}</p>
         </>
       ) : (
         <>
-          <h1 className="mt-4 text-xl font-semibold">Unsubscribe from {business}?</h1>
-          <p className="mt-2 text-sm text-muted">You&apos;ll stop getting campaign messages from {business}.</p>
+          <h1 className="mt-4 text-xl font-semibold">{t("Unsubscribe from {business}?", { business })}</h1>
+          <p className="mt-2 text-sm text-muted">{t("You'll stop getting marketing email from {business}.", { business })}</p>
           <Button className="mt-5" loading={confirm.isPending} onClick={() => confirm.mutate(undefined)}>
             Unsubscribe
           </Button>

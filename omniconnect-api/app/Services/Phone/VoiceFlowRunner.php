@@ -2,16 +2,19 @@
 
 namespace App\Services\Phone;
 
+use App\Enums\Role;
 use App\Models\BotEdge;
 use App\Models\BotFlow;
 use App\Models\BotMedia;
 use App\Models\BotNode;
+use App\Models\BusinessUser;
 use App\Models\PhoneCall;
 use App\Models\PhoneLine;
 use App\Models\VoiceBot;
 use App\Services\Bot\BotRules;
 use App\Services\Bot\BotText;
 use App\Services\Inbox\BusinessHoursService;
+use App\Services\Notifications\NotificationService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
@@ -85,7 +88,42 @@ class VoiceFlowRunner
             default => null,
         };
         if ($patch) {
+            $first = $patch['voicemail_status'] === 'completed' && $call->voicemail_status !== 'completed'; // Twilio may report twice
             $call->update($patch);
+            if ($first) {
+                $this->notifyVoicemail($call);
+            }
+        }
+    }
+
+    /** Roles that may open phone calls (GET /phone/calls), besides owners and administrators. */
+    private const CALL_VIEWERS = ['operator', 'dashboard_viewer', 'automation_manager', 'broadcast_manager'];
+
+    /**
+     * Tells the people the line rings (its forward_user_ids) that a caller left a voicemail, with a link to the call;
+     * owners and administrators when the line names no one (or no one who may open calls). Never breaks the webhook.
+     */
+    private function notifyVoicemail(PhoneCall $call): void
+    {
+        try {
+            $line = $call->line;
+            $members = BusinessUser::where('business_id', $call->business_id)->where('is_active', true)->whereNotNull('accepted_at')->get();
+            $chosen = (array) ($line?->setting('forward_user_ids', []) ?? []);
+            $targets = $members->filter(fn (BusinessUser $m) => in_array($m->user_id, $chosen, true)
+                && array_intersect((array) $m->roles, [...Role::superRoles(), ...self::CALL_VIEWERS]))->pluck('user_id')->values()->all();
+            if (! $targets) {
+                $targets = $members->filter(fn (BusinessUser $m) => array_intersect((array) $m->roles, Role::superRoles()))->pluck('user_id')->values()->all();
+            }
+            if (! $targets) {
+                return;
+            }
+            $who = $call->contact?->name ?: ($call->otherNumber() ?: 'A caller');
+            $seconds = (int) $call->voicemail_seconds;
+            app(NotificationService::class)->notify($call->business_id, $targets, 'call', 'New voicemail',
+                $who.' left a voicemail'.($line ? ' on '.$line->name : '').($seconds > 0 ? ' ('.$seconds.'s)' : '').'.',
+                ['phone_call_id' => $call->id, 'link' => '/calling/phone?call='.$call->id]);
+        } catch (\Throwable $e) {
+            Log::warning('Voicemail notification failed', ['phone_call_id' => $call->id, 'error' => $e->getMessage()]);
         }
     }
 

@@ -14,6 +14,7 @@ import { CalendarNav } from "@/components/crm/calendar-view"
 import { TintDot } from "@/components/crm/crm-shared"
 import { canAccess } from "@/lib/rbac"
 import { formatNumber } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import { useRoles } from "@/store/auth-store"
 import type { SchedulingLink } from "@/types/crm"
 
@@ -28,6 +29,7 @@ const toBody = (v: Record<string, unknown>): SchedulingLinkBody & Record<string,
 
 export function BookingLinksView() {
   const canWrite = canAccess(useRoles(), "settings")
+  const t = useT()
   const people = useQuery({ queryKey: ["staff", "all"], queryFn: () => staffApi.list({ per_page: 100 }) })
   const staff = people.data?.items
   const fields = useMemo<FieldDef[]>(
@@ -75,7 +77,8 @@ export function BookingLinksView() {
               <span>
                 <span className="block font-medium">{l.name}</span>
                 <span className="block text-xs text-muted">
-                  {l.duration_minutes} minutes{l.buffer_minutes ? `, ${l.buffer_minutes} minute break` : ""}
+                  {t("{n} minutes", { n: l.duration_minutes })}
+                  {l.buffer_minutes ? `, ${t("{n} minute break", { n: l.buffer_minutes })}` : ""}
                 </span>
               </span>
             ),
@@ -91,19 +94,19 @@ export function BookingLinksView() {
                     <TintDot color={s.color} /> {s.name}
                   </span>
                 ))}
-                {l.staff.length === 0 && <span className="text-danger">Nobody, so no times are offered</span>}
+                {l.staff.length === 0 && <span className="text-danger">{t("Nobody, so no times are offered")}</span>}
               </span>
             ),
           },
           { key: "count", header: "Appointments", hideOnMobile: true, cell: (l) => <span className="tabular-nums">{formatNumber(l.appointments_count)}</span> },
-          { key: "status", header: "Status", cell: (l) => <Badge tone={l.is_active ? "success" : "neutral"}>{l.is_active ? "Live" : "Off"}</Badge> },
+          { key: "status", header: "Status", cell: (l) => <Badge tone={l.is_active ? "success" : "neutral"}>{l.is_active ? t("Live") : t("Off")}</Badge> },
           {
             key: "link",
             header: "Link",
             cell: (l) => (
               <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                 <CopyButton value={l.url} label="Copy" />
-                <Link href={`/book?l=${l.slug}`} target="_blank" aria-label={`Open the booking page for ${l.name}`} className="rounded-md p-2 text-muted hover:bg-surface-2 hover:text-fg">
+                <Link href={`/book?l=${l.slug}`} target="_blank" aria-label={t("Open the booking page for {name}", { name: l.name })} className="rounded-md p-2 text-muted hover:bg-surface-2 hover:text-fg">
                   <ExternalLink className="size-4" />
                 </Link>
               </span>

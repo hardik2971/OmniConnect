@@ -287,12 +287,25 @@ class SubscriptionController extends Controller
             : ApiResponse::error('Invoice not available for this payment.', 404);
     }
 
-    /** Structured invoice data (JSON); `?format=html` renders it, `&download=1` as an attachment. */
+    /** Structured invoice data (JSON); `?format=html` renders it, `&download=1` as an attachment; `?format=pdf` downloads a PDF. */
     public function invoice(Request $request, string $paymentId, InvoiceService $invoices): Response
     {
         $payment = $this->subscriptions->findPayment(Tenant::idOrFail(), $paymentId);
         if (! $payment) {
             return ApiResponse::error('Invoice not found for this payment.', 404);
+        }
+        if ($request->query('format') === 'pdf') {
+            try {
+                $pdf = $invoices->pdf($payment);
+            } catch (BillingException $e) {
+                return ApiResponse::error($e->getMessage(), $e->status);
+            }
+
+            return response($pdf['content'], 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="'.$pdf['file_name'].'"',
+                'Cache-Control' => 'private, no-store',
+            ]);
         }
         $data = $invoices->data($payment);
         if ($request->query('format') !== 'html') {

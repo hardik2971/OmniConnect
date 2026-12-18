@@ -6,6 +6,7 @@ import { tagsApi, contactSourcesApi } from "@/api/contacts.api"
 import { ResourceFormDialog, type FieldDef } from "@/components/shared/resource-form"
 import type { ContactBody } from "@/api/contacts.api"
 import { LIFECYCLE } from "@/components/contacts/lifecycle"
+import { useT } from "@/lib/i18n"
 import type { Contact, LifecycleStage } from "@/types/models"
 
 export function ContactFormDialog({
@@ -19,6 +20,7 @@ export function ContactFormDialog({
   contact?: Contact | null
   onSubmit: (body: ContactBody) => Promise<unknown>
 }) {
+  const t = useT()
   const tags = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names, enabled: open })
   const sources = useQuery({ queryKey: ["contact-sources", "all"], queryFn: () => contactSourcesApi.list({ per_page: 100 }), enabled: open })
   const tagNames = tags.data
@@ -40,8 +42,15 @@ export function ContactFormDialog({
       { name: "source", label: "Source", type: "select", options: sourceOptions.map((n) => ({ value: n, label: n })) },
       { name: "tags", label: "Tags", type: "chips", suggestions: Array.isArray(tagNames) ? tagNames : [] },
       { name: "allow_campaign", label: "Can receive campaigns", type: "switch", defaultValue: true, hint: "Turn off if this person opted out of marketing." },
+      {
+        name: "email_opted_out",
+        label: t("Unsubscribed from marketing email"),
+        type: "switch",
+        defaultValue: false,
+        hint: t("Set by the unsubscribe link in campaign mail. Campaigns skip email for them and use their next channel."),
+      },
     ]
-  }, [sourceRows, tagNames, currentSource])
+  }, [sourceRows, tagNames, currentSource, t])
   const initial = useMemo(
     () =>
       contact
@@ -55,6 +64,7 @@ export function ContactFormDialog({
             source: contact.source ?? "",
             tags: Array.isArray(contact.tags) ? contact.tags : [],
             allow_campaign: contact.allow_campaign !== false,
+            email_opted_out: contact.email_opted_out === true,
           }
         : null,
     [contact],
@@ -79,6 +89,7 @@ export function ContactFormDialog({
           source: (v.source as string) || null,
           tags: (v.tags as string[]) ?? [],
           allow_campaign: Boolean(v.allow_campaign),
+          email_opted_out: Boolean(v.email_opted_out),
         }
         // Editing: only send the number when it changed (a masked number can't be saved back).
         if (initial && String(v.contact_no ?? "") === initial.contact_no && String(v.country_code ?? "") === initial.country_code) {

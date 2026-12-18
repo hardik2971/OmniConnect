@@ -21,6 +21,7 @@ import { wooApi, type WooOrder, type WooStatus } from "@/api/commerce.api"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatDate, formatNumber, humanize, timeAgo } from "@/lib/utils"
+import { T, useT } from "@/lib/i18n"
 import { canAccess } from "@/lib/rbac"
 import { useRoles } from "@/store/auth-store"
 
@@ -60,7 +61,7 @@ function ConnectForm() {
         <Input id="woo-secret" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="cs_…" autoComplete="new-password" />
       </Field>
       <div className="flex flex-col gap-3 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[13px] text-muted">In WooCommerce, open Settings, Advanced, REST API. Add a key with Read/Write access and paste both parts here. We store them encrypted.</p>
+        <p className="text-[13px] text-muted"><T>In WooCommerce, open Settings, Advanced, REST API. Add a key with Read/Write access and paste both parts here. We store them encrypted.</T></p>
         <Button type="submit" loading={connect.isPending} className="shrink-0">
           <Plug /> Connect store
         </Button>
@@ -70,6 +71,7 @@ function ConnectForm() {
 }
 
 function StoreCard({ s, canManage }: { s: WooStatus; canManage: boolean }) {
+  const t = useT()
   const running = s.sync_status === "running"
   const inv = { invalidate: [["woocommerce"]] }
   const sync = useMutate(() => wooApi.sync(), inv)
@@ -86,9 +88,9 @@ function StoreCard({ s, canManage }: { s: WooStatus; canManage: boolean }) {
             {s.store_name ?? s.store_url}
           </a>
           <p className="text-muted">
-            {formatNumber(s.products_count ?? 0)} products, {formatNumber(s.orders_count ?? 0)} orders
+            {t("{products} products, {orders} orders", { products: formatNumber(s.products_count ?? 0), orders: formatNumber(s.orders_count ?? 0) })}
             {s.currency ? `, ${s.currency}` : ""}
-            {running ? ". Copying now…" : s.last_synced_at ? `. Updated ${timeAgo(s.last_synced_at)}` : ""}
+            {running ? `. ${t("Copying now…")}` : s.last_synced_at ? `. ${t("Updated {time}", { time: timeAgo(s.last_synced_at) })}` : ""}
           </p>
         </div>
         {canManage && (
@@ -112,19 +114,19 @@ function StoreCard({ s, canManage }: { s: WooStatus; canManage: boolean }) {
       </div>
       {s.sync_status === "failed" && (
         <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-          The last sync failed. {s.sync_error ?? "Try again."}
+          {t("The last sync failed.")} {s.sync_error ?? t("Try again.")}
         </p>
       )}
       <div className="flex items-start gap-3 border-t border-border pt-4">
-        <Switch checked={!!s.order_messages} disabled={!canManage || settings.isPending} onCheckedChange={(v) => settings.mutate(v)} label="Send order updates on WhatsApp" />
+        <Switch checked={!!s.order_messages} disabled={!canManage || settings.isPending} onCheckedChange={(v) => settings.mutate(v)} label={t("Send order updates on WhatsApp")} />
         <div className="text-sm">
-          <p className="font-medium">Send order updates on WhatsApp</p>
+          <p className="font-medium">{t("Send order updates on WhatsApp")}</p>
           <p className="text-muted">
-            Customers hear from you when an order is placed, prepared, completed, cancelled or refunded. Which of these go out, and their templates, are set in{" "}
+            {t("Customers hear from you when an order is placed, prepared, completed, cancelled or refunded.")} {t("Which of these go out, and their templates, are set in")}{" "}
             <Link href="/commerce/order-automations" className="font-medium text-primary hover:underline">
-              Order automations
+              {t("Order automations")}
             </Link>
-            . Turn this on only if your checkout tells customers they&apos;ll get WhatsApp messages.{!canManage && " Only administrators can change this."}
+            {t(". Turn this on only if your checkout tells customers they'll get WhatsApp messages.")}{!canManage && ` ${t("Only administrators can change this.")}`}
           </p>
         </div>
       </div>
@@ -133,8 +135,9 @@ function StoreCard({ s, canManage }: { s: WooStatus; canManage: boolean }) {
 }
 
 function OrderDialog({ order, onClose }: { order: WooOrder | null; onClose: () => void }) {
+  const t = useT()
   return (
-    <Dialog open={!!order} onClose={onClose} title={order ? `Order #${order.order_number}` : ""} description={order?.ordered_at ? formatDate(order.ordered_at, true) : undefined}>
+    <Dialog open={!!order} onClose={onClose} title={order ? t("Order {ref}", { ref: `#${order.order_number}` }) : ""} description={order?.ordered_at ? formatDate(order.ordered_at, true) : undefined}>
       {order && (
         <div className="space-y-4 text-sm">
           <div className="flex flex-wrap gap-2">
@@ -142,7 +145,7 @@ function OrderDialog({ order, onClose }: { order: WooOrder | null; onClose: () =
             {order.payment_method && <Badge>{order.payment_method}</Badge>}
           </div>
           <div>
-            <p className="font-medium">{order.customer_name ?? "Guest"}</p>
+            <p className="font-medium">{order.customer_name ?? t("Guest")}</p>
             <p className="text-muted">{[order.customer_phone, order.email].filter(Boolean).join(", ")}</p>
           </div>
           <ul className="divide-y divide-border rounded-xl border border-border">
@@ -156,12 +159,12 @@ function OrderDialog({ order, onClose }: { order: WooOrder | null; onClose: () =
             ))}
             {Number(order.discount_total) > 0 && (
               <li className="flex justify-between gap-3 px-3 py-2 text-muted">
-                <span>Discount, already taken off</span>
+                <span>{t("Discount, already taken off")}</span>
                 <span className="tabular-nums">{money(order.discount_total, order.currency, "USD")}</span>
               </li>
             )}
             <li className="flex justify-between gap-3 px-3 py-2 font-semibold">
-              <span>Total with shipping and tax</span>
+              <span>{t("Total with shipping and tax")}</span>
               <span className="tabular-nums">{money(order.total_price, order.currency, "USD")}</span>
             </li>
           </ul>
@@ -172,6 +175,7 @@ function OrderDialog({ order, onClose }: { order: WooOrder | null; onClose: () =
 }
 
 export function WooCommerceView() {
+  const t = useT()
   const qc = useQueryClient()
   const status = useQuery({ queryKey: ["woocommerce", "status"], queryFn: wooApi.status, refetchInterval: (q) => (q.state.data?.sync_status === "running" ? 3000 : false) })
   const s = status.data
@@ -200,7 +204,7 @@ export function WooCommerceView() {
           description={s?.connected ? undefined : "You need the WooCommerce plugin and an administrator account in WordPress."}
           action={s ? <StatusBadge status={s.connected ? "connected" : "disconnected"} /> : undefined}
         />
-        <CardBody>{status.isLoading ? <Skeleton className="h-24" /> : status.error ? <ErrorState error={status.error} onRetry={() => status.refetch()} /> : s?.connected ? <StoreCard s={s} canManage={canManage} /> : canManage ? <ConnectForm /> : <p className="text-sm text-muted">Ask an administrator to connect your WooCommerce store.</p>}</CardBody>
+        <CardBody>{status.isLoading ? <Skeleton className="h-24" /> : status.error ? <ErrorState error={status.error} onRetry={() => status.refetch()} /> : s?.connected ? <StoreCard s={s} canManage={canManage} /> : canManage ? <ConnectForm /> : <p className="text-sm text-muted">{t("Ask an administrator to connect your WooCommerce store.")}</p>}</CardBody>
       </Card>
       {s?.connected && (
         <DataTable<WooOrder>
@@ -219,7 +223,7 @@ export function WooCommerceView() {
           onSortChange={list.setSort}
           onRowClick={setOpen}
           toolbar={
-            <Select aria-label="Status" value={filter} onChange={(e) => setFilter(e.target.value)} className="h-9 w-40">
+            <Select aria-label={t("Status")} value={filter} onChange={(e) => setFilter(e.target.value)} className="h-9 w-40">
               <option value="">Any status</option>
               {ORDER_STATUSES.map((v) => (
                 <option key={v} value={v}>
@@ -237,7 +241,7 @@ export function WooCommerceView() {
                 <div>
                   <p className="font-medium">#{o.order_number}</p>
                   <p className="text-xs text-muted">
-                    {(o.line_items ?? []).length} item{(o.line_items ?? []).length === 1 ? "" : "s"}
+                    {(o.line_items ?? []).length === 1 ? t("1 item") : t("{n} items", { n: (o.line_items ?? []).length })}
                   </p>
                 </div>
               ),
@@ -250,10 +254,10 @@ export function WooCommerceView() {
                 <div className="min-w-0">
                   {o.contact_id ? (
                     <Link href={`/contacts/details?id=${o.contact_id}`} onClick={(e) => e.stopPropagation()} className="hover:underline">
-                      {o.customer_name ?? "Guest"}
+                      {o.customer_name ?? t("Guest")}
                     </Link>
                   ) : (
-                    <p>{o.customer_name ?? "Guest"}</p>
+                    <p>{o.customer_name ?? t("Guest")}</p>
                   )}
                   <p className="truncate text-xs text-muted">{o.customer_phone ?? o.email}</p>
                 </div>

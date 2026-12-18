@@ -21,6 +21,7 @@ import { errorMessage } from "@/lib/http"
 import { contactPhone } from "@/lib/phone"
 import { cn } from "@/lib/utils"
 import type { Contact, Conversation, MessageTemplate } from "@/types/models"
+import { T, translate, useT } from "@/lib/i18n"
 
 type Target =
   | { kind: "contact"; contact: Pick<Contact, "id" | "name"> & { phone?: string | null } }
@@ -51,6 +52,7 @@ export function NewChatDialog({ open, onClose, onStarted }: { open: boolean; onC
   const [subject, setSubject] = useState("")
   const [address, setAddress] = useState("")
   const [busy, setBusy] = useState(false)
+  const tr = useT()
 
   const channels = useQuery({ queryKey: ["conversations", "start-channels"], queryFn: conversationsApi.startChannels, enabled: open })
   const list = channels.data ?? []
@@ -71,8 +73,8 @@ export function NewChatDialog({ open, onClose, onStarted }: { open: boolean; onC
     enabled: open && !reachAll && !!channel?.connection_id,
   })
   const rows: Row[] = reachAll
-    ? (contacts.data?.items ?? []).map((c) => ({ id: c.id, name: c.name, sub: c.is_blocked ? "Blocked" : isEmail ? (c.email ?? "No email address") : contactPhone(c), blocked: !!c.is_blocked, contact: c }))
-    : (reachable.data ?? []).map((c) => ({ id: c.id, name: c.name, sub: c.is_blocked ? "Blocked" : c.phone || c.email || "", blocked: c.is_blocked, contact: c }))
+    ? (contacts.data?.items ?? []).map((c) => ({ id: c.id, name: c.name, sub: c.is_blocked ? tr("Blocked") : isEmail ? (c.email ?? tr("No email address")) : contactPhone(c), blocked: !!c.is_blocked, contact: c }))
+    : (reachable.data ?? []).map((c) => ({ id: c.id, name: c.name, sub: c.is_blocked ? tr("Blocked") : c.phone || c.email || "", blocked: c.is_blocked, contact: c }))
   const loading = reachAll ? contacts.isLoading : reachable.isLoading
 
   const reset = () => {
@@ -102,8 +104,8 @@ export function NewChatDialog({ open, onClose, onStarted }: { open: boolean; onC
         ...(isEmail && subject.trim() ? { subject: subject.trim() } : {}),
         ...(extra.template ? { template: { name: extra.template.tpl.name, language: extra.template.tpl.language, variables: extra.template.vars } } : {}),
       } as StartConversationBody)
-      if (conv.message?.status === "failed") toast.error(conv.message.error?.message ?? "The message could not be sent.")
-      else toast.success(extra.template ? "Template sent, chat started" : extra.text?.trim() ? "Message sent, chat started" : "Chat opened")
+      if (conv.message?.status === "failed") toast.error(conv.message.error?.message ?? translate("The message could not be sent."))
+      else toast.success(translate(extra.template ? "Template sent, chat started" : extra.text?.trim() ? "Message sent, chat started" : "Chat opened"))
       qc.invalidateQueries({ queryKey: ["conversations"] })
       qc.invalidateQueries({ queryKey: ["inbox-summary"] })
       reset()
@@ -136,7 +138,7 @@ export function NewChatDialog({ open, onClose, onStarted }: { open: boolean; onC
       ? "Choose a contact or type a number, then write the first message."
       : isEmail
         ? "Choose a contact or type an email address, then write the first email."
-        : `${CHANNELS[channel?.channel ?? "telegram"]?.label} can only reach people who wrote to this account before.`
+        : tr("{channel} can only reach people who wrote to this account before.", { channel: CHANNELS[channel?.channel ?? "telegram"]?.label ?? "" })
 
   return (
     <>
@@ -195,7 +197,7 @@ export function NewChatDialog({ open, onClose, onStarted }: { open: boolean; onC
                 {list.map((c) => (
                   <option key={c.key} value={c.key}>
                     {channelLabel(c)}
-                    {c.can_start ? "" : ` (${c.reason ?? "unavailable"})`}
+                    {c.can_start ? "" : ` (${tr(c.reason ?? "unavailable")})`}
                   </option>
                 ))}
               </Select>
@@ -204,9 +206,9 @@ export function NewChatDialog({ open, onClose, onStarted }: { open: boolean; onC
           {channels.isSuccess && !list.length && (
             <EmptyState compact title="No channels to start a chat on" description="Ask an administrator to give you access to a channel." />
           )}
-          {isWhatsApp && connected === false && <ConnectWhatsAppNotice>Connect a number to start conversations.</ConnectWhatsAppNotice>}
+          {isWhatsApp && connected === false && <ConnectWhatsAppNotice><T>Connect a number to start conversations.</T></ConnectWhatsAppNotice>}
           {!isWhatsApp && channel && !channel.can_start && (
-            <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">{channel.reason ?? "This channel can't start chats right now."} Turn it on in Settings, Channels.</p>
+            <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">{tr(channel.reason ?? "This channel can't start chats right now.")} {tr("Turn it on in Settings, Channels.")}</p>
           )}
 
           {composing && target ? (
@@ -275,7 +277,7 @@ export function NewChatDialog({ open, onClose, onStarted }: { open: boolean; onC
                           </span>
                           {isWhatsApp ? (
                             <>
-                              <Button size="sm" variant="ghost" disabled={busy || r.blocked} onClick={() => start({ kind: "contact", contact: r.contact })} title="Open the chat without sending (works inside the 24-hour window)">
+                              <Button size="sm" variant="ghost" disabled={busy || r.blocked} onClick={() => start({ kind: "contact", contact: r.contact })} title={tr("Open the chat without sending (works inside the 24-hour window)")}>
                                 Open chat
                               </Button>
                               <Button size="sm" disabled={busy || r.blocked || blocked} onClick={() => setTarget({ kind: "contact", contact: r.contact })}>

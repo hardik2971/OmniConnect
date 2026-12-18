@@ -8,6 +8,7 @@ import { Tabs } from "@/components/ui/tabs"
 import { MediaField } from "@/components/shared/media-field"
 import { ownMedia } from "@/components/templates/template-values"
 import { templateVariables } from "@/components/templates/whatsapp-preview"
+import { translate, useT } from "@/lib/i18n"
 import type { TemplateButton, TemplateComponent } from "@/types/models"
 
 type CardButtonType = "QUICK_REPLY" | "URL" | "PHONE_NUMBER"
@@ -98,26 +99,27 @@ export function carouselComponent(s: CarouselState): TemplateComponent {
 export function carouselProblem(s: CarouselState, draft: boolean): string | null {
   const withText = s.cards.filter((c) => c.text.trim()).length
   for (const [i, c] of s.cards.entries()) {
-    const at = `Card ${i + 1}: `
-    if (c.text.trim().length > CARD_TEXT) return `${at}keep the text under ${CARD_TEXT} characters.`
+    const n = i + 1
+    if (c.text.trim().length > CARD_TEXT) return translate("Card {n}: keep the text under {count} characters.", { n, count: CARD_TEXT })
     for (const [j, type] of s.layout.entries()) {
       const b = c.buttons[j]
-      if (!b.text.trim()) return `${at}write the text of button ${j + 1}.`
+      if (!b.text.trim()) return translate("Card {n}: write the text of button {button}.", { n, button: j + 1 })
       if (draft) continue
-      if (type === "URL" && !/^https?:\/\/\S+\.\S+/.test(b.target)) return `${at}give button ${j + 1} a full web address.`
-      if (type === "URL" && hasVar(b.target) && !/^https?:\/\/\S+$/.test(b.example)) return `${at}give a sample of the full address of button ${j + 1}.`
-      if (type === "PHONE_NUMBER" && !/^\+?\d{7,15}$/.test(b.target.replace(/[\s()-]/g, ""))) return `${at}give button ${j + 1} a phone number with country code.`
+      if (type === "URL" && !/^https?:\/\/\S+\.\S+/.test(b.target)) return translate("Card {n}: give button {button} a full web address.", { n, button: j + 1 })
+      if (type === "URL" && hasVar(b.target) && !/^https?:\/\/\S+$/.test(b.example)) return translate("Card {n}: give a sample of the full address of button {button}.", { n, button: j + 1 })
+      if (type === "PHONE_NUMBER" && !/^\+?\d{7,15}$/.test(b.target.replace(/[\s()-]/g, ""))) return translate("Card {n}: give button {button} a phone number with country code.", { n, button: j + 1 })
     }
     if (draft) continue
-    if (!c.media) return `${at}add the ${s.format === "VIDEO" ? "video" : "picture"}.`
-    if (bodyVars(c.text).some((v) => !c.samples[v]?.trim())) return `${at}give a sample for every variable.`
+    if (!c.media) return s.format === "VIDEO" ? translate("Card {n}: add the video.", { n }) : translate("Card {n}: add the picture.", { n })
+    if (bodyVars(c.text).some((v) => !c.samples[v]?.trim())) return translate("Card {n}: give a sample for every variable.", { n })
   }
-  return withText && withText < s.cards.length ? "Write a text on every card, or on none." : null
+  return withText && withText < s.cards.length ? translate("Write a text on every card, or on none.") : null
 }
 
 const BUTTON_LABEL: Record<CardButtonType, string> = { QUICK_REPLY: "Quick reply", URL: "Website", PHONE_NUMBER: "Call" }
 
 export function CarouselEditor({ value: s, onChange, error }: { value: CarouselState; onChange: (s: CarouselState) => void; error?: string }) {
+  const t = useT()
   const setCard = (key: string, p: Partial<CarouselCard>) => onChange({ ...s, cards: s.cards.map((c) => (c.key === key ? { ...c, ...p } : c)) })
   const setButton = (c: CarouselCard, i: number, p: Partial<CardButton>) => setCard(c.key, { buttons: c.buttons.map((b, j) => (j === i ? { ...b, ...p } : b)) as CarouselCard["buttons"] })
   const move = (i: number, by: number) => {
@@ -152,9 +154,9 @@ export function CarouselEditor({ value: s, onChange, error }: { value: CarouselS
                 onChange={(e) => onChange({ ...s, layout: e.target.value ? (i ? [s.layout[0], e.target.value as CardButtonType] : [e.target.value as CardButtonType, ...s.layout.slice(1)]) : s.layout.slice(0, 1) })}
               >
                 {i === 1 && <option value="">None</option>}
-                {(Object.keys(BUTTON_LABEL) as CardButtonType[]).map((t) => (
-                  <option key={t} value={t}>
-                    {BUTTON_LABEL[t]}
+                {(Object.keys(BUTTON_LABEL) as CardButtonType[]).map((k) => (
+                  <option key={k} value={k}>
+                    {BUTTON_LABEL[k]}
                   </option>
                 ))}
               </Select>
@@ -163,55 +165,55 @@ export function CarouselEditor({ value: s, onChange, error }: { value: CarouselS
         </div>
 
         {s.cards.map((c, i) => {
-          const name = `Card ${i + 1}`
+          const name = t("Card {n}", { n: i + 1 })
           return (
             <div key={c.key} role="group" aria-label={name} className="space-y-3 rounded-xl border border-border p-3 sm:p-4">
               <div className="flex items-center gap-1">
                 <p className="flex-1 text-sm font-medium">{name}</p>
-                <Button variant="ghost" size="icon-sm" aria-label={`Move ${name} earlier`} disabled={i === 0} onClick={() => move(i, -1)}>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Move {name} earlier", { name })} disabled={i === 0} onClick={() => move(i, -1)}>
                   <ArrowLeft />
                 </Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Move ${name} later`} disabled={i === s.cards.length - 1} onClick={() => move(i, 1)}>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Move {name} later", { name })} disabled={i === s.cards.length - 1} onClick={() => move(i, 1)}>
                   <ArrowRight />
                 </Button>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`Copy ${name}`}
+                  aria-label={t("Copy {name}", { name })}
                   disabled={s.cards.length >= MAX_CARDS}
                   onClick={() => onChange({ ...s, cards: [...s.cards.slice(0, i + 1), newCard(c), ...s.cards.slice(i + 1)] })}
                 >
                   <Copy />
                 </Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Delete ${name}`} disabled={s.cards.length <= 2} onClick={() => onChange({ ...s, cards: s.cards.filter((x) => x !== c) })}>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Delete {name}", { name })} disabled={s.cards.length <= 2} onClick={() => onChange({ ...s, cards: s.cards.filter((x) => x !== c) })}>
                   <Trash2 />
                 </Button>
               </div>
-              <MediaField label={`${name} ${media.toLowerCase()}`} format={s.format} value={c.media} onChange={(m) => setCard(c.key, { media: m })} />
+              <MediaField label={media === "Video" ? t("{name} video", { name }) : t("{name} picture", { name })} format={s.format} value={c.media} onChange={(m) => setCard(c.key, { media: m })} />
               <Field hint={`${c.text.length}/${CARD_TEXT}`}>
-                <Textarea className="min-h-[64px]" aria-label={`${name} text`} maxLength={CARD_TEXT} placeholder="Red running shoes, now {{1}}" value={c.text} onChange={(e) => setCard(c.key, { text: e.target.value })} />
+                <Textarea className="min-h-[64px]" aria-label={t("{name} text", { name })} maxLength={CARD_TEXT} placeholder="Red running shoes, now {{1}}" value={c.text} onChange={(e) => setCard(c.key, { text: e.target.value })} />
               </Field>
               {bodyVars(c.text).map((v) => (
-                <Input key={v} className="h-9" aria-label={`${name} sample for ${v}`} placeholder={`Sample for {{${v}}}`} value={c.samples[v] ?? ""} onChange={(e) => setCard(c.key, { samples: { ...c.samples, [v]: e.target.value } })} />
+                <Input key={v} className="h-9" aria-label={t("{name} sample for {var}", { name, var: v })} placeholder={t("Sample for {var}", { var: `{{${v}}}` })} value={c.samples[v] ?? ""} onChange={(e) => setCard(c.key, { samples: { ...c.samples, [v]: e.target.value } })} />
               ))}
               {s.layout.map((type, j) => {
                 const b = c.buttons[j]
-                const label = `${name} button ${j + 1}`
+                const label = t("{name} button {button}", { name, button: j + 1 })
                 return (
                   <div key={j} className="flex flex-wrap items-center gap-2">
-                    <span className="w-24 text-xs font-medium text-muted">{BUTTON_LABEL[type]}</span>
-                    <Input className="h-9 min-w-32 flex-1" aria-label={`${label} text`} placeholder="Button text" maxLength={25} value={b.text} onChange={(e) => setButton(c, j, { text: e.target.value })} />
+                    <span className="w-24 text-xs font-medium text-muted">{t(BUTTON_LABEL[type])}</span>
+                    <Input className="h-9 min-w-32 flex-1" aria-label={t("{name} text", { name: label })} placeholder="Button text" maxLength={25} value={b.text} onChange={(e) => setButton(c, j, { text: e.target.value })} />
                     {type !== "QUICK_REPLY" && (
                       <Input
                         className="h-9 min-w-40 flex-1"
-                        aria-label={type === "URL" ? `${label} address` : `${label} phone number`}
+                        aria-label={type === "URL" ? t("{name} address", { name: label }) : t("{name} phone number", { name: label })}
                         placeholder={type === "URL" ? "https://" : "+14155550100"}
                         value={b.target}
                         onChange={(e) => setButton(c, j, { target: e.target.value })}
                       />
                     )}
                     {type === "URL" && hasVar(b.target) && (
-                      <Input className="h-9 w-full" aria-label={`${label} sample address`} placeholder="Sample of the full address, for Meta's review" value={b.example} onChange={(e) => setButton(c, j, { example: e.target.value })} />
+                      <Input className="h-9 w-full" aria-label={t("{name} sample address", { name: label })} placeholder="Sample of the full address, for Meta's review" value={b.example} onChange={(e) => setButton(c, j, { example: e.target.value })} />
                     )}
                   </div>
                 )
@@ -219,7 +221,7 @@ export function CarouselEditor({ value: s, onChange, error }: { value: CarouselS
             </div>
           )
         })}
-        {error && <p className="text-xs text-danger">{error}</p>}
+        {error && <p className="text-xs text-danger">{t(error)}</p>}
         <Button variant="outline" size="sm" disabled={s.cards.length >= MAX_CARDS} onClick={() => onChange({ ...s, cards: [...s.cards, newCard()] })}>
           <Plus /> Add card
         </Button>

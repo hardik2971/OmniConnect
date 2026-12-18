@@ -46,9 +46,9 @@ export function RouteError({ error, reset, retry, homeHref = "/dashboard" }: Rou
         <AlertTriangle className="size-6" />
       </div>
       <div>
-        <p className="font-display text-base font-semibold text-fg">This page couldn&apos;t load</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-muted">{messageOf(error)}</p>
-        {digest && <p className="mt-2 font-mono text-xs text-muted">Reference: {digest}</p>}
+        <p className="font-display text-base font-semibold text-fg"><T>This page couldn&apos;t load</T></p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-muted"><T>{messageOf(error)}</T></p>
+        {digest && <p className="mt-2 font-mono text-xs text-muted"><T>Reference:</T> {digest}</p>}
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Button variant="primary" size="sm" onClick={() => (retry ?? reset)?.()}>

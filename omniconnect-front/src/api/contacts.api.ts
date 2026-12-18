@@ -11,6 +11,10 @@ export interface ContactBody {
   email?: string | null
   source?: string | null
   allow_campaign?: boolean
+  /** Unsubscribed from campaign mail only (the email unsubscribe link). */
+  email_opted_out?: boolean
+  /** Required when changing the number of a contact with WhatsApp or SMS chats. */
+  confirm_number_change?: boolean
   company?: string | null
   lifecycle_stage?: LifecycleStage | null
   is_muted?: boolean

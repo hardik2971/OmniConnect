@@ -15,7 +15,7 @@ import { SkeletonRows } from "@/components/ui/skeleton"
 import { EmptyState, ErrorState } from "@/components/shared/states"
 import { useDebounce } from "@/hooks/use-debounce"
 import { CHANNELS, channelOf, type Channel } from "@/lib/channels"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { cn, timeAgo } from "@/lib/utils"
 import { contactName, previewText } from "@/components/inbox/inbox-utils"
 import type { Conversation } from "@/types/models"
@@ -44,12 +44,31 @@ export function useConversationList(filters: ListFilters) {
     filter: [filters.unread ? "unread" : null, filters.folder === "mine" ? "mine" : null].filter(Boolean).join(",") || undefined,
     per_page: 25,
   }
+  // Pages follow the API's cursor, so chats moving to the top in between are neither repeated nor skipped, and a
+  // live refresh re-reads the loaded pages in order. Page numbers are the fallback for an API without cursors.
   return useInfiniteQuery({
     queryKey: ["conversations", params],
-    queryFn: ({ pageParam }) => conversationsApi.list({ ...params, page: pageParam }),
-    initialPageParam: 1,
-    getNextPageParam: (last) => (last.pagination.page < last.pagination.total_pages ? last.pagination.page + 1 : undefined),
+    queryFn: ({ pageParam }) => conversationsApi.list({ ...params, page: pageParam.page, cursor: pageParam.cursor }),
+    initialPageParam: { page: 1 } as { page: number; cursor?: string },
+    getNextPageParam: (last, all) =>
+      last.pagination.next_cursor
+        ? { page: all.length + 1, cursor: last.pagination.next_cursor }
+        : last.pagination.next_cursor === undefined && last.pagination.page < last.pagination.total_pages
+          ? { page: last.pagination.page + 1 }
+          : undefined,
   })
+}
+
+/** The loaded pages as one list, each chat once (a chat can move between pages while they load). */
+function uniqueById(pages: { items: Conversation[] }[] | undefined): Conversation[] {
+  const seen = new Set<string>()
+  const out: Conversation[] = []
+  for (const c of pages?.flatMap((p) => p.items) ?? []) {
+    if (seen.has(c.id)) continue
+    seen.add(c.id)
+    out.push(c)
+  }
+  return out
 }
 
 export function ConversationList({
@@ -64,9 +83,10 @@ export function ConversationList({
   onSelect: (c: Conversation) => void
 }) {
   const q = useConversationList(filters)
+  const t = useT()
   const summary = useQuery({ queryKey: ["inbox-summary"], queryFn: conversationsApi.summary })
   const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names })
-  const items = q.data?.pages.flatMap((p) => p.items) ?? []
+  const items = uniqueById(q.data?.pages)
   const sentinel = useRef<HTMLDivElement>(null)
   const [newChat, setNewChat] = useState(false)
 
@@ -81,7 +101,10 @@ export function ConversationList({
   }, [q])
 
   const s = summary.data
-  const channels = (Object.keys(CHANNELS) as Channel[]).filter((c) => c === "whatsapp" || !!s?.channels?.[c]?.total || filters.channel === c)
+  // Only channels this member may work on (the API leaves the others out); older APIs: channels with chats.
+  const offered = s?.channel_tabs ?? (Object.keys(CHANNELS) as Channel[]).filter((c) => c === "whatsapp" || !!s?.channels?.[c]?.total)
+  const channels = offered.filter((c) => c in CHANNELS).concat(filters.channel && !offered.includes(filters.channel as Channel) ? [filters.channel as Channel] : [])
+  const unreadOn = (c: Channel) => s?.channels?.[c]?.unread || undefined
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-3 border-b border-border p-3">
@@ -112,7 +135,7 @@ export function ConversationList({
         <div className="flex flex-wrap gap-2">
           {filters.folder === "all" && (
             <div className="min-w-0 flex-1">
-              <Select value={filters.assignee} onChange={(e) => onFilters({ ...filters, assignee: e.target.value })} className="h-9 w-full" aria-label="Assigned to">
+              <Select value={filters.assignee} onChange={(e) => onFilters({ ...filters, assignee: e.target.value })} className="h-9 w-full" aria-label={t("Assigned to")}>
                 <option value="">Anyone</option>
                 {(users.data ?? []).map((u) => (
                   <option key={u.id} value={u.id}>
@@ -123,7 +146,7 @@ export function ConversationList({
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <Select value={filters.status} onChange={(e) => onFilters({ ...filters, status: e.target.value })} className="h-9 w-full" aria-label="Status">
+            <Select value={filters.status} onChange={(e) => onFilters({ ...filters, status: e.target.value })} className="h-9 w-full" aria-label={t("Status")}>
               <option value="">Any status</option>
               <option value="open">Open</option>
               <option value="pending">Pending</option>
@@ -131,20 +154,17 @@ export function ConversationList({
               <option value="blocked">Blocked</option>
             </Select>
           </div>
-          {/* Offered once the workspace has chats from somewhere other than WhatsApp. */}
-          {(channels.length > 1 || !!filters.channel) && (
-            <div className="min-w-0 basis-full">
-              <Select value={filters.channel} onChange={(e) => onFilters({ ...filters, channel: e.target.value })} className="h-9 w-full" aria-label="Channel">
-                <option value="">Any channel</option>
-                {channels.map((c) => (
-                  <option key={c} value={c}>
-                    {CHANNELS[c].label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          )}
         </div>
+        {/* Channel tabs, once there is more than one channel to choose from. The count is unread chats. */}
+        {(channels.length > 1 || !!filters.channel) && (
+          <Tabs<string>
+            size="sm"
+            className="w-full"
+            value={filters.channel}
+            onChange={(channel) => onFilters({ ...filters, channel })}
+            items={[{ value: "", label: t("All channels") }, ...channels.map((c) => ({ value: c, label: t(CHANNELS[c].label), count: unreadOn(c) }))]}
+          />
+        )}
       </div>
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
         {q.isLoading ? (
@@ -213,7 +233,7 @@ function ConversationRow({ c, active, onClick }: { c: Conversation; active: bool
         </span>
         <span className="mt-0.5 flex items-center gap-2">
           <span className={cn("flex-1 truncate text-[13px]", unread ? "text-fg" : "text-muted")}>
-            {c.last_message?.direction === "out" && <span className="text-muted">You: </span>}
+            {c.last_message?.direction === "out" && <span className="text-muted"><T>You:</T> </span>}
             {previewText(c.last_message)}
           </span>
           {unread && (

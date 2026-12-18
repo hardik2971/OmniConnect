@@ -15,6 +15,7 @@ import { contactsApi } from "@/api/contacts.api"
 import { useDebounce } from "@/hooks/use-debounce"
 import { useAuthStore } from "@/store/auth-store"
 import { errorMessage } from "@/lib/http"
+import { useT } from "@/lib/i18n"
 import { cn, downloadBlob, formatNumber, humanize } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 
@@ -27,6 +28,7 @@ const MODULES: { key: BackupModule; label: string; hint: string }[] = [
 ]
 
 function DropZone({ file, onFile, accept, hint }: { file: File | null; onFile: (f: File | null) => void; accept: string; hint: string }) {
+  const t = useT()
   const ref = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   return (
@@ -49,14 +51,15 @@ function DropZone({ file, onFile, accept, hint }: { file: File | null; onFile: (
       )}
     >
       <UploadCloud className="size-7 text-primary" />
-      <span className="text-sm font-medium">{file ? file.name : "Drop a file here, or click to choose"}</span>
-      <span className="text-xs text-muted">{hint}</span>
+      <span className="text-sm font-medium">{file ? file.name : t("Drop a file here, or click to choose")}</span>
+      <span className="text-xs text-muted">{t(hint)}</span>
       <input ref={ref} type="file" accept={accept} hidden onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
     </button>
   )
 }
 
 function ExportCard() {
+  const t = useT()
   const [selected, setSelected] = useState<BackupModule[]>(MODULES.map((m) => m.key))
   const [busy, setBusy] = useState(false)
   const run = async () => {
@@ -64,7 +67,7 @@ function ExportCard() {
     try {
       const blob = await backupsApi.export({ modules: selected })
       downloadBlob(blob, `omniconnect-backup-${new Date().toISOString().slice(0, 10)}.zip`)
-      toast.success("Backup downloaded")
+      toast.success(t("Backup downloaded"))
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -82,7 +85,7 @@ function ExportCard() {
               <button
                 key={m.key}
                 type="button"
-                title={m.hint}
+                title={t(m.hint)}
                 aria-pressed={on}
                 onClick={() => setSelected(on ? selected.filter((x) => x !== m.key) : [...selected, m.key])}
                 className={cn(
@@ -90,7 +93,7 @@ function ExportCard() {
                   on ? "border-primary bg-primary-soft text-primary-strong" : "border-border text-muted hover:text-fg",
                 )}
               >
-                {m.label}
+                {t(m.label)}
               </button>
             )
           })}
@@ -106,13 +109,14 @@ function ExportCard() {
 }
 
 function ImportCard() {
+  const t = useT()
   const [file, setFile] = useState<File | null>(null)
   const [mode, setMode] = useState<"merge" | "replace">("merge")
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ imported: Record<string, number>; skipped: Record<string, number> } | null>(null)
   const pick = (f: File | null) => {
     if (f && !f.name.toLowerCase().endsWith(".zip")) {
-      toast.error("Choose an OmniConnect backup (.zip)")
+      toast.error(t("Choose an OmniConnect backup (.zip)"))
       return
     }
     setFile(f)
@@ -134,7 +138,7 @@ function ImportCard() {
       const res = await backupsApi.import(file, mode)
       setResult({ imported: res?.imported ?? {}, skipped: res?.skipped ?? {} })
       setFile(null)
-      toast.success("Backup restored")
+      toast.success(t("Backup restored"))
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -166,13 +170,13 @@ function ImportCard() {
             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {Object.entries(result.imported).map(([k, v]) => (
                 <li key={k}>
-                  <span className="font-semibold tabular-nums">{formatNumber(Number(v) || 0)}</span> {humanize(k).toLowerCase()}
+                  <span className="font-semibold tabular-nums">{formatNumber(Number(v) || 0)}</span> {t(humanize(k)).toLowerCase()}
                 </li>
               ))}
             </ul>
             {skipped.length > 0 && (
               <p className="text-xs text-muted">
-                Already here, skipped: {skipped.map(([k, v]) => `${formatNumber(v)} ${humanize(k).toLowerCase()}`).join(", ")}
+                {t("Already here, skipped: {list}", { list: skipped.map(([k, v]) => `${formatNumber(v)} ${t(humanize(k)).toLowerCase()}`).join(", ") })}
               </p>
             )}
           </div>
@@ -185,6 +189,7 @@ function ImportCard() {
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 
 function ChatImportCard() {
+  const t = useT()
   const businessName = useAuthStore((s) => s.business?.name ?? "")
   const [file, setFile] = useState<File | null>(null)
   const [search, setSearch] = useState("")
@@ -206,7 +211,7 @@ function ChatImportCard() {
     if (!file || !contact) return
     const number = String(contact.phone ?? contact.contact_no ?? "").replace(/\D/g, "")
     const cc = String(contact.country_code ?? "").replace(/\D/g, "")
-    if (!number || !cc) return toast.error("This contact has no full phone number. Add the country code and number first.")
+    if (!number || !cc) return toast.error(t("This contact has no full phone number. Add the country code and number first."))
     setBusy(true)
     try {
       const res = await backupsApi.importChat({
@@ -220,7 +225,11 @@ function ChatImportCard() {
         date_order: order,
       })
       const dup = res?.skipped?.duplicates ?? 0
-      toast.success(`Imported ${formatNumber(res?.imported?.messages ?? 0)} messages${dup ? `, skipped ${formatNumber(dup)} already imported` : ""}`)
+      toast.success(
+        dup
+          ? t("Imported {n} messages, skipped {dup} already imported", { n: formatNumber(res?.imported?.messages ?? 0), dup: formatNumber(dup) })
+          : t("Imported {n} messages", { n: formatNumber(res?.imported?.messages ?? 0) }),
+      )
       setFile(null)
     } catch (e) {
       toast.error(errorMessage(e))

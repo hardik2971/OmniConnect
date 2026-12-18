@@ -21,6 +21,7 @@ import { useWorkspaceZone } from "@/hooks/use-workspace-zone"
 import { cn } from "@/lib/utils"
 import { addDays, addMonths, dateIn, formatDay, formatTimeIn, monthGrid, startOfWeek } from "@/lib/zoned"
 import type { Appointment } from "@/types/crm"
+import { useT } from "@/lib/i18n"
 
 type View = "month" | "week" | "list"
 const PER_DAY = 3
@@ -39,6 +40,7 @@ export function CalendarNav() {
 
 function Entry({ a, zone, onOpen, full }: { a: Appointment; zone: string; onOpen: () => void; full?: boolean }) {
   const off = a.status === "cancelled" || a.status === "no_show"
+  const t = useT()
   return (
     <button
       type="button"
@@ -46,12 +48,12 @@ function Entry({ a, zone, onOpen, full }: { a: Appointment; zone: string; onOpen
         e.stopPropagation()
         onOpen()
       }}
-      title={`${formatTimeIn(a.starts_at, zone)} ${a.contact_name ?? ""}, ${APPOINTMENT_STATUS[a.status].label}`}
+      title={`${formatTimeIn(a.starts_at, zone)} ${a.contact_name ?? ""}, ${t(APPOINTMENT_STATUS[a.status].label)}`}
       style={{ ...tintSoft(a.staff_color), borderLeftColor: tint(a.staff_color) }}
       className={cn("block w-full rounded-md border-l-[3px] px-1.5 py-1 text-left text-xs transition-[filter] hover:brightness-95 dark:hover:brightness-125", off && "line-through opacity-60")}
     >
       <span className="block truncate font-medium">
-        <span className="tabular-nums">{formatTimeIn(a.starts_at, zone)}</span> {a.contact_name ?? "Deleted contact"}
+        <span className="tabular-nums">{formatTimeIn(a.starts_at, zone)}</span> {a.contact_name ?? t("Deleted contact")}
       </span>
       {full && (a.service_name || a.staff_name) && <span className="block truncate opacity-80">{[a.service_name, a.staff_name].filter(Boolean).join(", ")}</span>}
     </button>
@@ -62,6 +64,7 @@ export function CalendarView() {
   const router = useRouter()
   const params = useSearchParams()
   const zone = useWorkspaceZone()
+  const t = useT()
   const today = dateIn(new Date(), zone)
   const raw = params.get("date")
   const date = raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : today
@@ -89,7 +92,7 @@ export function CalendarView() {
   const heading =
     view === "month"
       ? formatDay(date, { month: "long", year: "numeric" })
-      : `${formatDay(days[0], { month: "short", day: "numeric" })} to ${formatDay(days[6], { month: "short", day: "numeric", year: "numeric" })}`
+      : t("{from} to {to}", { from: formatDay(days[0], { month: "short", day: "numeric" }), to: formatDay(days[6], { month: "short", day: "numeric", year: "numeric" }) })
 
   return (
     <>
@@ -108,13 +111,13 @@ export function CalendarView() {
         <Tabs<View> size="sm" value={view} onChange={setView} items={[{ value: "month", label: "Month" }, { value: "week", label: "Week" }, { value: "list", label: "List" }]} />
         {view !== "list" && (
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon-sm" aria-label={`Previous ${view}`} onClick={() => step(-1)}>
+            <Button variant="outline" size="icon-sm" aria-label={view === "month" ? t("Previous month") : t("Previous week")} onClick={() => step(-1)}>
               <ChevronLeft />
             </Button>
             <Button variant="outline" size="sm" onClick={() => go(today)}>
               Today
             </Button>
-            <Button variant="outline" size="icon-sm" aria-label={`Next ${view}`} onClick={() => step(1)}>
+            <Button variant="outline" size="icon-sm" aria-label={view === "month" ? t("Next month") : t("Next week")} onClick={() => step(1)}>
               <ChevronRight />
             </Button>
             <h2 className="ml-2 text-base font-semibold" aria-live="polite">
@@ -123,7 +126,7 @@ export function CalendarView() {
           </div>
         )}
         <div className="ml-auto flex flex-wrap gap-2">
-          <Select aria-label="Staff" value={staff} onChange={(e) => setStaff(e.target.value)} className="h-9 w-40">
+          <Select aria-label={t("Staff")} value={staff} onChange={(e) => setStaff(e.target.value)} className="h-9 w-40">
             <option value="">All staff</option>
             {people.data?.items.map((s) => (
               <option key={s.id} value={s.id}>
@@ -131,7 +134,7 @@ export function CalendarView() {
               </option>
             ))}
           </Select>
-          <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
+          <Select aria-label={t("Status")} value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
             <option value="">Any status</option>
             {Object.entries(APPOINTMENT_STATUS).map(([v, s]) => (
               <option key={v} value={v}>
@@ -172,7 +175,7 @@ export function CalendarView() {
                     {d >= today && (
                       <button
                         type="button"
-                        aria-label={`Book on ${formatDay(d, { month: "long", day: "numeric" })}`}
+                        aria-label={t("Book on {date}", { date: formatDay(d, { month: "long", day: "numeric" }) })}
                         onClick={() => setDialog({ date: d })}
                         className="rounded-md p-1 text-muted opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                       >
@@ -192,7 +195,7 @@ export function CalendarView() {
                         setView("week")
                       }}
                     >
-                      {items.length - shown.length} more
+                      {t("{n} more", { n: items.length - shown.length })}
                     </button>
                   )}
                 </div>
@@ -201,13 +204,14 @@ export function CalendarView() {
           </div>
         </div>
       )}
-      {(q.data?.pagination.total ?? 0) > 500 && view !== "list" && <p className="mt-2 text-sm text-muted">Only the first 500 appointments are shown. Choose a staff member or the week view.</p>}
+      {(q.data?.pagination.total ?? 0) > 500 && view !== "list" && <p className="mt-2 text-sm text-muted">{t("Only the first 500 appointments are shown. Choose a staff member or the week view.")}</p>}
       {dialog && <AppointmentDialog key={dialog.appointment?.id ?? dialog.date ?? "new"} {...dialog} zone={zone} onClose={() => setDialog(null)} />}
     </>
   )
 }
 
 function AppointmentList({ staff, status, zone, onOpen }: { staff: string; status: string; zone: string; onOpen: (a: Appointment) => void }) {
+  const t = useT()
   const list = useList<Appointment>(["appointments", "list"], (p) => appointmentsApi.list(p), { filters: { staff_member_id: staff || undefined, status: status || undefined } })
   return (
     <DataTable<Appointment>
@@ -232,7 +236,7 @@ function AppointmentList({ staff, status, zone, onOpen }: { staff: string; statu
             <span>
               <span className="block font-medium">{formatDay(dateIn(a.starts_at, zone), { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</span>
               <span className="block text-xs tabular-nums text-muted">
-                {formatTimeIn(a.starts_at, zone)} to {formatTimeIn(a.ends_at, zone)}
+                {t("{from} to {to}", { from: formatTimeIn(a.starts_at, zone), to: formatTimeIn(a.ends_at, zone) })}
               </span>
             </span>
           ),
@@ -242,7 +246,7 @@ function AppointmentList({ staff, status, zone, onOpen }: { staff: string; statu
           header: "Contact",
           cell: (a) => (
             <span>
-              <span className="block">{a.contact_name ?? "Deleted contact"}</span>
+              <span className="block">{a.contact_name ?? t("Deleted contact")}</span>
               <span className="block text-xs text-muted">{a.contact_phone}</span>
             </span>
           ),
@@ -261,7 +265,7 @@ function AppointmentList({ staff, status, zone, onOpen }: { staff: string; statu
               <span className="text-muted">—</span>
             ),
         },
-        { key: "status", header: "Status", cell: (a) => <Badge tone={APPOINTMENT_STATUS[a.status].tone}>{APPOINTMENT_STATUS[a.status].label}</Badge> },
+        { key: "status", header: "Status", cell: (a) => <Badge tone={APPOINTMENT_STATUS[a.status].tone}>{t(APPOINTMENT_STATUS[a.status].label)}</Badge> },
       ]}
     />
   )

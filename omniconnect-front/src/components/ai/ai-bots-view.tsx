@@ -22,6 +22,7 @@ import { useAiStatus } from "@/hooks/use-ai-status"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { cn, formatDate, formatNumber } from "@/lib/utils"
+import { translate, useT } from "@/lib/i18n"
 import type { AiBot, AiBotLog } from "@/types/ai"
 
 const MAX_INSTRUCTIONS = 8000
@@ -34,17 +35,18 @@ const ROLES: { label: string; text: string }[] = [
   { label: "Questions and policies", text: "You answer questions about policies. Be exact and short, give time limits and conditions as they are written, and say so when something isn't covered instead of guessing." },
 ]
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const count = (n: number, one: string, many: string) => translate(n === 1 ? one : many, { count: n })
 
 /** Rules, chatbots and phone agents that pick this agent; the main agent also answers wherever none is picked. */
 function UsedIn({ bot }: { bot: AiBot }) {
+  const t = useT()
   const u = bot.used_in
   const places = [
-    u?.rules ? count(u.rules, "rule", "rules") : "",
-    u?.flows ? count(u.flows, "chatbot", "chatbots") : "",
-    u?.voice_bots ? count(u.voice_bots, "phone agent", "phone agents") : "",
+    u?.rules ? count(u.rules, "{count} rule", "{count} rules") : "",
+    u?.flows ? count(u.flows, "{count} chatbot", "{count} chatbots") : "",
+    u?.voice_bots ? count(u.voice_bots, "{count} phone agent", "{count} phone agents") : "",
   ].filter(Boolean)
-  if (!places.length) return <span className="text-muted">{bot.is_default ? "Wherever no agent is chosen" : "Not in use"}</span>
+  if (!places.length) return <span className="text-muted">{bot.is_default ? t("Wherever no agent is chosen") : t("Not in use")}</span>
   return (
     <div className="flex flex-wrap gap-1">
       {places.map((p) => (
@@ -52,16 +54,17 @@ function UsedIn({ bot }: { bot: AiBot }) {
           {p}
         </Badge>
       ))}
-      {bot.is_default && <Badge tone="neutral">Fallback</Badge>}
+      {bot.is_default && <Badge tone="neutral">{t("Fallback")}</Badge>}
     </div>
   )
 }
 
-const tempLabel = (t: number) => (t <= 0.3 ? "Precise" : t <= 0.65 ? "Balanced" : "Creative")
+const tempLabel = (x: number) => (x <= 0.3 ? "Precise" : x <= 0.65 ? "Balanced" : "Creative")
 
 const EMPTY: AiBotBody = { name: "", description: "", instructions: "", temperature: 0.3, knowledge_base_id: null, store_data_enabled: false, is_active: true, is_default: false }
 
 function BotDialog({ bot, onClose }: { bot: AiBot | null; onClose: () => void }) {
+  const t = useT()
   const [v, setV] = useState<AiBotBody>(
     bot
       ? { name: bot.name, description: bot.description ?? "", instructions: bot.instructions ?? "", temperature: bot.temperature, knowledge_base_id: bot.knowledge_base_id ?? null, store_data_enabled: bot.store_data_enabled, is_active: bot.is_active, is_default: bot.is_default }
@@ -79,10 +82,10 @@ function BotDialog({ bot, onClose }: { bot: AiBot | null; onClose: () => void })
   const toggle = (label: string, hint: string, key: "store_data_enabled" | "is_active" | "is_default") => (
     <div className="flex items-start justify-between gap-4 py-3">
       <div>
-        <p className="text-sm font-medium">{label}</p>
-        <p className="text-[13px] text-muted">{hint}</p>
+        <p className="text-sm font-medium">{t(label)}</p>
+        <p className="text-[13px] text-muted">{t(hint)}</p>
       </div>
-      <Switch label={label} checked={v[key]} onCheckedChange={(on) => set({ [key]: on })} />
+      <Switch label={t(label)} checked={v[key]} onCheckedChange={(on) => set({ [key]: on })} />
     </div>
   )
   return (
@@ -121,7 +124,7 @@ function BotDialog({ bot, onClose }: { bot: AiBot | null; onClose: () => void })
         <Field label="Description" htmlFor="bot-desc" hint="Only your team sees this.">
           <Input id="bot-desc" value={v.description ?? ""} maxLength={1000} onChange={(e) => set({ description: e.target.value })} />
         </Field>
-        <Field label="Instructions" htmlFor="bot-inst" hint={`How the agent should behave and what it should ask. ${formatNumber(v.instructions?.length ?? 0)} of ${formatNumber(MAX_INSTRUCTIONS)} characters.`}>
+        <Field label="Instructions" htmlFor="bot-inst" hint={t("How the agent should behave and what it should ask. {used} of {max} characters.", { used: formatNumber(v.instructions?.length ?? 0), max: formatNumber(MAX_INSTRUCTIONS) })}>
           <div className="space-y-2">
             <div className="flex flex-wrap gap-1.5">
               {ROLES.map((r) => (
@@ -131,18 +134,18 @@ function BotDialog({ bot, onClose }: { bot: AiBot | null; onClose: () => void })
                   className="rounded-full border border-border px-3 py-1 text-[13px] text-muted hover:border-primary/40 hover:text-fg"
                   onClick={async () => {
                     const own = v.instructions?.trim()
-                    if (own && !ROLES.some((x) => x.text === own) && !(await confirm({ title: "Replace your instructions?", description: `The “${r.label}” text takes their place.`, confirmLabel: "Replace" }))) return
+                    if (own && !ROLES.some((x) => x.text === own) && !(await confirm({ title: "Replace your instructions?", description: t("The “{role}” text takes their place.", { role: t(r.label) }), confirmLabel: "Replace" }))) return
                     set({ instructions: r.text })
                   }}
                 >
-                  {r.label}
+                  {t(r.label)}
                 </button>
               ))}
             </div>
             <Textarea id="bot-inst" className="min-h-40" maxLength={MAX_INSTRUCTIONS} value={v.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value })} placeholder="You are Maya, the assistant of our shop. Be friendly and brief." />
           </div>
         </Field>
-        <Field label={`Wording: ${tempLabel(v.temperature)}`} htmlFor="bot-temp" hint="Precise keeps to the same wording. Creative varies it more. Some AI models ignore this.">
+        <Field label={t("Wording: {level}", { level: t(tempLabel(v.temperature)) })} htmlFor="bot-temp" hint="Precise keeps to the same wording. Creative varies it more. Some AI models ignore this.">
           <input id="bot-temp" type="range" min={0} max={1} step={0.05} value={v.temperature} onChange={(e) => set({ temperature: Number(e.target.value) })} className="w-full accent-[var(--primary)]" />
         </Field>
         <div className="divide-y divide-border border-t border-border">
@@ -164,11 +167,12 @@ const LOG_STATUS: Record<AiBotLog["status"], { label: string; tone: Tone }> = {
 }
 
 function LogsDialog({ bot, onClose }: { bot: AiBot; onClose: () => void }) {
+  const t = useT()
   const [status, setStatus] = useState("")
   const [open, setOpen] = useState<string | null>(null)
   const list = useList<AiBotLog>(["ai-chatbots", bot.id, "logs"], (p) => aiChatbotsApi.logs(bot.id, p), { perPage: 10, filters: { status: status || undefined } })
   return (
-    <Dialog open onClose={onClose} size="xl" title={`History: ${bot.name}`} description="What customers asked and how the agent answered. Kept for 90 days.">
+    <Dialog open onClose={onClose} size="xl" title={t("History: {name}", { name: bot.name })} description="What customers asked and how the agent answered. Kept for 90 days.">
       <DataTable<AiBotLog>
         rows={list.items}
         rowKey={(r) => r.id}
@@ -183,7 +187,7 @@ function LogsDialog({ bot, onClose }: { bot: AiBot; onClose: () => void }) {
         searchPlaceholder="Search questions and answers"
         onRowClick={(r) => setOpen(open === r.id ? null : r.id)}
         toolbar={
-          <Select aria-label="Result" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-52">
+          <Select aria-label={t("Result")} value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-52">
             <option value="">Any result</option>
             {Object.entries(LOG_STATUS).map(([k, s]) => (
               <option key={k} value={k}>
@@ -203,13 +207,13 @@ function LogsDialog({ bot, onClose }: { bot: AiBot; onClose: () => void }) {
                 <p className={cn("text-[13px] text-muted", open === r.id ? "whitespace-pre-wrap" : "line-clamp-1")}>{r.answer || r.error}</p>
                 {open === r.id && (
                   <p className="mt-1.5 text-xs text-muted">
-                    {[r.sources.length ? `Closest knowledge: ${r.sources.join(", ")}` : "", r.model, r.duration_ms ? `${(r.duration_ms / 1000).toFixed(1)} s` : "", r.input_tokens ? `${formatNumber(r.input_tokens + (r.output_tokens ?? 0))} tokens` : ""].filter(Boolean).join(" · ")}
+                    {[r.sources.length ? t("Closest knowledge: {sources}", { sources: r.sources.join(", ") }) : "", r.model, r.duration_ms ? `${(r.duration_ms / 1000).toFixed(1)} s` : "", r.input_tokens ? t("{count} tokens", { count: formatNumber(r.input_tokens + (r.output_tokens ?? 0)) }) : ""].filter(Boolean).join(" · ")}
                   </p>
                 )}
               </div>
             ),
           },
-          { key: "s", header: "Result", cell: (r) => <Badge tone={LOG_STATUS[r.status]?.tone}>{LOG_STATUS[r.status]?.label ?? r.status}</Badge> },
+          { key: "s", header: "Result", cell: (r) => <Badge tone={LOG_STATUS[r.status]?.tone}>{LOG_STATUS[r.status] ? t(LOG_STATUS[r.status].label) : r.status}</Badge> },
           {
             key: "c",
             header: "Contact",
@@ -217,7 +221,7 @@ function LogsDialog({ bot, onClose }: { bot: AiBot; onClose: () => void }) {
             cell: (r) =>
               r.conversation_id ? (
                 <Link href={`/inbox?c=${r.conversation_id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>
-                  {r.contact_name ?? "Open chat"}
+                  {r.contact_name ?? t("Open chat")}
                 </Link>
               ) : (
                 "—"
@@ -231,6 +235,7 @@ function LogsDialog({ bot, onClose }: { bot: AiBot; onClose: () => void }) {
 }
 
 function TestDialog({ bot, onClose }: { bot: AiBot; onClose: () => void }) {
+  const t = useT()
   // Questions that fit this shop and this knowledge base.
   const entries = useQuery({
     queryKey: ["ai-chatbots", bot.id, "suggestions"],
@@ -238,19 +243,20 @@ function TestDialog({ bot, onClose }: { bot: AiBot; onClose: () => void }) {
       const out: string[] = []
       const kb = bot.knowledge_base_id ?? (await knowledgeBaseApi.list({ per_page: 1 })).items[0]?.id
       if (kb) out.push(...(await knowledgeBaseApi.entries(kb, { per_page: 3 })).items.map((e) => e.question ?? "").filter(Boolean))
-      if (bot.store_data_enabled) out.push(...(await productsApi.list({ per_page: 2 })).items.map((p) => `Is ${p.name} in stock?`))
+      if (bot.store_data_enabled) out.push(...(await productsApi.list({ per_page: 2 })).items.map((p) => translate("Is {name} in stock?", { name: p.name })))
       return out
     },
     retry: false,
   })
   return (
-    <Dialog open onClose={onClose} size="lg" title={`Try ${bot.name}`} description="Ask what a customer might. Nothing is sent, and it doesn't count towards your plan.">
+    <Dialog open onClose={onClose} size="lg" title={t("Try {name}", { name: bot.name })} description="Ask what a customer might. Nothing is sent, and it doesn't count towards your plan.">
       <AgentPlayground botId={bot.id} suggestions={entries.data} />
     </Dialog>
   )
 }
 
 export function AiBotsView() {
+  const t = useT()
   const [active, setActive] = useState("")
   const list = useList<AiBot>(["ai-chatbots", "list"], (p) => aiChatbotsApi.list(p), { filters: { is_active: active || undefined } })
   const [dialog, setDialog] = useState<{ kind: "edit" | "logs" | "test"; bot: AiBot | null } | null>(null)
@@ -268,7 +274,7 @@ export function AiBotsView() {
       <PageHeader title="AI agents" description="Assistants that answer customers from your knowledge, each with its own role.">
         <AutomationsNav />
       </PageHeader>
-      {ai.ready && !ai.configured && <p className="mb-4 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">AI isn&apos;t set up on this server yet. You can prepare agents now; they start answering once an administrator connects an AI provider.</p>}
+      {ai.ready && !ai.configured && <p className="mb-4 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">{t("AI isn't set up on this server yet. You can prepare agents now; they start answering once an administrator connects an AI provider.")}</p>}
       <DataTable<AiBot>
         rows={list.items}
         rowKey={(r) => r.id}
@@ -284,7 +290,7 @@ export function AiBotsView() {
         onRowClick={(bot) => setDialog({ kind: "edit", bot })}
         toolbar={
           <>
-            <Select aria-label="Status" value={active} onChange={(e) => setActive(e.target.value)} className="h-9 w-36">
+            <Select aria-label={t("Status")} value={active} onChange={(e) => setActive(e.target.value)} className="h-9 w-36">
               <option value="">Any status</option>
               <option value="1">Active</option>
               <option value="0">Off</option>
@@ -300,36 +306,36 @@ export function AiBotsView() {
             cell: (b) => (
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 font-medium">
-                  {b.name} {b.is_default && <Badge tone="primary">Main agent</Badge>}
+                  {b.name} {b.is_default && <Badge tone="primary">{t("Main agent")}</Badge>}
                 </p>
                 {b.description && <p className="line-clamp-1 max-w-md text-[13px] text-muted">{b.description}</p>}
               </div>
             ),
           },
-          { key: "kb", header: "Knowledge", hideOnMobile: true, cell: (b) => <span className="text-muted">{[b.knowledge_base_name ?? "All knowledge bases", b.store_data_enabled ? "shop data" : ""].filter(Boolean).join(", ")}</span> },
+          { key: "kb", header: "Knowledge", hideOnMobile: true, cell: (b) => <span className="text-muted">{[b.knowledge_base_name ?? t("All knowledge bases"), b.store_data_enabled ? t("shop data") : ""].filter(Boolean).join(", ")}</span> },
           { key: "used", header: "Used in", hideOnMobile: true, cell: (b) => <UsedIn bot={b} /> },
           { key: "replies", header: "Replies", hideOnMobile: true, cell: (b) => <span className="tabular-nums">{formatNumber(b.replies_count)}</span> },
-          { key: "last", header: "Last active", hideOnMobile: true, cell: (b) => <span className="text-muted">{b.last_used_at ? formatDate(b.last_used_at, true) : "Never"}</span> },
+          { key: "last", header: "Last active", hideOnMobile: true, cell: (b) => <span className="text-muted">{b.last_used_at ? formatDate(b.last_used_at, true) : t("Never")}</span> },
           {
             key: "on",
             header: "Active",
             className: "w-20",
             cell: (b) => (
               <span onClick={(e) => e.stopPropagation()}>
-                <Switch label={`${b.name} is active`} checked={b.is_active} onCheckedChange={() => toggle.mutate(b)} />
+                <Switch label={t("{name} is active", { name: b.name })} checked={b.is_active} onCheckedChange={() => toggle.mutate(b)} />
               </span>
             ),
           },
           {
             key: "actions",
-            header: <span className="sr-only">Actions</span>,
+            header: <span className="sr-only">{t("Actions")}</span>,
             className: "w-12 text-right",
             cell: (b) => (
               <div onClick={(e) => e.stopPropagation()}>
                 <Menu
                   portal
                   trigger={(p) => (
-                    <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${b.name}`} {...p}>
+                    <Button variant="ghost" size="icon-sm" aria-label={t("Actions for {name}", { name: b.name })} {...p}>
                       <MoreHorizontal />
                     </Button>
                   )}
@@ -345,11 +351,11 @@ export function AiBotsView() {
                         const use = await aiChatbotsApi.usage(b.id).catch(() => null)
                         const places = [...(use?.rules ?? []), ...(use?.flows ?? [])].map((x) => `“${x.name}”`)
                         const description = [
-                          places.length ? `${places.join(", ")} will use your main agent instead.` : "",
-                          use?.open_chats ? `${formatNumber(use.open_chats)} open chat${use.open_chats === 1 ? " goes" : "s go"} back to your team.` : "",
-                          "Its history is deleted too.",
+                          places.length ? t("{names} will use your main agent instead.", { names: places.join(", ") }) : "",
+                          use?.open_chats ? (use.open_chats === 1 ? t("1 open chat goes back to your team.") : t("{count} open chats go back to your team.", { count: formatNumber(use.open_chats) })) : "",
+                          t("Its history is deleted too."),
                         ].filter(Boolean).join(" ")
-                        if (await confirm({ title: `Delete “${b.name}”?`, description, danger: true, confirmLabel: "Delete" })) remove.mutate(b.id)
+                        if (await confirm({ title: t("Delete “{name}”?", { name: b.name }), description, danger: true, confirmLabel: "Delete" })) remove.mutate(b.id)
                       },
                     },
                   ]}

@@ -10,8 +10,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Unsubscribing from campaign mail. Every campaign email carries a link and List-Unsubscribe headers (RFC 2369, and
  * RFC 8058 one-click) holding a token signed with the app key: "{business id}.{contact id}.{signature}".
- * Unsubscribing turns off the contact's "allow campaigns" (allow_campaign), the same opt-out the contact page, STOP
- * replies and the chatbot's unsubscribe step use, so no campaign reaches them again until the team turns it back on.
+ * Unsubscribing stops campaign mail only (contacts.email_opted_out): campaigns pass over the email channel for them and
+ * go on to their next channel, if any. The "allow campaigns" switch (allow_campaign, every channel; the contact page,
+ * STOP replies and the chatbot's unsubscribe step) is left as it is. The team can turn mail back on on the contact page.
  */
 class EmailUnsubscribe
 {
@@ -59,7 +60,7 @@ class EmailUnsubscribe
     {
         $found = $this->resolve($token);
 
-        return $found ? ['business_name' => (string) $found['business']->name, 'unsubscribed' => ! $found['contact']->allow_campaign] : null;
+        return $found ? ['business_name' => (string) $found['business']->name, 'unsubscribed' => (bool) $found['contact']->email_opted_out] : null;
     }
 
     /** @return array{business_name: string, unsubscribed: bool}|null */
@@ -70,8 +71,8 @@ class EmailUnsubscribe
             return null;
         }
         $contact = $found['contact'];
-        if ($contact->allow_campaign) {
-            Tenant::run($found['business']->id, fn () => $contact->forceFill(['allow_campaign' => false])->save());
+        if (! $contact->email_opted_out) {
+            Tenant::run($found['business']->id, fn () => $contact->forceFill(['email_opted_out' => true, 'email_opted_out_at' => now()])->save());
             Log::info('A contact unsubscribed from campaign mail', ['business_id' => $found['business']->id, 'contact_id' => $contact->id]);
         }
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Download, Eye, Info, Mail } from "lucide-react"
+import { Download, ExternalLink, Eye, Info, Mail } from "lucide-react"
 import { toast } from "sonner"
 import { StatusBadge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,31 +20,43 @@ import { billingApi, formatMinor, subscriptionsApi, type MetaCharges, type Subsc
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
+import { translate, useT } from "@/lib/i18n"
 import { formatCurrency, formatDate, formatNumber, humanize } from "@/lib/utils"
 
-/** Razorpay's hosted invoice when there is one, otherwise our own HTML invoice. */
-async function openInvoice(id: string) {
-  // Open the tab synchronously so the browser doesn't treat it as a popup.
-  const tab = window.open("about:blank", "_blank")
+/** Saves our invoice as a PDF file (built by the API, the same for every payment provider). */
+async function downloadInvoicePdf(id: string, name: string) {
   try {
-    let url: string
-    try {
-      url = (await subscriptionsApi.invoiceUrl(id)).url
-    } catch {
-      const blob = await subscriptionsApi.invoiceHtml(id)
-      url = URL.createObjectURL(new Blob([blob], { type: "text/html" }))
-    }
-    if (tab) tab.location.href = url
-    else window.open(url, "_blank", "noopener")
+    const blob = await subscriptionsApi.invoicePdf(id)
+    const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }))
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `${name}.pdf`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
   } catch (e) {
-    tab?.close()
-    toast.error(errorMessage(e))
+    toast.error(translate(errorMessage(e)))
   }
+}
+
+/** Razorpay's own hosted invoice, when the payment has one. */
+function useGatewayInvoice(payment: SubscriptionPaymentRow | null) {
+  return useQuery({
+    queryKey: ["subscription", "invoice-url", payment?.id],
+    queryFn: () => subscriptionsApi.invoiceUrl(payment!.id),
+    enabled: !!payment && (!payment.provider || payment.provider === "razorpay"),
+    retry: false,
+    staleTime: 5 * 60_000,
+  })
 }
 
 /** Invoice details in a dialog: who it's billed to, the line, totals, and resend / download. */
 function InvoiceDialog({ payment, onClose, onResend, resending }: { payment: SubscriptionPaymentRow | null; onClose: () => void; onResend: (id: string) => void; resending: boolean }) {
   const q = useQuery({ queryKey: ["subscription", "invoice", payment?.id], queryFn: () => subscriptionsApi.invoice(payment!.id), enabled: !!payment })
+  const gatewayUrl = useGatewayInvoice(payment).data?.url
+  const t = useT()
+  const [saving, setSaving] = useState(false)
   const d = q.data
   const money = (v: number) => (d ? formatCurrency(v, d.currency) : "—")
   return (
@@ -52,7 +64,7 @@ function InvoiceDialog({ payment, onClose, onResend, resending }: { payment: Sub
       open={!!payment}
       onClose={onClose}
       title={d?.invoice_number ?? "Invoice"}
-      description={d ? `Issued on ${formatDate(d.invoice_date)}` : undefined}
+      description={d ? t("Issued on {date}", { date: formatDate(d.invoice_date) }) : undefined}
       size="lg"
       footer={
         payment && (
@@ -60,8 +72,20 @@ function InvoiceDialog({ payment, onClose, onResend, resending }: { payment: Sub
             <Button variant="outline" loading={resending} onClick={() => onResend(payment.id)}>
               <Mail /> Resend email
             </Button>
-            <Button onClick={() => openInvoice(payment.id)}>
-              <Download /> Download
+            {gatewayUrl && (
+              <Button variant="outline" onClick={() => window.open(gatewayUrl, "_blank", "noopener")}>
+                <ExternalLink /> {t("Razorpay invoice")}
+              </Button>
+            )}
+            <Button
+              loading={saving}
+              onClick={async () => {
+                setSaving(true)
+                await downloadInvoicePdf(payment.id, d?.invoice_number ?? `invoice-${payment.id.slice(0, 8)}`)
+                setSaving(false)
+              }}
+            >
+              <Download /> {t("Download PDF")}
             </Button>
           </>
         )
@@ -70,23 +94,23 @@ function InvoiceDialog({ payment, onClose, onResend, resending }: { payment: Sub
       {q.isLoading ? (
         <Skeleton className="h-48" />
       ) : q.error ? (
-        <p className="text-sm text-danger">{errorMessage(q.error)}</p>
+        <p className="text-sm text-danger">{t(errorMessage(q.error))}</p>
       ) : d ? (
         <div className="space-y-4 text-sm">
           <div className="rounded-xl border border-border bg-surface-2 p-4">
-            <p className="mb-1 text-xs text-muted">Billed to</p>
+            <p className="mb-1 text-xs text-muted">{t("Billed to")}</p>
             <p className="font-medium">{d.customer.name}</p>
             {d.customer.email && <p className="text-muted">{d.customer.email}</p>}
             {d.customer.phone && <p className="text-muted">{d.customer.phone}</p>}
             <p className="text-muted">{[...d.customer.address_lines, [d.customer.city, d.customer.zip].filter(Boolean).join(" "), d.customer.state, d.customer.country].filter(Boolean).join(", ")}</p>
-            {d.customer.gstin && <p className="mt-1">Tax ID: {d.customer.gstin}</p>}
+            {d.customer.gstin && <p className="mt-1">{t("Tax ID: {id}", { id: d.customer.gstin })}</p>}
           </div>
           <table className="w-full">
             <thead className="text-left text-xs text-muted">
               <tr>
-                <th className="pb-2 font-medium">Description</th>
-                <th className="pb-2 text-right font-medium">Qty</th>
-                <th className="pb-2 text-right font-medium">Amount</th>
+                <th className="pb-2 font-medium">{t("Description")}</th>
+                <th className="pb-2 text-right font-medium">{t("Qty")}</th>
+                <th className="pb-2 text-right font-medium">{t("Amount")}</th>
               </tr>
             </thead>
             <tbody>
@@ -101,17 +125,17 @@ function InvoiceDialog({ payment, onClose, onResend, resending }: { payment: Sub
           </table>
           <dl className="space-y-1 rounded-xl border border-border p-4 tabular-nums">
             <div className="flex justify-between">
-              <dt className="text-muted">Subtotal</dt>
+              <dt className="text-muted">{t("Subtotal")}</dt>
               <dd>{money(d.totals.sub_total)}</dd>
             </div>
             {d.totals.gst_applicable && (
               <div className="flex justify-between">
-                <dt className="text-muted">GST ({d.totals.gst_rate}%)</dt>
+                <dt className="text-muted">{t("GST ({rate}%)", { rate: d.totals.gst_rate })}</dt>
                 <dd>{money(d.totals.gst_total)}</dd>
               </div>
             )}
             <div className="flex justify-between border-t border-border pt-2 font-display text-base font-semibold">
-              <dt>Total</dt>
+              <dt>{t("Total")}</dt>
               <dd>{money(d.totals.total)}</dd>
             </div>
           </dl>
@@ -126,7 +150,8 @@ function Payments() {
   const list = useList(["subscription", "payments"], subscriptionsApi.payments, { filters: { status: (status || undefined) as "paid" | "failed" | "refunded" | undefined } })
   const [busy, setBusy] = useState<string | null>(null)
   const [viewing, setViewing] = useState<SubscriptionPaymentRow | null>(null)
-  const resend = useMutate((id: string) => subscriptionsApi.emailInvoice(id), { success: (r) => `Invoice sent to ${r.sent_to}` })
+  const t = useT()
+  const resend = useMutate((id: string) => subscriptionsApi.emailInvoice(id), { success: (r) => t("Invoice sent to {email}", { email: r.sent_to }) })
   return (
     <>
       <DataTable
@@ -142,7 +167,7 @@ function Payments() {
         onSearch={list.setSearch}
         searchPlaceholder="Search by invoice number or plan"
         toolbar={
-          <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
+          <Select aria-label={t("Status")} value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36">
             <option value="">All statuses</option>
             <option value="paid">Paid</option>
             <option value="failed">Failed</option>
@@ -157,7 +182,7 @@ function Payments() {
         }
         columns={[
           { key: "date", header: "Date", cell: (p) => <span className="font-medium">{formatDate(p.payment_date ?? p.created_at)}</span> },
-          { key: "plan", header: "Plan", cell: (p) => (p.plan_name ? `${planTitle(p.plan_name)} ${cycleLabel(p.billing_cycle)}` : "—") },
+          { key: "plan", header: "Plan", cell: (p) => (p.plan_name ? `${planTitle(p.plan_name)} ${t(cycleLabel(p.billing_cycle))}` : "—") },
           { key: "amount", header: "Amount", cell: (p) => <span className="tabular-nums">{formatMinor(p.amount, p.currency || "INR")}</span> },
           {
             key: "status",
@@ -171,7 +196,7 @@ function Payments() {
           },
           {
             key: "dl",
-            header: <span className="sr-only">Invoice</span>,
+            header: <span className="sr-only">{t("Invoice")}</span>,
             className: "text-right",
             cell: (p) =>
               p.status === "paid" ? (
@@ -183,15 +208,16 @@ function Payments() {
                     variant="ghost"
                     size="sm"
                     loading={busy === p.id}
+                    title={t("Download the invoice as a PDF")}
                     onClick={async () => {
                       setBusy(p.id)
-                      await openInvoice(p.id)
+                      await downloadInvoicePdf(p.id, `invoice-${(p.payment_date ?? p.created_at).slice(0, 10)}`)
                       setBusy(null)
                     }}
                   >
-                    <Download /> Invoice
+                    <Download /> {t("PDF")}
                   </Button>
-                  <Button variant="ghost" size="sm" aria-label="Email invoice" title="Email invoice" loading={resend.isPending && resend.variables === p.id} onClick={() => resend.mutate(p.id)}>
+                  <Button variant="ghost" size="sm" aria-label="Email invoice" title={t("Email invoice")} loading={resend.isPending && resend.variables === p.id} onClick={() => resend.mutate(p.id)}>
                     <Mail />
                   </Button>
                 </span>
@@ -215,6 +241,7 @@ function MetaChargesPanel() {
   const params = { from_date: r.from, to_date: r.to }
   const q = useQuery({ queryKey: ["billing", "charges", params], queryFn: () => billingApi.charges(params) })
   const d = q.data
+  const t = useT()
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -229,8 +256,8 @@ function MetaChargesPanel() {
         <div className="mb-4 flex items-start gap-2 rounded-[var(--radius-lg)] bg-surface-2 p-3 text-sm text-muted">
           <Info className="mt-0.5 size-4 shrink-0" />
           <p>
-            {d.meta_error ? `${d.meta_error}. ` : d.source === "estimate" ? "Your WhatsApp channel isn't connected, so Meta's charges aren't available. " : ""}
-            {d.source === "estimate" ? "These volumes are estimated from the messages you sent; costs are billed by Meta directly." : "Meta didn't report costs for this range."}
+            {d.meta_error ? `${d.meta_error}. ` : d.source === "estimate" ? t("Your WhatsApp channel isn't connected, so Meta's charges aren't available.") + " " : ""}
+            {d.source === "estimate" ? t("These volumes are estimated from the messages you sent; costs are billed by Meta directly.") : t("Meta didn't report costs for this range.")}
           </p>
         </div>
       )}
@@ -240,7 +267,7 @@ function MetaChargesPanel() {
         <StatCard label="Paid" value={d?.totals.paid_volume} loading={q.isLoading} tone="info" />
         <StatCard label="Free" value={d?.totals.free_volume} loading={q.isLoading} tone="warning" />
       </div>
-      <h2 className="mb-3 text-lg font-semibold">By category</h2>
+      <h2 className="mb-3 text-lg font-semibold">{t("By category")}</h2>
       <DataTable
         className="mb-8"
         rows={d?.by_category ?? []}
@@ -250,14 +277,14 @@ function MetaChargesPanel() {
         onRetry={() => q.refetch()}
         empty={{ title: "No charges in this period" }}
         columns={[
-          { key: "category", header: "Category", cell: (c) => <span className="font-medium">{humanize(c.category.toLowerCase())}</span> },
+          { key: "category", header: "Category", cell: (c) => <span className="font-medium">{t(humanize(c.category.toLowerCase()))}</span> },
           { key: "volume", header: "Volume", cell: (c) => <span className="tabular-nums">{formatNumber(c.volume)}</span> },
           { key: "paid", header: "Paid", hideOnMobile: true, cell: (c) => <span className="tabular-nums">{formatNumber(c.paid_volume)}</span> },
           { key: "free", header: "Free", hideOnMobile: true, cell: (c) => <span className="tabular-nums">{formatNumber(c.free_volume)}</span> },
           { key: "cost", header: "Cost", cell: (c) => <span className="tabular-nums">{money(c.cost, d)}</span> },
         ]}
       />
-      <h2 className="mb-3 text-lg font-semibold">By day</h2>
+      <h2 className="mb-3 text-lg font-semibold">{t("By day")}</h2>
       <DataTable
         rows={[...(d?.daily ?? [])].reverse()}
         rowKey={(c) => c.date}

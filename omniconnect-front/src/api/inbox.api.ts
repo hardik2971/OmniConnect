@@ -19,6 +19,8 @@ export interface ConversationListParams extends ListParams {
   tag?: string
   assignee_id?: string
   channel?: string
+  /** `pagination.next_cursor` of the page before. */
+  cursor?: string
 }
 
 export type SendMessageBody =

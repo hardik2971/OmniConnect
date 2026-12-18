@@ -14,6 +14,7 @@ import { EmptyState, ErrorState } from "@/components/shared/states"
 import { ConnectorsNav } from "@/components/connectors/connectors-nav"
 import { env } from "@/lib/env"
 import { client } from "@/lib/http"
+import { T, useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 /** The parts of the OpenAPI document this page shows. */
@@ -119,6 +120,7 @@ function Code({ children }: { children: string }) {
 }
 
 function EndpointRow({ endpoint: e, spec, base }: { endpoint: Endpoint; spec: Spec; base: string }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [lang, setLang] = useState("cURL")
   const media = e.requestBody?.content?.["application/json"]
@@ -155,10 +157,10 @@ function EndpointRow({ endpoint: e, spec, base }: { endpoint: Endpoint; spec: Sp
               <table className="w-full min-w-[520px] text-left text-[13px]">
                 <thead>
                   <tr className="border-b border-border text-xs text-muted">
-                    <th className="py-1.5 pr-4 font-medium">Field</th>
-                    <th className="py-1.5 pr-4 font-medium">In</th>
-                    <th className="py-1.5 pr-4 font-medium">Type</th>
-                    <th className="py-1.5 font-medium">Description</th>
+                    <th className="py-1.5 pr-4 font-medium"><T>Field</T></th>
+                    <th className="py-1.5 pr-4 font-medium"><T>In</T></th>
+                    <th className="py-1.5 pr-4 font-medium"><T>Type</T></th>
+                    <th className="py-1.5 font-medium"><T>Description</T></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -166,7 +168,7 @@ function EndpointRow({ endpoint: e, spec, base }: { endpoint: Endpoint; spec: Sp
                     <tr key={`${f.where}-${f.name}`} className="border-b border-border align-top last:border-0">
                       <td className="py-2 pr-4 font-mono text-xs">
                         {f.name}
-                        {f.required && <Badge tone="warning" className="ml-2 font-sans">Required</Badge>}
+                        {f.required && <Badge tone="warning" className="ml-2 font-sans"><T>Required</T></Badge>}
                       </td>
                       <td className="py-2 pr-4 text-muted">{f.where}</td>
                       <td className="py-2 pr-4 text-muted">{Array.isArray(f.type) ? f.type.join(" or ") : (f.type ?? "any")}</td>
@@ -177,7 +179,7 @@ function EndpointRow({ endpoint: e, spec, base }: { endpoint: Endpoint; spec: Sp
               </table>
             </div>
           )}
-          {other && !media && <p className="text-sm text-muted">Send the body as {other}.</p>}
+          {other && !media && <p className="text-sm text-muted">{t("Send the body as {type}.", { type: other })}</p>}
           {code && (
             <div className="space-y-2">
               <Tabs size="sm" value={lang} onChange={setLang} items={Object.keys(code).map((k) => ({ value: k, label: k }))} />
@@ -224,7 +226,7 @@ export function ReferenceView() {
       <ConnectorsNav />
       <Card className="mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">Base URL</p>
+          <p className="text-sm font-medium"><T>Base URL</T></p>
           <p className="truncate font-mono text-xs text-muted">{base}</p>
         </div>
         <Input icon={<Search />} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search endpoints" aria-label="Search endpoints" className="h-9 sm:w-64" />

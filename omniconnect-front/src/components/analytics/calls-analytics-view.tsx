@@ -23,6 +23,7 @@ import {
 import { callAnalyticsApi, callReportSchedulesApi, type AnalyticsParams, type CallsExportType } from "@/api/analytics.api"
 import { useDebounce } from "@/hooks/use-debounce"
 import { formatDate, formatDuration, formatNumber } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 const KPIS: Kpi[] = [
   { key: "total_call_volume", label: "Calls" },
@@ -48,6 +49,7 @@ const SORTABLE = new Set(["agent_name", "total_calls_handled", "inbound_answered
 const num = (n?: number) => <span className="tabular-nums">{formatNumber(n ?? 0)}</span>
 
 export function CallsAnalyticsView() {
+  const t = useT()
   const [range, setRange] = useState<AnalyticsRange>("30d")
   const [agent, setAgent] = useState("")
   const params: AnalyticsParams = { ...rangeParams(range), agent_ids: agent || undefined }
@@ -91,7 +93,7 @@ export function CallsAnalyticsView() {
           }}
         />
         <Select
-          aria-label="Agent"
+          aria-label={t("Agent")}
           value={agent}
           onChange={(e) => {
             setAgent(e.target.value)
@@ -120,31 +122,31 @@ export function CallsAnalyticsView() {
             loading={charts.isLoading}
             data={nonEmpty(c?.call_volume_trend)}
             series={[
-              { key: "total_calls", label: "All calls" },
-              { key: "inbound_answered", label: "Incoming answered" },
-              { key: "outbound_connected", label: "Outgoing connected" },
-              { key: "missed_calls", label: "Missed" },
+              { key: "total_calls", label: t("All calls") },
+              { key: "inbound_answered", label: t("Incoming answered") },
+              { key: "outbound_connected", label: t("Outgoing connected") },
+              { key: "missed_calls", label: t("Missed") },
             ]}
           />
           <ChartCard
             title="Call length (seconds)"
             loading={charts.isLoading}
             data={nonEmpty(c?.duration_trend)}
-            series={[{ key: "average_call_duration_seconds", label: "Average" }]}
+            series={[{ key: "average_call_duration_seconds", label: t("Average") }]}
           />
           <ChartCard
             title="Connection and missed rates (%)"
             loading={charts.isLoading}
             data={nonEmpty(c?.connection_rate_trend)}
             series={[
-              { key: "outbound_connection_rate", label: "Outgoing connected %" },
-              { key: "inbound_missed_rate", label: "Incoming missed %" },
+              { key: "outbound_connection_rate", label: t("Outgoing connected %") },
+              { key: "inbound_missed_rate", label: t("Incoming missed %") },
             ]}
           />
         </div>
       )}
 
-      <h2 className="mb-3 text-lg font-semibold">Agent performance</h2>
+      <h2 className="mb-3 text-lg font-semibold">{t("Agent performance")}</h2>
       <DataTable
         className="mb-8"
         rows={agents.data?.items ?? []}

@@ -20,6 +20,7 @@ import { shopifyApi } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { formatCurrency, formatDate } from "@/lib/utils"
+import { T, translate, useT } from "@/lib/i18n"
 
 /** Shopify store events (`ShopifyConfig::automationEvents()`). */
 export const SHOPIFY_EVENTS: AutomationEvent[] = [
@@ -38,6 +39,7 @@ export function useShopifyAddon(enabled: boolean) {
 }
 
 function AddonCard({ canManage }: { canManage: boolean }) {
+  const t = useT()
   const q = useShopifyAddon(true)
   const buy = useMutate(() => shopifyApi.buyAddon(), {
     onSuccess: (d) => {
@@ -67,19 +69,19 @@ function AddonCard({ canManage }: { canManage: boolean }) {
             <div className="flex-1 text-sm">
               <p className="font-medium">
                 {viaPlan
-                  ? "Included in your plan"
+                  ? t("Included in your plan")
                   : typeof d?.price === "number"
-                    ? `${formatCurrency(d.price, d.currency || "USD")} a month`
-                    : "Monthly add-on"}
+                    ? t("{price} a month", { price: formatCurrency(d.price, d.currency || "USD") })
+                    : t("Monthly add-on")}
               </p>
               <p className="text-muted">
                 {active
                   ? d?.addon?.current_period_end
-                    ? `Renews ${formatDate(d.addon.current_period_end)}`
-                    : "Automations are on."
+                    ? t("Renews {date}", { date: formatDate(d.addon.current_period_end) })
+                    : t("Automations are on.")
                   : pendingUrl
-                    ? "Waiting for you to approve the charge in Shopify."
-                    : "Turn it on to send automatic WhatsApp messages for your store."}
+                    ? t("Waiting for you to approve the charge in Shopify.")
+                    : t("Turn it on to send automatic WhatsApp messages for your store.")}
               </p>
             </div>
             {!canManage ? null : active && !viaPlan ? (
@@ -124,8 +126,8 @@ function useAddonReturn() {
     ran.current = true
     shopifyApi
       .verifyAddon(addonId)
-      .then(() => toast.success("Shopify automations are on"))
-      .catch((e) => toast.error(errorMessage(e, "We couldn't confirm the Shopify charge. Try again from this page.")))
+      .then(() => toast.success(translate("Shopify automations are on")))
+      .catch((e) => toast.error(translate(errorMessage(e, "We couldn't confirm the Shopify charge. Try again from this page."))))
       .finally(() => {
         qc.invalidateQueries({ queryKey: ["shopify"] })
         router.replace("/commerce/shopify")
@@ -157,11 +159,11 @@ export function ShopifyStoreView() {
             locked={
               !canManage ? (
                 <p className="mb-3 flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
-                  <Lock className="size-4" /> Only administrators can change these messages.
+                  <Lock className="size-4" /> <T>Only administrators can change these messages.</T>
                 </p>
               ) : locked ? (
                 <p className="mb-3 flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
-                  <Lock className="size-4" /> Turn on Shopify automations to change these messages.
+                  <Lock className="size-4" /> <T>Turn on Shopify automations to change these messages.</T>
                 </p>
               ) : undefined
             }

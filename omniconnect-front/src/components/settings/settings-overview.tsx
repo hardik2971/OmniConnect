@@ -5,8 +5,10 @@ import { ChevronRight } from "lucide-react"
 import { PageHeader } from "@/components/shared/page-header"
 import { Stagger, StaggerItem } from "@/components/shared/motion"
 import { useSettingsSections } from "@/components/settings/settings-nav"
+import { useT } from "@/lib/i18n"
 
 export function SettingsOverview() {
+  const t = useT()
   const sections = useSettingsSections()
   const groups = Array.from(new Set(sections.map((s) => s.group)))
   return (
@@ -14,7 +16,7 @@ export function SettingsOverview() {
       <PageHeader title="Settings" description="Manage your account, your workspace and how the inbox works." />
       {groups.map((g) => (
         <section key={g} className="mb-8">
-          <h2 className="mb-3 text-[15px] font-semibold">{g}</h2>
+          <h2 className="mb-3 text-[15px] font-semibold">{t(g)}</h2>
           <Stagger className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sections
               .filter((s) => s.group === g)
@@ -30,8 +32,8 @@ export function SettingsOverview() {
                         <Icon className="size-[18px]" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block font-medium">{s.label}</span>
-                        <span className="mt-0.5 block text-[13px] text-muted">{s.description}</span>
+                        <span className="block font-medium">{t(s.label)}</span>
+                        <span className="mt-0.5 block text-[13px] text-muted">{t(s.description)}</span>
                       </span>
                       <ChevronRight className="mt-1 size-4 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                     </Link>

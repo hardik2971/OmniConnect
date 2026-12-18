@@ -2,9 +2,11 @@
 
 import { useRef } from "react"
 import { cn } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 /** Segmented one-time-code input with paste support. */
 export function OtpInput({ value, onChange, length = 6, autoFocus }: { value: string; onChange: (v: string) => void; length?: number; autoFocus?: boolean }) {
+  const t = useT()
   const refs = useRef<(HTMLInputElement | null)[]>([])
   const chars = value.padEnd(length, " ").slice(0, length).split("")
   const setAt = (i: number, c: string) => {
@@ -13,7 +15,7 @@ export function OtpInput({ value, onChange, length = 6, autoFocus }: { value: st
     onChange(arr.join("").replace(/\s+$/, ""))
   }
   return (
-    <div className="flex justify-between gap-2" role="group" aria-label="Verification code">
+    <div className="flex justify-between gap-2" role="group" aria-label={t("Verification code")}>
       {chars.map((c, i) => (
         <input
           key={i}
@@ -23,7 +25,7 @@ export function OtpInput({ value, onChange, length = 6, autoFocus }: { value: st
           inputMode="numeric"
           autoComplete={i === 0 ? "one-time-code" : "off"}
           autoFocus={autoFocus && i === 0}
-          aria-label={`Digit ${i + 1}`}
+          aria-label={t("Digit {n}", { n: i + 1 })}
           maxLength={1}
           value={c.trim()}
           onChange={(e) => {

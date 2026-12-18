@@ -184,6 +184,11 @@ class CommentRuleService
         return $this->graph->recentPosts($c);
     }
 
+    public function findPost(ChannelConnection $c, string $id): ?array
+    {
+        return $this->graph->findPost($c, $id);
+    }
+
     public function formatEvent(CommentEvent $e): array
     {
         return [

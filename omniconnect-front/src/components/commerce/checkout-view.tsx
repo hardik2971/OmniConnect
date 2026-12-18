@@ -16,8 +16,10 @@ import { CURRENCY_OPTIONS } from "@/components/commerce/commerce-shared"
 import { botApi } from "@/api/automations.api"
 import { checkoutApi, type CheckoutSettings } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
+import { useT } from "@/lib/i18n"
 
 function AddressFlowCard() {
+  const t = useT()
   const q = useQuery({ queryKey: ["checkout", "address-flow"], queryFn: checkoutApi.addressFlow })
   const m = useMutate(() => checkoutApi.provisionAddressFlow(), { success: "Address form created and published", invalidate: [["checkout", "address-flow"]] })
   const d = q.data
@@ -42,18 +44,18 @@ function AddressFlowCard() {
             <div className="flex-1 text-sm">
               {d?.published ? (
                 <>
-                  <p className="font-medium">{d.name} form is live</p>
-                  <p className="text-muted">Flow ID {d.flow_id}</p>
+                  <p className="font-medium">{t("{name} form is live", { name: d.name })}</p>
+                  <p className="text-muted">{t("Flow ID")} {d.flow_id}</p>
                 </>
               ) : d?.exists ? (
                 <>
-                  <p className="font-medium">{d.name} form is waiting to be published</p>
-                  <p className="text-muted">Publish it to use it at checkout. Until then customers type their address.</p>
+                  <p className="font-medium">{t("{name} form is waiting to be published", { name: d.name })}</p>
+                  <p className="text-muted">{t("Publish it to use it at checkout. Until then customers type their address.")}</p>
                 </>
               ) : (
                 <>
-                  <p className="font-medium">No address form yet</p>
-                  <p className="text-muted">Create it once and checkout uses it for every order.</p>
+                  <p className="font-medium">{t("No address form yet")}</p>
+                  <p className="text-muted">{t("Create it once and checkout uses it for every order.")}</p>
                 </>
               )}
             </div>

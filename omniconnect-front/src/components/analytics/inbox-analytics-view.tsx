@@ -22,6 +22,7 @@ import {
 } from "@/components/analytics/analytics-shared"
 import { inboxAnalyticsApi, inboxReportSchedulesApi, type AnalyticsParams, type InboxExportType } from "@/api/analytics.api"
 import { useDebounce } from "@/hooks/use-debounce"
+import { useT } from "@/lib/i18n"
 import { formatDuration, formatNumber } from "@/lib/utils"
 
 const TICKET_KPIS: Kpi[] = [
@@ -49,6 +50,7 @@ const num = (n?: number) => <span className="tabular-nums">{formatNumber(n ?? 0)
 const dur = (n?: number) => <span className="tabular-nums">{n ? formatDuration(n) : "—"}</span>
 
 export function InboxAnalyticsView() {
+  const t = useT()
   const [range, setRange] = useState<AnalyticsRange>("30d")
   const [operator, setOperator] = useState("")
   const [team, setTeam] = useState("")
@@ -93,7 +95,7 @@ export function InboxAnalyticsView() {
       <AnalyticsNav />
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <RangeSelect value={range} onChange={resetPage(setRange)} />
-        <Select aria-label="Operator" value={operator} onChange={(e) => resetPage(setOperator)(e.target.value)} className="h-9 w-44">
+        <Select aria-label={t("Operator")} value={operator} onChange={(e) => resetPage(setOperator)(e.target.value)} className="h-9 w-44">
           <option value="">All operators</option>
           {(filters.data?.operators ?? []).map((o) => (
             <option key={o.id} value={o.id}>
@@ -101,7 +103,7 @@ export function InboxAnalyticsView() {
             </option>
           ))}
         </Select>
-        <Select aria-label="Team" value={team} onChange={(e) => resetPage(setTeam)(e.target.value)} className="h-9 w-40">
+        <Select aria-label={t("Team")} value={team} onChange={(e) => resetPage(setTeam)(e.target.value)} className="h-9 w-40">
           <option value="">All teams</option>
           {(filters.data?.teams ?? []).map((t) => (
             <option key={t.id} value={t.id}>
@@ -122,10 +124,10 @@ export function InboxAnalyticsView() {
             loading={charts.isLoading}
             data={nonEmpty(c?.ticket_status_trend)}
             series={[
-              { key: "opened", label: "Opened" },
-              { key: "solved", label: "Solved" },
-              { key: "pending", label: "Pending" },
-              { key: "missed", label: "Missed" },
+              { key: "opened", label: t("Opened") },
+              { key: "solved", label: t("Solved") },
+              { key: "pending", label: t("Pending") },
+              { key: "missed", label: t("Missed") },
             ]}
           />
           <ChartCard
@@ -134,21 +136,21 @@ export function InboxAnalyticsView() {
             xKey="name"
             loading={charts.isLoading}
             data={toSlices(c?.status_totals, { solved_by_operator: "Solved by team", solved_by_bot: "Solved by bot" })}
-            series={[{ key: "value", label: "Conversations" }]}
+            series={[{ key: "value", label: t("Conversations") }]}
           />
           <ChartCard
             title="Avg. first response (seconds)"
             loading={charts.isLoading}
             data={nonEmpty(c?.frt_trend)}
-            series={[{ key: "average_first_response_time_seconds", label: "First response (s)" }]}
+            series={[{ key: "average_first_response_time_seconds", label: t("First response (s)") }]}
           />
           <ChartCard
             title="Avg. resolution time (minutes)"
             loading={charts.isLoading}
             data={nonEmpty(c?.ticket_duration_trend)}
             series={[
-              { key: "duration_minutes", label: "Resolution (min)" },
-              { key: "ticket_count", label: "Solved" },
+              { key: "duration_minutes", label: t("Resolution (min)") },
+              { key: "ticket_count", label: t("Solved") },
             ]}
           />
           <ChartCard
@@ -158,12 +160,12 @@ export function InboxAnalyticsView() {
             className="xl:col-span-2"
             loading={charts.isLoading}
             data={Array.isArray(c?.tag_counts) ? c.tag_counts : []}
-            series={[{ key: "count", label: "Conversations" }]}
+            series={[{ key: "count", label: t("Conversations") }]}
           />
         </div>
       )}
 
-      <h2 className="mb-3 text-lg font-semibold">Messages</h2>
+      <h2 className="mb-3 text-lg font-semibold">{t("Messages")}</h2>
       {messages.error ? (
         <ErrorState error={messages.error} onRetry={() => messages.refetch()} />
       ) : (
@@ -173,8 +175,8 @@ export function InboxAnalyticsView() {
             loading={messages.isLoading}
             data={nonEmpty(m?.sent_received_trend)}
             series={[
-              { key: "received", label: "Received" },
-              { key: "sent", label: "Sent" },
+              { key: "received", label: t("Received") },
+              { key: "sent", label: t("Sent") },
             ]}
           />
           <ChartCard
@@ -183,8 +185,8 @@ export function InboxAnalyticsView() {
             loading={messages.isLoading}
             data={nonEmpty(m?.sent_by_type_trend)}
             series={[
-              { key: "session", label: "Replies" },
-              { key: "campaign", label: "Templates & campaigns" },
+              { key: "session", label: t("Replies") },
+              { key: "campaign", label: t("Templates & campaigns") },
             ]}
           />
           <ChartCard
@@ -193,7 +195,7 @@ export function InboxAnalyticsView() {
             xKey="name"
             loading={messages.isLoading}
             data={toSlices(m?.delivery_status, { unread: "Received, unread" })}
-            series={[{ key: "value", label: "Messages" }]}
+            series={[{ key: "value", label: t("Messages") }]}
           />
           <ChartCard
             title="Sent by conversation category"
@@ -201,12 +203,12 @@ export function InboxAnalyticsView() {
             xKey="name"
             loading={messages.isLoading}
             data={toSlices(m?.total_by_type, { service: "Service (replies)", authentication_international: "Authentication (intl.)" })}
-            series={[{ key: "value", label: "Messages" }]}
+            series={[{ key: "value", label: t("Messages") }]}
           />
         </div>
       )}
 
-      <h2 className="mb-3 text-lg font-semibold">Operator performance</h2>
+      <h2 className="mb-3 text-lg font-semibold">{t("Operator performance")}</h2>
       <DataTable
         className="mb-8"
         rows={operators.data?.items ?? []}

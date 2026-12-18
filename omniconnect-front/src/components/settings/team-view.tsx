@@ -17,6 +17,7 @@ import { useMutate } from "@/hooks/use-mutate"
 import { CHANNELS } from "@/lib/channels"
 import { ASSIGNABLE_ROLES, ROLE_LABELS } from "@/lib/rbac"
 import { timeAgo } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import { useAuthStore } from "@/store/auth-store"
 import type { User } from "@/types/models"
 
@@ -78,6 +79,7 @@ function TransferDialog({ open, onClose }: { open: boolean; onClose: () => void 
 }
 
 export function TeamView() {
+  const t = useT()
   const me = useAuthStore((s) => s.user)
   const roles = useAuthStore((s) => s.roles)
   const isOwner = roles.includes("owner")
@@ -142,7 +144,7 @@ export function TeamView() {
                 <Avatar name={u.name} src={u.avatar_url} size={34} />
                 <div className="min-w-0">
                   <p className="truncate font-medium">
-                    {u.name || u.email} {u.id === me?.id && <span className="text-xs font-normal text-muted">(you)</span>}
+                    {u.name || u.email} {u.id === me?.id && <span className="text-xs font-normal text-muted">{t("(you)")}</span>}
                   </p>
                   <p className="truncate text-xs text-muted">{u.email}</p>
                 </div>
@@ -156,7 +158,7 @@ export function TeamView() {
               <div className="flex flex-wrap gap-1">
                 {(u.roles ?? []).map((r) => (
                   <Badge key={r} tone={r === "owner" ? "accent" : r === "administrator" ? "primary" : "neutral"}>
-                    {ROLE_LABELS[r] ?? r}
+                    {ROLE_LABELS[r] ? t(ROLE_LABELS[r]) : r}
                   </Badge>
                 ))}
               </div>
@@ -175,12 +177,12 @@ export function TeamView() {
             hideOnMobile: true,
             cell: (u) =>
               u.channel_access?.length && !u.is_owner && !u.roles?.includes("administrator") ? (
-                <span className="text-muted">{u.channel_access.map((k) => channelNames.get(k) ?? "Removed channel").join(", ")}</span>
+                <span className="text-muted">{u.channel_access.map((k) => channelNames.get(k) ?? t("Removed channel")).join(", ")}</span>
               ) : (
-                <span className="text-muted">All channels</span>
+                <span className="text-muted">{t("All channels")}</span>
               ),
           },
-          { key: "last_login_at", header: "Last active", hideOnMobile: true, cell: (u) => <span className="text-muted">{u.last_login_at ? timeAgo(u.last_login_at) : "Never"}</span> },
+          { key: "last_login_at", header: "Last active", hideOnMobile: true, cell: (u) => <span className="text-muted">{u.last_login_at ? timeAgo(u.last_login_at) : t("Never")}</span> },
         ]}
         rowActions={(u) => [
           { label: "Resend invitation", icon: <Mail />, onSelect: () => resend.mutate(u.id), hidden: u.status !== "invited" },
@@ -193,7 +195,7 @@ export function TeamView() {
               const enable = u.status === "disabled"
               if (
                 enable ||
-                (await confirm({ title: `Disable ${u.name}?`, description: "They are signed out and can't open this workspace until you enable them again.", danger: true, confirmLabel: "Disable" }))
+                (await confirm({ title: t("Disable {name}?", { name: u.name }), description: "They are signed out and can't open this workspace until you enable them again.", danger: true, confirmLabel: "Disable" }))
               )
                 setActive.mutate({ id: u.id, active: enable })
             },
@@ -203,7 +205,7 @@ export function TeamView() {
             icon: <LogOut />,
             hidden: u.id === me?.id,
             onSelect: async () => {
-              if (await confirm({ title: `Sign ${u.name} out of every device?`, confirmLabel: "Sign out" })) logout.mutate(u.id)
+              if (await confirm({ title: t("Sign {name} out of every device?", { name: u.name }), confirmLabel: "Sign out" })) logout.mutate(u.id)
             },
           },
         ]}

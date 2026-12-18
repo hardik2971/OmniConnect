@@ -2,7 +2,7 @@ import { http } from "@/lib/http"
 
 export type AiProviderKey = "openai" | "anthropic" | "gemini" | "groq" | "deepseek" | "xai" | "mistral" | "openrouter"
 
-export type AiFeatureKey = "inbox" | "ai_agent" | "voice_bot" | "copilot" | "flows" | "copywriter"
+export type AiFeatureKey = "inbox" | "ai_agent" | "voice_bot" | "copilot" | "flows" | "copywriter" | "comment_dm"
 
 export interface AiProvider {
   provider: AiProviderKey
@@ -71,4 +71,48 @@ export const aiProvidersApi = {
   updateSettings: (body: { default_provider?: AiProviderKey | null; feature_overrides?: Partial<Record<AiFeatureKey, AiFeatureOverride | null>> }) =>
     http.put<AiProviderSettings>("/ai-providers/settings", body),
   usage: (month?: string) => http.get<AiUsageReport>("/ai-providers/usage", month ? { month } : undefined),
+}
+
+/** A cap: null = no cap. max_cost is in `currency` (USD). */
+export interface AiLimitScope {
+  max_tokens: number | null
+  max_cost: number | null
+}
+
+/** A provider's cap and its prices (USD per million input / output tokens), used to work out cost. */
+export interface AiProviderLimit extends AiLimitScope {
+  input_price: number | null
+  output_price: number | null
+}
+
+export interface AiLimits {
+  /** Owners and administrators are told once a month when a cap passes this percent. */
+  warn_percent: number
+  overall: AiLimitScope
+  providers: Partial<Record<AiProviderKey, AiProviderLimit>>
+}
+
+/** This month's use of the own keys against a cap. */
+export interface AiLimitUse {
+  tokens_used: number
+  /** null when the prices needed to work it out are missing. */
+  cost_used: number | null
+  max_tokens: number | null
+  max_cost: number | null
+  /** null when no cap is set. */
+  percent: number | null
+  state: "ok" | "warning" | "reached"
+}
+
+export interface AiLimitsStatus {
+  month: string
+  currency: string
+  limits: AiLimits
+  overall: AiLimitUse
+  providers: (AiLimitUse & { provider: AiProviderKey; label: string })[]
+}
+
+export const aiLimitsApi = {
+  get: () => http.get<AiLimitsStatus>("/ai-providers/limits"),
+  save: (body: Partial<AiLimits>) => http.put<AiLimitsStatus>("/ai-providers/limits", body),
 }

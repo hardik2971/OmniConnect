@@ -23,17 +23,19 @@ import {
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
 import { formatDate } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 type Kind = "text" | "media" | "notification" | "attribute" | "team" | "user"
 
-const MEDIA_TYPES: { value: MediaType; label: string; icon: React.ReactNode; accept: string }[] = [
-  { value: "image", label: "Images", icon: <ImageIcon />, accept: "image/*" },
-  { value: "video", label: "Videos", icon: <Film />, accept: "video/*" },
-  { value: "audio", label: "Audio", icon: <Music />, accept: "audio/*" },
-  { value: "document", label: "Documents", icon: <FileText />, accept: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" },
+const MEDIA_TYPES: { value: MediaType; label: string; upload: string; empty: string; icon: React.ReactNode; accept: string }[] = [
+  { value: "image", label: "Images", upload: "Upload image", empty: "No images yet", icon: <ImageIcon />, accept: "image/*" },
+  { value: "video", label: "Videos", upload: "Upload video", empty: "No videos yet", icon: <Film />, accept: "video/*" },
+  { value: "audio", label: "Audio", upload: "Upload audio", empty: "No audio yet", icon: <Music />, accept: "audio/*" },
+  { value: "document", label: "Documents", upload: "Upload document", empty: "No documents yet", icon: <FileText />, accept: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" },
 ]
 
 function MediaLibrary() {
+  const t = useT()
   const [type, setType] = useState<MediaType>("image")
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ["media-materials", type], queryFn: () => mediaMaterialsApi.list(type, { per_page: 60 }) })
@@ -50,7 +52,7 @@ function MediaLibrary() {
     try {
       await mediaMaterialsApi.upload(type, file, title || file.name)
       qc.invalidateQueries({ queryKey: ["media-materials"] })
-      toast.success("File uploaded")
+      toast.success(t("File uploaded"))
       setFile(null)
       setTitle("")
     } catch (e) {
@@ -66,7 +68,7 @@ function MediaLibrary() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs size="sm" value={type} onChange={setType} items={MEDIA_TYPES.map((m) => ({ value: m.value, label: m.label }))} />
         <Button size="sm" onClick={() => fileRef.current?.click()}>
-          <Upload /> Upload {meta.label.toLowerCase().replace(/s$/, "")}
+          <Upload /> {t(meta.upload)}
         </Button>
         <input
           ref={fileRef}
@@ -90,7 +92,7 @@ function MediaLibrary() {
       ) : q.error ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyState icon={meta.icon} title={`No ${meta.label.toLowerCase()} yet`} description="Upload files once and reuse them in replies, campaigns and chatbots." />
+        <EmptyState icon={meta.icon} title={meta.empty} description="Upload files once and reuse them in replies, campaigns and chatbots." />
       ) : (
         <Stagger className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {items.map((m) => (
@@ -100,7 +102,7 @@ function MediaLibrary() {
               </div>
               <div className="flex items-center gap-2 p-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{m.title ?? "Untitled"}</p>
+                  <p className="truncate text-sm font-medium">{m.title ?? t("Untitled")}</p>
                   <p className="truncate text-[11px] text-muted">{m.file_name ? `${m.file_name} · ` : ""}{formatDate(m.created_at)}</p>
                 </div>
                 <Button
@@ -186,9 +188,10 @@ interface KindConfig {
 }
 
 export function MaterialsView() {
+  const t = useT()
   const [kind, setKind] = useState<Kind>("text")
   const opts = useNameOptions(kind)
-  const userName = (id: string) => opts.users.find((u) => u.value === id)?.label ?? "Removed member"
+  const userName = (id: string) => opts.users.find((u) => u.value === id)?.label ?? t("Removed member")
 
   const config: Record<Exclude<Kind, "media">, KindConfig> = {
     text: {
@@ -202,7 +205,7 @@ export function MaterialsView() {
       ],
       toForm: (m) => ({ title: m.title ?? "", content: m.content ?? "" }),
       toBody: (v) => ({ title: str(v.title), content: str(v.content) }),
-      label: (m) => m.title ?? "Untitled",
+      label: (m) => m.title ?? t("Untitled"),
       content: (m) => m.content ?? "",
     },
     notification: {
@@ -216,7 +219,7 @@ export function MaterialsView() {
       ],
       toForm: (m) => ({ title: m.title ?? "", user_ids: Array.isArray(m.user_ids) ? m.user_ids : [] }),
       toBody: (v) => ({ title: str(v.title), user_ids: Array.isArray(v.user_ids) ? v.user_ids : [] }),
-      label: (m) => m.title ?? "Untitled",
+      label: (m) => m.title ?? t("Untitled"),
       content: (m) => (Array.isArray(m.user_ids) ? m.user_ids.map(userName).join(", ") : ""),
     },
     attribute: {
@@ -237,7 +240,7 @@ export function MaterialsView() {
       ],
       toForm: (m) => ({ name: m.name ?? "", attributes_text: attributesToText(m.attributes) }),
       toBody: (v) => ({ name: str(v.name), attributes: textToAttributes(v.attributes_text) }),
-      label: (m) => m.name ?? "Untitled",
+      label: (m) => m.name ?? t("Untitled"),
       content: (m) => (Array.isArray(m.attributes) ? m.attributes.map((a) => `${a.attribute} = ${a.value}`).join(", ") : ""),
     },
     team: {
@@ -252,8 +255,8 @@ export function MaterialsView() {
       ],
       toForm: (m) => ({ name: m.name ?? "", assigned_to: m.assigned_to ?? "", description: m.description ?? "" }),
       toBody: (v) => ({ name: str(v.name), assigned_to: v.assigned_to, description: str(v.description) || null }),
-      label: (m) => m.name ?? "Untitled",
-      content: (m) => (m.assigned_team?.name ? `Team: ${m.assigned_team.name}` : ""),
+      label: (m) => m.name ?? t("Untitled"),
+      content: (m) => (m.assigned_team?.name ? t("Team: {name}", { name: m.assigned_team.name }) : ""),
     },
     user: {
       api: userAssignmentMaterialsApi,
@@ -267,8 +270,8 @@ export function MaterialsView() {
       ],
       toForm: (m) => ({ name: m.name ?? "", assigned_to: m.assigned_to ?? "", description: m.description ?? "" }),
       toBody: (v) => ({ name: str(v.name), assigned_to: v.assigned_to, description: str(v.description) || null }),
-      label: (m) => m.name ?? "Untitled",
-      content: (m) => (m.assigned_user ? `Member: ${m.assigned_user.name || m.assigned_user.email || ""}` : ""),
+      label: (m) => m.name ?? t("Untitled"),
+      content: (m) => (m.assigned_user ? t("Member: {name}", { name: m.assigned_user.name || m.assigned_user.email || "" }) : ""),
     },
   }
 
@@ -292,7 +295,7 @@ export function MaterialsView() {
         <MediaLibrary />
       ) : (
         <div key={kind}>
-          <p className="mb-3 text-sm text-muted">{config[kind].desc}</p>
+          <p className="mb-3 text-sm text-muted">{t(config[kind].desc)}</p>
           <CrudSection<Material>
             queryKey={[config[kind].key]}
             api={config[kind].api}

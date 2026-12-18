@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion"
 import { cn } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 export function Switch({
   checked,
@@ -18,13 +19,14 @@ export function Switch({
   className?: string
   id?: string
 }) {
+  const t = useT()
   return (
     <button
       id={id}
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
+      aria-label={label && t(label)}
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
@@ -55,10 +57,11 @@ export function Checkbox({
   className?: string
   indeterminate?: boolean
 }) {
+  const t = useT()
   return (
     <input
       type="checkbox"
-      aria-label={label}
+      aria-label={label && t(label)}
       checked={checked}
       ref={(el) => {
         if (el) el.indeterminate = !!indeterminate

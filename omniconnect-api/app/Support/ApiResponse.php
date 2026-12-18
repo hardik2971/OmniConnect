@@ -21,7 +21,8 @@ class ApiResponse
         return self::success($data, $message, 201);
     }
 
-    public static function paginated(LengthAwarePaginator $paginator, string $message = 'OK', ?callable $map = null): JsonResponse
+    /** @param  array  $meta  more pagination fields (e.g. next_cursor) */
+    public static function paginated(LengthAwarePaginator $paginator, string $message = 'OK', ?callable $map = null, array $meta = []): JsonResponse
     {
         $items = collect($paginator->items());
 
@@ -34,7 +35,7 @@ class ApiResponse
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
                 'total_pages' => $paginator->lastPage(),
-            ],
+            ] + $meta,
         ]);
     }
 

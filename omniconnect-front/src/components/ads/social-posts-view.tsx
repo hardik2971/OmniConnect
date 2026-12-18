@@ -96,7 +96,7 @@ function PostDialog({ post, onClose }: { post: SocialPost | null; onClose: () =>
                 return (
                   <li key={key(p)}>
                     <label className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 hover:bg-surface-2">
-                      <Checkbox checked={on} label={`${humanize(p.type)}: ${p.name}`} onCheckedChange={(v) => setTargets(v ? [...targets, p] : targets.filter((x) => key(x) !== key(p)))} />
+                      <Checkbox checked={on} label={`${t(humanize(p.type))}: ${p.name}`} onCheckedChange={(v) => setTargets(v ? [...targets, p] : targets.filter((x) => key(x) !== key(p)))} />
                       <PlaceIcon type={p.type} />
                       <span className="min-w-0 truncate text-sm">{p.name}</span>
                     </label>

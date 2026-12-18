@@ -8,6 +8,7 @@ import { ContactPicker } from "@/components/crm/crm-shared"
 import { Button } from "@/components/ui/button"
 import { Field, Input } from "@/components/ui/input"
 import { errorMessage } from "@/lib/http"
+import { useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 type Line = { from: "customer"; text: string } | ({ from: "bot" } & SimulationStep)
@@ -18,6 +19,7 @@ const CALL_ENDINGS = { completed: "The call ends here.", handed_off: "The voice 
 
 /** Walk through the chatbot as it is on the canvas. Nothing is sent or saved. A voice flow shows what would be said and takes typed keys. */
 export function Simulator({ flowId, graph, onVisited, voice = false }: { flowId: string; graph: () => BotGraph; onVisited: (ids: string[]) => void; voice?: boolean }) {
+  const t = useT()
   const [contact, setContact] = useState<{ id: string; name: string } | null>(null)
   const [message, setMessage] = useState("")
   const [lines, setLines] = useState<Line[]>([])
@@ -61,8 +63,8 @@ export function Simulator({ flowId, graph, onVisited, voice = false }: { flowId:
     <div className="flex h-full flex-col gap-3 p-4">
       <div className="flex items-start gap-2">
         <div className="flex-1">
-          <p className="font-display text-lg font-semibold">Dry run</p>
-          <p className="text-[13px] text-muted">{voice ? "Call in as a caller would: read what is said and type the keys. Nothing is dialled or saved." : "Answer as a customer would. Nothing is sent, saved or paid."}</p>
+          <p className="font-display text-lg font-semibold">{t("Dry run")}</p>
+          <p className="text-[13px] text-muted">{t(voice ? "Call in as a caller would: read what is said and type the keys. Nothing is dialled or saved." : "Answer as a customer would. Nothing is sent, saved or paid.")}</p>
         </div>
         {run && (
           <Button variant="ghost" size="sm" onClick={restart}>
@@ -87,7 +89,7 @@ export function Simulator({ flowId, graph, onVisited, voice = false }: { flowId:
           ) : (
             <p className="m-auto flex flex-col items-center gap-2 text-center text-sm text-muted">
               <Play className="size-6 text-accent" />
-              Write the first message to begin.
+              {t("Write the first message to begin.")}
             </p>
           ))}
         {lines.map((l, i) => {
@@ -107,22 +109,22 @@ export function Simulator({ flowId, graph, onVisited, voice = false }: { flowId:
           }
           return (
             <div key={i} className="w-fit max-w-[85%] rounded-2xl rounded-bl-md bg-bubble-in px-3 py-2 text-sm shadow-soft">
-              <p className="whitespace-pre-wrap break-words">{l.text || "(no text)"}</p>
+              <p className="whitespace-pre-wrap break-words">{l.text || t("(no text)")}</p>
               {l.options.length > 0 && <p className="mt-1.5 border-t border-border/60 pt-1 text-xs text-muted">{l.options.join(" · ")}</p>}
             </div>
           )
         })}
         {run && !waiting && (
           <p className={cn("self-center text-center text-xs", run.status === "error" ? "text-danger" : "text-muted")}>
-            {run.error ?? (voice ? CALL_ENDINGS : ENDINGS)[run.status as keyof typeof ENDINGS]}
+            {run.error ?? t((voice ? CALL_ENDINGS : ENDINGS)[run.status as keyof typeof ENDINGS] ?? "")}
           </p>
         )}
         <div ref={end} />
       </div>
       {waiting && waiting.options.length > 0 && (
         <div className="space-y-1.5">
-          {waiting.kind === "outcome" && <p className="text-xs text-muted">What happens next?</p>}
-          {keys && <p className="text-xs text-muted">Press a key</p>}
+          {waiting.kind === "outcome" && <p className="text-xs text-muted">{t("What happens next?")}</p>}
+          {keys && <p className="text-xs text-muted">{t("Press a key")}</p>}
           <div className="flex flex-wrap gap-1.5">
             {waiting.options.map((o) => (
               <button
@@ -161,7 +163,7 @@ export function Simulator({ flowId, graph, onVisited, voice = false }: { flowId:
       )}
       {variables.length > 0 && (
         <details className="text-xs text-muted">
-          <summary className="cursor-pointer">Saved answers ({variables.length})</summary>
+          <summary className="cursor-pointer">{t("Saved answers ({n})", { n: variables.length })}</summary>
           <dl className="mt-1 space-y-0.5">
             {variables.map(([k, v]) => (
               <div key={k} className="flex gap-2">

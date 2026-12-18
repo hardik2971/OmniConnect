@@ -14,6 +14,7 @@ import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { ApiError } from "@/lib/http"
 import { formatDate } from "@/lib/utils"
+import { T, useT } from "@/lib/i18n"
 
 function BlockNumberDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [cc, setCc] = useState("91")
@@ -91,6 +92,7 @@ function BlockNumberDialog({ open, onClose }: { open: boolean; onClose: () => vo
 /** Blocked numbers: list, block by number, unblock. Shown under Contacts and in Settings. */
 export function BlockedNumbersView({ inSettings = false }: { inSettings?: boolean }) {
   const [blocking, setBlocking] = useState(false)
+  const t = useT()
   const list = useList<BlockedContact>(["blocked-contacts"], blockedContactsApi.list)
   const unblock = useMutate((r: BlockedContact) => (r.id ? blockedContactsApi.unblockById(r.id) : blockedContactsApi.unblock(r.wa_id)), {
     success: "Contact unblocked",
@@ -133,12 +135,12 @@ export function BlockedNumbersView({ inSettings = false }: { inSettings?: boolea
           ),
         }}
         columns={[
-          { key: "name", header: "Contact", cell: (r) => <span className="font-medium">{r.name || "Unknown"}</span> },
+          { key: "name", header: "Contact", cell: (r) => <span className="font-medium">{r.name || t("Unknown")}</span> },
           { key: "wa_id", header: "WhatsApp number", cell: (r) => <span className="tabular-nums">{label(r)}</span> },
           { key: "blocked_at", header: "Blocked", hideOnMobile: true, cell: (r) => <span className="text-muted">{formatDate(r.blocked_at, true)}</span> },
           {
             key: "act",
-            header: <span className="sr-only">Actions</span>,
+            header: <span className="sr-only"><T>Actions</T></span>,
             className: "text-right",
             cell: (r) => (
               <Button
@@ -146,7 +148,7 @@ export function BlockedNumbersView({ inSettings = false }: { inSettings?: boolea
                 variant="outline"
                 loading={unblock.isPending && unblock.variables?.wa_id === r.wa_id}
                 onClick={async () => {
-                  if (await confirm({ title: `Unblock ${label(r)}?`, description: "They'll be able to message you again.", confirmLabel: "Unblock" })) unblock.mutate(r)
+                  if (await confirm({ title: t("Unblock {name}?", { name: label(r) }), description: "They'll be able to message you again.", confirmLabel: "Unblock" })) unblock.mutate(r)
                 }}
               >
                 Unblock

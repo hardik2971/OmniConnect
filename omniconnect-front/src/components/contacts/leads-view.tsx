@@ -14,9 +14,11 @@ import { ContactsNav } from "@/components/contacts/contacts-nav"
 import { useList } from "@/hooks/use-list"
 import { formatDate } from "@/lib/utils"
 import type { AdLead } from "@/types/models"
+import { T, useT } from "@/lib/i18n"
 
 export function LeadsView() {
   const [dates, setDates] = useState({ from: "", to: "" })
+  const t = useT()
   const filters = { from: dates.from || undefined, to: dates.to || undefined }
   const list = useList<AdLead>(["leads"], (p) => leadsApi.list(p), { filters })
   const filtered = !!list.search || !!dates.from || !!dates.to
@@ -55,10 +57,10 @@ export function LeadsView() {
               <span>
                 {l.contact_id ? (
                   <Link href={`/contacts/details?id=${l.contact_id}`} className="block font-medium hover:underline">
-                    {l.contact_name ?? "Unknown"}
+                    {l.contact_name ?? t("Unknown")}
                   </Link>
                 ) : (
-                  <span className="block font-medium">{l.contact_name ?? "Unknown"}</span>
+                  <span className="block font-medium">{l.contact_name ?? t("Unknown")}</span>
                 )}
                 <span className="block text-xs text-muted">{[l.contact_phone, l.email].filter(Boolean).join(" · ")}</span>
               </span>
@@ -70,9 +72,9 @@ export function LeadsView() {
             cell: (l) => (
               <span className="block max-w-sm">
                 <span className="flex items-center gap-2">
-                  <span className="truncate">{l.headline ?? "No headline"}</span>
+                  <span className="truncate">{l.headline ?? t("No headline")}</span>
                   {l.source_url && (
-                    <a href={l.source_url} target="_blank" rel="noreferrer" aria-label="Open the ad" className="text-muted hover:text-fg">
+                    <a href={l.source_url} target="_blank" rel="noreferrer" aria-label={t("Open the ad")} className="text-muted hover:text-fg">
                       <ExternalLink className="size-3.5" />
                     </a>
                   )}
@@ -95,7 +97,7 @@ export function LeadsView() {
             hideOnMobile: true,
             cell: (l) => (
               <span>
-                <Badge tone={l.source_type === "ad" ? "accent" : l.source_type === "form" ? "success" : "info"}>{l.source_type === "ad" ? "Ad" : l.source_type === "form" ? "Form" : "Post"}</Badge>
+                <Badge tone={l.source_type === "ad" ? "accent" : l.source_type === "form" ? "success" : "info"}>{t(l.source_type === "ad" ? "Ad" : l.source_type === "form" ? "Form" : "Post")}</Badge>
                 {l.source_id && <span className="mt-0.5 block text-xs text-muted tabular-nums">{l.source_id}</span>}
               </span>
             ),
@@ -103,11 +105,11 @@ export function LeadsView() {
           { key: "at", header: "Date", hideOnMobile: true, cell: (l) => <span className="text-muted">{formatDate(l.referred_at, true)}</span> },
           {
             key: "actions",
-            header: <span className="sr-only">Actions</span>,
+            header: <span className="sr-only"><T>Actions</T></span>,
             className: "text-right",
             cell: (l) =>
               l.conversation_id ? (
-                <Link href={`/inbox?c=${l.conversation_id}`} aria-label={`Open chat with ${l.contact_name ?? "contact"}`} className={buttonClass("ghost", "icon-sm")}>
+                <Link href={`/inbox?c=${l.conversation_id}`} aria-label={t("Open chat with {name}", { name: l.contact_name ?? t("contact") })} className={buttonClass("ghost", "icon-sm")}>
                   <MessagesSquare />
                 </Link>
               ) : null,

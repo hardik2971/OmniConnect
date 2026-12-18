@@ -22,8 +22,8 @@ export function useMutate<TVars, TData = unknown>(
     onError: (e) => {
       if (opts.silent) return
       // A plan gate: the message names the plan that allows it; offer the way there.
-      if (planGateError(e)) toast.error(errorMessage(e), { action: { label: translate("See plans"), onClick: () => window.location.assign(PLANS_PATH) } })
-      else toast.error(errorMessage(e))
+      if (planGateError(e)) toast.error(translate(errorMessage(e)), { action: { label: translate("See plans"), onClick: () => window.location.assign(PLANS_PATH) } })
+      else toast.error(translate(errorMessage(e)))
     },
   })
 }

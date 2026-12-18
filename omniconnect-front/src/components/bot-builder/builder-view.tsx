@@ -30,6 +30,7 @@ import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import { NODE_SPECS, PALETTE_GROUPS, fitsFlow, outputsFor, rows, text, type BotNodeKind } from "@/components/bot-builder/node-types"
 import { arrange, editedCanvas, edgeDefaults, flowProblems, toCanvas, toGraph, type FlowNode } from "@/components/bot-builder/graph"
 import { errorMessage } from "@/lib/http"
+import { translate, useT } from "@/lib/i18n"
 import { cn, downloadBlob, uid } from "@/lib/utils"
 import type { BotFlow } from "@/types/models"
 
@@ -49,12 +50,13 @@ function useIsDesktop() {
 
 /** Voice flows offer voice steps (and the few chat steps that work on a call); chatbots never offer voice steps. */
 function StepPalette({ onAdd, voice }: { onAdd: (kind: BotNodeKind) => void; voice: boolean }) {
+  const t = useT()
   return (
     <>
-      <p className="mb-2 px-1 text-[13px] text-muted">Click a step to add it after the selected one, or drag it onto the canvas.</p>
+      <p className="mb-2 px-1 text-[13px] text-muted">{t("Click a step to add it after the selected one, or drag it onto the canvas.")}</p>
       {PALETTE_GROUPS.filter((g) => Object.values(NODE_SPECS).some((s) => s.group === g && fitsFlow(s.kind, voice))).map((g) => (
         <div key={g} className="mb-3">
-          <p className="px-1 pb-1 text-xs font-medium text-muted">{g}</p>
+          <p className="px-1 pb-1 text-xs font-medium text-muted">{t(g)}</p>
           {Object.values(NODE_SPECS)
             .filter((s) => s.group === g && fitsFlow(s.kind, voice))
             .map((s) => (
@@ -67,8 +69,8 @@ function StepPalette({ onAdd, voice }: { onAdd: (kind: BotNodeKind) => void; voi
               >
                 <s.icon className="size-4 shrink-0 text-primary" />
                 <span>
-                  <span className="block font-medium leading-tight">{s.label}</span>
-                  <span className="block text-[11px] leading-tight text-muted">{s.description}</span>
+                  <span className="block font-medium leading-tight">{t(s.label)}</span>
+                  <span className="block text-[11px] leading-tight text-muted">{t(s.description)}</span>
                 </span>
               </button>
             ))}
@@ -97,6 +99,7 @@ function freeSpot(pos: { x: number; y: number }, nodes: FlowNode[]) {
 }
 
 function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
+  const t = useT()
   const qc = useQueryClient()
   const [flow, setFlow] = useState(initialFlow)
   const initial = useMemo(() => toCanvas(initialFlow.draft ?? initialFlow), [initialFlow])
@@ -119,7 +122,10 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
   const [aiOpen, setAiOpen] = useState(false)
   const aiEnabled = useAiEnabled()
   const [hasDraft, setHasDraft] = useState(!!initialFlow.draft)
-  const problems = useMemo(() => flowProblems(nodes, edges, flow.trigger_type), [nodes, edges, flow.trigger_type])
+  const problems = useMemo(() => {
+    void t // written in the current language, so worked out again when it changes
+    return flowProblems(nodes, edges, flow.trigger_type)
+  }, [nodes, edges, flow.trigger_type, t])
   const starts = startsWith(flow)
   const voice = flow.trigger_type === "phone_call"
   const builder = useMemo(() => ({ visited: new Set(dryRun ? visited : []), startsWith: starts }), [dryRun, visited, starts])
@@ -210,14 +216,14 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
 
   const save = useCallback(async () => {
     if (!name.trim()) {
-      toast.error("Give the chatbot a name first.")
+      toast.error(translate("Give the chatbot a name first."))
       return
     }
     setSaving(true)
     try {
       await persist(false)
       toast.success(
-        active ? "Draft saved. Customers see it once you publish." : problems.length ? "Chatbot saved as a draft. Fix the highlighted steps before going live." : "Chatbot saved",
+        translate(active ? "Draft saved. Customers see it once you publish." : problems.length ? "Chatbot saved as a draft. Fix the highlighted steps before going live." : "Chatbot saved"),
       )
     } catch (e) {
       toast.error(errorMessage(e))
@@ -239,7 +245,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
       setDirty(false)
       forget()
       qc.invalidateQueries({ queryKey: ["bot-flows"] })
-      toast.success("Changes discarded")
+      toast.success(t("Changes discarded"))
     } catch (e) {
       toast.error(errorMessage(e))
     }
@@ -257,7 +263,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
     remember()
     show(next)
     setTimeout(() => void rf.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }), 50)
-    toast.success("Changed on the canvas. Check it, then save it or undo it.")
+    toast.success(t("Changed on the canvas. Check it, then save it or undo it."))
   }
 
   useEffect(() => {
@@ -286,7 +292,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
   const toggleActive = async (v: boolean) => {
     if (v && problems.length) {
       setIssuesOpen(true)
-      toast.error(`Fix ${problems.length === 1 ? "this" : `these ${problems.length} issues`} before going live: ${problems[0]}`)
+      toast.error(problems.length === 1 ? t("Fix this before going live: {problem}", { problem: problems[0] }) : t("Fix these {n} issues before going live: {problem}", { n: problems.length, problem: problems[0] }))
       return
     }
     setToggling(true)
@@ -294,7 +300,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
       if (v) await persist(true)
       else await botApi.update(flow.id, { is_active: false })
       setActive(v)
-      toast.success(!v ? "Chatbot switched off" : active ? "Published. New messages use this version." : "Chatbot is live")
+      toast.success(t(!v ? "Chatbot switched off" : active ? "Published. New messages use this version." : "Chatbot is live"))
       qc.invalidateQueries({ queryKey: ["bot-flows"] })
     } catch (e) {
       toast.error(errorMessage(e))
@@ -339,7 +345,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
   return (
     <div className="flex h-[calc(100dvh-4rem)] min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2.5">
-        <Link href="/automations/chatbots" className="rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-fg pointer-coarse:p-3" aria-label="Back to chatbots">
+        <Link href="/automations/chatbots" className="rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-fg pointer-coarse:p-3" aria-label={t("Back to chatbots")}>
           <ArrowLeft className="size-4" />
         </Link>
         <input
@@ -349,12 +355,12 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
             setName(e.target.value)
             setDirty(true)
           }}
-          aria-label="Chatbot name"
+          aria-label={t("Chatbot name")}
           className="min-w-0 flex-1 basis-40 rounded-md bg-transparent px-1.5 py-1 font-display text-lg font-semibold outline-none hover:bg-surface-2 focus:bg-surface-2"
         />
         {problems.length > 0 && (
           <button onClick={() => setIssuesOpen((o) => !o)} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-warning hover:bg-warning/10">
-            <AlertTriangle className="size-3.5" /> {problems.length} to fix
+            <AlertTriangle className="size-3.5" /> {t("{n} to fix", { n: problems.length })}
           </button>
         )}
         <Button variant="outline" size="sm" className="md:hidden" onClick={() => setPaletteOpen(true)}>
@@ -377,7 +383,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
           <Play /> Dry run
         </Button>
         <label className="flex items-center gap-2 text-sm">
-          <Switch checked={active} disabled={toggling} onCheckedChange={toggleActive} label={active ? "Switch chatbot off" : "Make chatbot live"} /> {active ? "Live" : "Draft"}
+          <Switch checked={active} disabled={toggling} onCheckedChange={toggleActive} label={t(active ? "Switch chatbot off" : "Make chatbot live")} /> {t(active ? "Live" : "Draft")}
         </label>
         <Button variant="ghost" size="icon-sm" aria-label="Chatbot settings" onClick={() => setSettingsOpen(true)}>
           <Settings2 />
@@ -396,7 +402,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
       </div>
       {hasDraft && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-accent-soft px-4 py-2 text-[13px]">
-          <span className="flex-1">{active ? "This is an unpublished draft. Customers still get the published version." : "You have unpublished changes."}</span>
+          <span className="flex-1">{t(active ? "This is an unpublished draft. Customers still get the published version." : "You have unpublished changes.")}</span>
           <Button variant="ghost" size="sm" onClick={discard}>
             Discard changes
           </Button>
@@ -413,7 +419,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
             <div className="flex items-start gap-3 px-4 py-2.5 text-sm">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
               <div className="min-w-0 flex-1">
-                <p className="font-medium">Before this chatbot can go live:</p>
+                <p className="font-medium">{t("Before this chatbot can go live:")}</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13px] text-muted">
                   {problems.map((p) => (
                     <li key={p}>{p}</li>
@@ -428,7 +434,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
         )}
       </AnimatePresence>
       <div className="flex min-h-0 flex-1">
-        <aside className="scrollbar-thin hidden w-60 shrink-0 overflow-y-auto border-r border-border bg-surface p-3 md:block" aria-label="Steps">
+        <aside className="scrollbar-thin hidden w-60 shrink-0 overflow-y-auto border-r border-border bg-surface p-3 md:block" aria-label={t("Steps")}>
           <StepPalette voice={voice} onAdd={(k) => addNode(k)} />
         </aside>
         <div
@@ -473,13 +479,13 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
               <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
               <Controls position="bottom-left" className="pointer-coarse:[&_button]:!size-10" />
               <Panel position="top-left" className="flex gap-0.5 rounded-xl border border-border bg-surface p-1 shadow-soft">
-                <Button variant="ghost" size="icon-sm" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={undo}>
+                <Button variant="ghost" size="icon-sm" aria-label="Undo" title={t("Undo (Ctrl+Z)")} disabled={!history.canUndo} onClick={undo}>
                   <Undo2 />
                 </Button>
-                <Button variant="ghost" size="icon-sm" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={redo}>
+                <Button variant="ghost" size="icon-sm" aria-label="Redo" title={t("Redo (Ctrl+Shift+Z)")} disabled={!history.canRedo} onClick={redo}>
                   <Redo2 />
                 </Button>
-                <Button variant="ghost" size="icon-sm" aria-label="Arrange steps" title="Arrange steps" onClick={tidy}>
+                <Button variant="ghost" size="icon-sm" aria-label="Arrange steps" title={t("Arrange steps")} onClick={tidy}>
                   <LayoutGrid />
                 </Button>
               </Panel>
@@ -491,7 +497,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
           {dryRun && isDesktop && (
             <motion.aside
               key="dry-run"
-              aria-label="Dry run"
+              aria-label={t("Dry run")}
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: 360, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}

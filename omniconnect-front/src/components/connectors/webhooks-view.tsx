@@ -15,6 +15,7 @@ import { confirm } from "@/components/shared/confirm"
 import { ConnectorsNav, StatusCode, toOptions } from "@/components/connectors/connectors-nav"
 import { connectorWebhooksApi, type WebhookBody, type WebhookLog } from "@/api/connectors.api"
 import { useMutate } from "@/hooks/use-mutate"
+import { T, useT } from "@/lib/i18n"
 import { formatDate, timeAgo } from "@/lib/utils"
 import type { WebhookEndpoint } from "@/types/models"
 
@@ -72,8 +73,8 @@ function SecretDialog({ hook, onClose }: { hook: WebhookEndpoint | null; onClose
         <div className="break-all rounded-xl border border-border bg-surface-2 p-3 font-mono text-sm">{value}</div>
         {value && <CopyButton value={value} label="Copy secret" />}
         <p className="text-xs text-muted">
-          Every delivery carries <code className="font-mono">{hook?.signature_header ?? "X-OmniConnect-Signature"}: sha256=&lt;hex&gt;</code>, the HMAC-SHA256 of{" "}
-          <code className="font-mono">&lt;X-OmniConnect-Timestamp&gt;.&lt;raw body&gt;</code> keyed with this secret.
+          <T>Every delivery carries</T> <code className="font-mono">{hook?.signature_header ?? "X-OmniConnect-Signature"}: sha256=&lt;hex&gt;</code>, <T>the HMAC-SHA256 of</T>{" "}
+          <code className="font-mono">&lt;X-OmniConnect-Timestamp&gt;.&lt;raw body&gt;</code> <T>keyed with this secret.</T>
         </p>
       </div>
     </Dialog>
@@ -81,16 +82,17 @@ function SecretDialog({ hook, onClose }: { hook: WebhookEndpoint | null; onClose
 }
 
 function TestResultDialog({ result, onClose }: { result: (WebhookLog & { success: boolean }) | null; onClose: () => void }) {
+  const t = useT()
   return (
     <Dialog open={!!result} onClose={onClose} title={result?.success ? "Test delivered" : "Test delivery failed"} description={result?.url} size="lg">
       {result && (
         <div className="space-y-3 text-sm">
           <div className="flex items-center gap-2">
             <StatusCode code={result.status_code} />
-            <span className="text-xs text-muted">{result.status_code ? `HTTP ${result.status_code}` : "No response (network error or timeout)"}</span>
+            <span className="text-xs text-muted">{result.status_code ? `HTTP ${result.status_code}` : t("No response (network error or timeout)")}</span>
           </div>
-          <p className="text-[13px] font-medium">Response</p>
-          <pre className="scrollbar-thin max-h-60 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-xs whitespace-pre-wrap">{result.response_body || "Empty response body."}</pre>
+          <p className="text-[13px] font-medium"><T>Response</T></p>
+          <pre className="scrollbar-thin max-h-60 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-xs whitespace-pre-wrap">{result.response_body || t("Empty response body.")}</pre>
         </div>
       )}
     </Dialog>
@@ -99,6 +101,7 @@ function TestResultDialog({ result, onClose }: { result: (WebhookLog & { success
 
 export function WebhooksView() {
   const router = useRouter()
+  const t = useT()
   const events = useQuery({ queryKey: ["webhooks", "events"], queryFn: connectorWebhooksApi.events })
   const numbers = useQuery({ queryKey: ["webhooks", "numbers"], queryFn: connectorWebhooksApi.numbers })
   const [secretFor, setSecretFor] = useState<WebhookEndpoint | null>(null)
@@ -120,7 +123,7 @@ export function WebhooksView() {
       <ConnectorsNav />
       {number && (
         <p className="mb-4 flex items-center gap-2 text-[13px] text-muted">
-          <Phone className="size-3.5" /> Webhooks receive events for {number.display_name}
+          <Phone className="size-3.5" /> {t("Webhooks receive events for {name}", { name: number.display_name })}
           {number.phone_number ? <span className="font-mono">+{number.phone_number.replace(/^\+/, "")}</span> : null}.
         </p>
       )}
@@ -158,7 +161,7 @@ export function WebhooksView() {
             header: "Endpoint",
             cell: (w) => (
               <div className="min-w-0">
-                <p className="font-medium">{w.name || "Webhook"}</p>
+                <p className="font-medium">{w.name || t("Webhook")}</p>
                 <p className="max-w-xs truncate font-mono text-xs text-muted">{w.url}</p>
               </div>
             ),
@@ -186,7 +189,7 @@ export function WebhooksView() {
             hideOnMobile: true,
             cell: (w) => (
               <span>
-                {w.health ? <Badge tone={HEALTH[w.health].tone}>{HEALTH[w.health].label}</Badge> : <span className="text-muted">No deliveries yet</span>}
+                {w.health ? <Badge tone={HEALTH[w.health].tone}>{t(HEALTH[w.health].label)}</Badge> : <span className="text-muted"><T>No deliveries yet</T></span>}
                 {w.last_dispatched_at && <span className="mt-0.5 block text-xs text-muted">{timeAgo(w.last_dispatched_at)}</span>}
               </span>
             ),
@@ -197,7 +200,7 @@ export function WebhooksView() {
             header: "Active",
             cell: (w) => (
               <div onClick={(e) => e.stopPropagation()}>
-                <Switch label={`${w.status === "enabled" ? "Pause" : "Activate"} webhook`} checked={w.status === "enabled"} onCheckedChange={() => toggle.mutate(w)} />
+                <Switch label={t(w.status === "enabled" ? "Pause webhook" : "Activate webhook")} checked={w.status === "enabled"} onCheckedChange={() => toggle.mutate(w)} />
               </div>
             ),
           },

@@ -18,7 +18,7 @@ import { ContactsNav } from "@/components/contacts/contacts-nav"
 import { parseXlsx } from "@/components/contacts/xlsx"
 import { parseCsv } from "@/lib/csv"
 import { errorMessage } from "@/lib/http"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 /** Matches `ContactService::IMPORT_MAX_ROWS` on the API. */
@@ -59,6 +59,7 @@ export function ImportView() {
   const [update, setUpdate] = useState(true)
   const [drag, setDrag] = useState(false)
   const [busy, setBusy] = useState(false)
+  const t = useT()
   const [check, setCheck] = useState<ImportCheck | null>(null)
   const [result, setResult] = useState<{ created: number; updated: number; skipped: number } | null>(null)
   const tagNames = useQuery({ queryKey: ["tags", "names"], queryFn: tagsApi.names })
@@ -68,17 +69,17 @@ export function ImportView() {
 
   const load = async (f: File) => {
     const isXlsx = /\.xlsx$/i.test(f.name)
-    if (!isXlsx && !/\.(csv|txt)$/i.test(f.name)) return toast.error("Upload a .csv or .xlsx file. Older .xls workbooks: save them as .xlsx or CSV first.")
+    if (!isXlsx && !/\.(csv|txt)$/i.test(f.name)) return toast.error(t("Upload a .csv or .xlsx file. Older .xls workbooks: save them as .xlsx or CSV first."))
     let parsed: string[][]
     try {
       parsed = isXlsx ? await parseXlsx(f) : parseCsv((await f.text()).replace(/^\uFEFF/, ""))
     } catch (e) {
-      return toast.error(errorMessage(e))
+      return toast.error(t(errorMessage(e)))
     }
     parsed = parsed.filter((r, i) => i === 0 || r.some((x) => (x ?? "").trim() !== ""))
-    if (parsed.length < 2) return toast.error("That file has no rows below the header.")
+    if (parsed.length < 2) return toast.error(t("That file has no rows below the header."))
     if (parsed.length - 1 > MAX_ROWS)
-      return toast.error(`That file has ${(parsed.length - 1).toLocaleString()} rows. Import up to ${MAX_ROWS.toLocaleString()} rows at a time; split the file and import each part.`)
+      return toast.error(t("That file has {n} rows. Import up to {max} rows at a time; split the file and import each part.", { n: (parsed.length - 1).toLocaleString(), max: MAX_ROWS.toLocaleString() }))
     setFile(f.name)
     setRows(parsed)
     setMap(parsed[0].map(guess))
@@ -110,7 +111,7 @@ export function ImportView() {
   }, [body, map, cc, tags])
 
   const validate = async () => {
-    if (!map.includes("phone")) return toast.error("Match one column to WhatsApp number.")
+    if (!map.includes("phone")) return toast.error(t("Match one column to WhatsApp number."))
     setBusy(true)
     try {
       setCheck((await contactsApi.importValidate({ contacts })) as ImportCheck)
@@ -140,7 +141,7 @@ export function ImportView() {
         <ContactsNav />
       </PageHeader>
 
-      <ol className="mb-6 flex flex-wrap items-center gap-2" aria-label="Import steps">
+      <ol className="mb-6 flex flex-wrap items-center gap-2" aria-label={t("Import steps")}>
         {STEPS.map((s, i) => (
           <li key={s} className="flex items-center gap-2">
             <span
@@ -151,7 +152,7 @@ export function ImportView() {
             >
               {i < step ? "✓" : i + 1}
             </span>
-            <span className={cn("text-sm", i === step ? "font-medium" : "text-muted")}>{s}</span>
+            <span className={cn("text-sm", i === step ? "font-medium" : "text-muted")}>{t(s)}</span>
             {i < STEPS.length - 1 && <span className="mx-1 h-px w-8 bg-border" />}
           </li>
         ))}
@@ -180,10 +181,9 @@ export function ImportView() {
               <motion.span animate={drag ? { y: -6, scale: 1.08 } : { y: 0, scale: 1 }} className="flex size-14 items-center justify-center rounded-2xl bg-primary-soft text-primary">
                 <UploadCloud className="size-7" />
               </motion.span>
-              <span className="font-display text-lg font-semibold">Drop your CSV or Excel (.xlsx) file here, or click to choose</span>
+              <span className="font-display text-lg font-semibold"><T>Drop your CSV or Excel (.xlsx) file here, or click to choose</T></span>
               <span className="max-w-md text-sm text-muted">
-                The first row must be the column names. Include country codes (like +44) or set a default on the next step. Up to{" "}
-                {MAX_ROWS.toLocaleString()} rows per file.
+                {t("The first row must be the column names. Include country codes (like +44) or set a default on the next step. Up to {n} rows per file.", { n: MAX_ROWS.toLocaleString() })}
               </span>
               <input
                 type="file"
@@ -196,25 +196,25 @@ export function ImportView() {
             <Card>
               <CardBody className="space-y-5">
                 <div className="flex items-center gap-2 text-sm text-muted">
-                  <FileSpreadsheet className="size-4 text-primary" /> {file}: {body.length.toLocaleString()} rows
+                  <FileSpreadsheet className="size-4 text-primary" /> {file}: {t("{n} rows", { n: body.length.toLocaleString() })}
                 </div>
                 <div className="overflow-x-auto rounded-xl border border-border">
                   <table className="w-full min-w-[600px] text-sm">
                     <thead className="bg-surface-2/50 text-left text-xs text-muted">
                       <tr>
-                        <th className="px-3 py-2">Column in file</th>
-                        <th className="px-3 py-2">Sample</th>
-                        <th className="px-3 py-2">Import as</th>
+                        <th className="px-3 py-2"><T>Column in file</T></th>
+                        <th className="px-3 py-2"><T>Sample</T></th>
+                        <th className="px-3 py-2"><T>Import as</T></th>
                       </tr>
                     </thead>
                     <tbody>
                       {headers.map((h, i) => (
                         <tr key={i} className="border-t border-border">
-                          <td className="px-3 py-2 font-medium">{h || `Column ${i + 1}`}</td>
+                          <td className="px-3 py-2 font-medium">{h || t("Column {n}", { n: i + 1 })}</td>
                           <td className="max-w-[220px] truncate px-3 py-2 text-muted">{body[0]?.[i]}</td>
                           <td className="px-3 py-2">
                             <Select
-                              aria-label={`Import ${h} as`}
+                              aria-label={t("Import {name} as", { name: h })}
                               value={map[i]}
                               onChange={(e) => setMap(map.map((m, j) => (j === i ? (e.target.value as Target) : m)))}
                               className="h-9"
@@ -238,19 +238,19 @@ export function ImportView() {
                     <Input value={cc} onChange={(e) => setCc(e.target.value.replace(/\D/g, ""))} />
                   </Field>
                   <Field label="Tag everyone in this import">
-                    <ChipInput value={tags} onChange={setTags} suggestions={Array.isArray(tagNames.data) ? tagNames.data : []} placeholder="e.g. expo-2026" />
+                    <ChipInput value={tags} onChange={setTags} suggestions={Array.isArray(tagNames.data) ? tagNames.data : []} placeholder={t("e.g. expo-2026")} />
                   </Field>
                 </div>
                 <label className="flex items-center gap-3 text-sm">
-                  <Switch checked={update} onCheckedChange={setUpdate} label="Update existing contacts" />
-                  Update contacts that already exist (matched by number)
+                  <Switch checked={update} onCheckedChange={setUpdate} label={t("Update existing contacts")} />
+                  <T>Update contacts that already exist (matched by number)</T>
                 </label>
                 <div className="flex justify-between">
                   <Button variant="ghost" onClick={() => setStep(0)}>
                     Choose another file
                   </Button>
                   <Button loading={busy} onClick={validate}>
-                    Check {body.length.toLocaleString()} rows
+                    {t("Check {n} rows", { n: body.length.toLocaleString() })}
                   </Button>
                 </div>
               </CardBody>
@@ -275,19 +275,19 @@ export function ImportView() {
                       <p className={cn("font-display text-3xl font-semibold tabular-nums", s.cls)}>
                         <AnimatedCounter value={s.value} />
                       </p>
-                      <p className="text-sm text-muted">{s.label}</p>
+                      <p className="text-sm text-muted">{t(s.label)}</p>
                     </div>
                   ))}
                 </div>
                 {!!check.errors?.length && (
                   <div className="rounded-xl bg-danger-soft/50 p-4 text-sm">
                     <p className="mb-2 flex items-center gap-2 font-medium text-danger">
-                      <AlertTriangle className="size-4" /> Rows that will be skipped
+                      <AlertTriangle className="size-4" /> <T>Rows that will be skipped</T>
                     </p>
                     <ul className="max-h-40 space-y-1 overflow-y-auto text-muted">
                       {check.errors.slice(0, 50).map((e) => (
                         <li key={e.row}>
-                          Row {e.row}: {e.message}
+                          {t("Row {n}:", { n: e.row })} {e.message}
                         </li>
                       ))}
                     </ul>
@@ -312,9 +312,9 @@ export function ImportView() {
                   <CheckCircle2 className="size-14 text-success" />
                 </motion.span>
                 <div>
-                  <h2 className="text-2xl font-semibold">Import finished</h2>
+                  <h2 className="text-2xl font-semibold"><T>Import finished</T></h2>
                   <p className="mt-1 text-sm text-muted">
-                    {result.created.toLocaleString()} added, {result.updated.toLocaleString()} updated, {result.skipped.toLocaleString()} skipped.
+                    {t("{added} added, {updated} updated, {skipped} skipped.", { added: result.created.toLocaleString(), updated: result.updated.toLocaleString(), skipped: result.skipped.toLocaleString() })}
                   </p>
                 </div>
                 <div className="flex gap-2">

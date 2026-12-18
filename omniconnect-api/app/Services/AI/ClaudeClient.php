@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Log;
  * set one up in Settings → AI providers, otherwise the platform's key (AI_PROVIDER / ANTHROPIC_* / OPENAI_*).
  * Callers tag the call with ->for('<feature>') and always pass Anthropic-style input (a system prompt +
  * user/assistant messages) and get plain text back. Every call in a workspace is logged with its tokens.
+ * Calls on the workspace's own keys respect its spending limits (AiSpendLimits).
  */
 class ClaudeClient
 {
@@ -84,6 +85,10 @@ class ClaudeClient
             throw new ServiceUnavailableException('AI features are not configured on this server (missing '
                 .($this->provider() === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY').').');
         }
+        // The workspace's own spending limits: at 100% nothing is sent to the provider.
+        if ($target->ownKey && ($businessId = Tenant::id())) {
+            app(AiSpendLimits::class)->assertAllowed($businessId, $target);
+        }
 
         return $this->run($target, $system, $messages, $maxTokens, $temperature);
     }
@@ -109,6 +114,9 @@ class ClaudeClient
         if ($target->ownKey && $target->keyId) {
             AiProviderKey::withoutGlobalScopes()->whereKey($target->keyId)->whereNotNull('last_error')
                 ->update(['last_error' => null, 'last_error_at' => null]);
+        }
+        if ($target->ownKey && ($businessId = Tenant::id())) {
+            app(AiSpendLimits::class)->afterCall($businessId, $target);
         }
 
         return $text;

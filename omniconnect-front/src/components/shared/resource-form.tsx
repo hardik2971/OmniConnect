@@ -13,7 +13,7 @@ import { AttachmentField } from "@/components/shared/media-field"
 import type { UploadedMedia } from "@/types/models"
 import { toast } from "sonner"
 import { ApiError, errorMessage } from "@/lib/http"
-import { useT } from "@/lib/i18n"
+import { translate, useT } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 export type FieldType =
@@ -52,12 +52,12 @@ function buildSchema(fields: FieldDef[]) {
     const t = f.type ?? "text"
     let s: z.ZodType
     if (t === "switch") s = z.boolean()
-    else if (t === "file") s = f.required ? z.custom((v) => !!v, `${f.label} is required`) : z.unknown()
+    else if (t === "file") s = f.required ? z.custom((v) => !!v, translate("{field} is required", { field: translate(f.label) })) : z.unknown()
     else if (t === "chips" || t === "multiselect") {
       const arr = z.array(z.string())
-      s = f.required ? arr.min(1, `Add at least one ${f.label.toLowerCase()}`) : arr
+      s = f.required ? arr.min(1, translate("Add at least one {field}", { field: translate(f.label).toLowerCase() })) : arr
     } else if (t === "number") {
-      let n = z.coerce.number({ message: `${f.label} must be a number` })
+      let n = z.coerce.number({ message: translate("{field} must be a number", { field: translate(f.label) }) })
       if (f.min !== undefined) n = n.min(f.min)
       if (f.max !== undefined) n = n.max(f.max)
       // "" first: coerce.number("") is 0, which would turn an empty optional number into 0 instead of null.
@@ -67,7 +67,7 @@ function buildSchema(fields: FieldDef[]) {
       if (t === "email") str = str.email("Enter a valid email address")
       if (t === "url") str = str.url("Enter a full URL, including https://")
       if (f.max) str = str.max(f.max)
-      s = f.required ? str.min(1, `${f.label} is required`) : z.union([str, z.literal("")]).optional()
+      s = f.required ? str.min(1, translate("{field} is required", { field: translate(f.label) })) : z.union([str, z.literal("")]).optional()
     }
     shape[f.name] = s
   }

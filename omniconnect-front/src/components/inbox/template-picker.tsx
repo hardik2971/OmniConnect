@@ -14,6 +14,7 @@ import { WhatsAppPreview } from "@/components/templates/whatsapp-preview"
 import { TemplateValueFields, emptyValues, toTemplateVariables, valuesReady, type TemplateValues } from "@/components/templates/template-values"
 import { cn } from "@/lib/utils"
 import type { MessageTemplate } from "@/types/models"
+import { useT } from "@/lib/i18n"
 
 /** Pick an approved template and fill in what it leaves open. */
 export function TemplatePicker({
@@ -30,6 +31,7 @@ export function TemplatePicker({
   submitLabel?: string
 }) {
   const [search, setSearch] = useState("")
+  const tr = useT()
   const [picked, setPicked] = useState<MessageTemplate | null>(null)
   const [values, setValues] = useState<TemplateValues>(() => emptyValues([]))
   const q = useQuery({
@@ -97,7 +99,7 @@ export function TemplatePicker({
           </div>
           {picked && <TemplateValueFields components={picked.components} value={values} onChange={setValues} />}
         </div>
-        <WhatsAppPreview components={picked?.components ?? []} variables={values.vars} mediaUrl={values.media} cards={values.cards} empty="Pick a template to preview it." />
+        <WhatsAppPreview components={picked?.components ?? []} variables={values.vars} mediaUrl={values.media} cards={values.cards} empty={tr("Pick a template to preview it.")} />
       </div>
     </Dialog>
   )

@@ -18,6 +18,7 @@ import { confirm } from "@/components/shared/confirm"
 import type { AnalyticsParams, AnalyticsReportSchedule, ReportScheduleBody } from "@/api/analytics.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
+import { translate, useT } from "@/lib/i18n"
 import { browserTimezone, canonicalTimezone, timezoneOptions } from "@/lib/timezones"
 import { downloadBlob, formatDate, formatDuration, formatNumber, formatPercent, humanize } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
@@ -53,8 +54,9 @@ export function rangeParams(r: AnalyticsRange): Required<Pick<AnalyticsParams, "
 }
 
 export function RangeSelect({ value, onChange }: { value: AnalyticsRange; onChange: (v: AnalyticsRange) => void }) {
+  const t = useT()
   return (
-    <Select aria-label="Date range" value={value} onChange={(e) => onChange(e.target.value as AnalyticsRange)} className="h-9 w-40">
+    <Select aria-label={t("Date range")} value={value} onChange={(e) => onChange(e.target.value as AnalyticsRange)} className="h-9 w-40">
       <option value="today">Today</option>
       <option value="7d">Last 7 days</option>
       <option value="30d">Last 30 days</option>
@@ -109,7 +111,7 @@ export function KpiGrid<T extends object>({ data, loading, kpis }: { data?: T; l
 export function toSlices(obj: Record<string, number> | undefined | null, labels: Record<string, string> = {}) {
   return Object.entries(obj ?? {})
     .filter(([, v]) => typeof v === "number" && v > 0)
-    .map(([k, v]) => ({ name: labels[k] ?? humanize(k), value: v }))
+    .map(([k, v]) => ({ name: translate(labels[k] ?? humanize(k)), value: v }))
 }
 
 /** Rows to chart, or [] when nothing happened in the period (so the chart shows its empty state). */
@@ -131,9 +133,10 @@ export function ExportMenu<K extends string>({
 }) {
   const [type, setType] = useState<K>(options[0].value)
   const [busy, setBusy] = useState(false)
+  const t = useT()
   return (
     <div className="flex items-center gap-2">
-      <Select aria-label="What to export" value={type} onChange={(e) => setType(e.target.value as K)} className="h-9 w-48">
+      <Select aria-label={t("What to export")} value={type} onChange={(e) => setType(e.target.value as K)} className="h-9 w-48">
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -204,6 +207,7 @@ export function ReportSchedulesCard({ api, queryKey }: { api: ScheduleApi; query
   const update = useMutate((v: { id: string; body: Partial<ReportScheduleBody> }) => api.update(v.id, v.body), { success: "Schedule saved", ...inv })
   const remove = useMutate((id: string) => api.remove(id), { success: "Schedule deleted", ...inv })
   const rows = Array.isArray(q.data) ? q.data : []
+  const t = useT()
   const editFields = useMemo(() => (editing ? scheduleFields(editing.timezone) : fields), [editing, fields])
 
   return (
@@ -230,19 +234,19 @@ export function ReportSchedulesCard({ api, queryKey }: { api: ScheduleApi; query
               <li key={s.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                    Every {humanize(s.report_day)} at {s.send_time ?? "09:00"}
+                    {t("Every {day} at {time}", { day: t(humanize(s.report_day)), time: s.send_time ?? "09:00" })}
                     <Badge tone="accent">{s.timezone}</Badge>
                     {!s.is_active && <Badge>Paused</Badge>}
                   </p>
                   <p className="truncate text-xs text-muted">
-                    To {(s.recipients ?? []).join(", ")}
-                    {s.is_active && s.next_run_at ? `. Next on ${formatDate(s.next_run_at, true)}` : ""}
-                    {s.last_sent_at ? `. Last sent ${formatDate(s.last_sent_at, true)}` : ""}
+                    {t("To {recipients}", { recipients: (s.recipients ?? []).join(", ") })}
+                    {s.is_active && s.next_run_at ? t(". Next on {date}", { date: formatDate(s.next_run_at, true) }) : ""}
+                    {s.last_sent_at ? t(". Last sent {date}", { date: formatDate(s.last_sent_at, true) }) : ""}
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
                   <Switch
-                    label={`${s.is_active ? "Pause" : "Resume"} schedule`}
+                    label={s.is_active ? t("Pause schedule") : t("Resume schedule")}
                     checked={s.is_active}
                     onCheckedChange={(v) => update.mutate({ id: s.id, body: { is_active: v } })}
                   />

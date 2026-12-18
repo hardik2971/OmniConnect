@@ -23,6 +23,7 @@ import { paymentsApi, type PaymentKind, type PaymentProvider, type PaymentReques
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatCurrency, formatDate, humanize } from "@/lib/utils"
+import { translate, useT } from "@/lib/i18n"
 import type { Contact, PaymentRequest } from "@/types/models"
 
 const EXPIRY_OPTIONS = [
@@ -39,7 +40,7 @@ function payUrl(r: PaymentRequest): string | null {
 }
 
 function amountLabel(r: PaymentRequest, cur: string) {
-  return r.amount === null || r.amount === undefined ? "Customer chooses" : formatCurrency(r.amount, (r.currency || cur).toUpperCase())
+  return r.amount === null || r.amount === undefined ? translate("Customer chooses") : formatCurrency(r.amount, (r.currency || cur).toUpperCase())
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -59,13 +60,14 @@ function QrDialog({ provider, request, onClose, cur }: { provider: PaymentProvid
     enabled: !!request,
     staleTime: 5 * 60_000,
   })
+  const t = useT()
   const src = q.data ?? null
   return (
     <Dialog
       open={!!request}
       onClose={onClose}
       title="Payment QR code"
-      description={request ? `${request.description ?? "Payment"} · ${amountLabel(request, cur)}` : undefined}
+      description={request ? `${request.description ?? t("Payment")} · ${amountLabel(request, cur)}` : undefined}
       size="sm"
     >
       <div className="flex flex-col items-center gap-4 py-2">
@@ -75,9 +77,9 @@ function QrDialog({ provider, request, onClose, cur }: { provider: PaymentProvid
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : src ? (
           <>
-            <img src={src} alt="Payment QR code" className="size-56 rounded-2xl border border-border bg-white object-contain p-3" />
+            <img src={src} alt={t("Payment QR code")} className="size-56 rounded-2xl border border-border bg-white object-contain p-3" />
             <a href={src} download={`payment-${request?.id}.png`} className="text-sm font-medium text-primary hover:underline">
-              Download QR code
+              {t("Download QR code")}
             </a>
           </>
         ) : null}
@@ -87,10 +89,11 @@ function QrDialog({ provider, request, onClose, cur }: { provider: PaymentProvid
 }
 
 function CreateDialog({ provider, kind, open, onClose }: { provider: PaymentProvider; kind: PaymentKind; open: boolean; onClose: () => void }) {
+  const t = useT()
   const connection = usePaymentConnection(provider)
   const cur = providerCurrency(provider, connection.data?.currency)
   const categories = Array.isArray(connection.data?.tax_categories) ? connection.data.tax_categories : []
-  const noun = kind === "qr_code" ? "QR code" : "payment link"
+  const qr = kind === "qr_code"
   const [amount, setAmount] = useState("")
   const [description, setDescription] = useState("")
   const [contact, setContact] = useState<Contact | null>(null)
@@ -118,7 +121,10 @@ function CreateDialog({ provider, kind, open, onClose }: { provider: PaymentProv
     onClose()
   }
   const create = useMutate((body: PaymentRequestBody) => paymentsApi(provider).create(body), {
-    success: () => (contact && send ? `${humanize(noun)} sent to ${contact.name}` : `${humanize(noun)} created`),
+    success: () =>
+      contact && send
+        ? t(qr ? "QR code sent to {name}" : "Payment link sent to {name}", { name: contact.name })
+        : t(qr ? "QR code created" : "Payment link created"),
     invalidate: [["payments", provider]],
     onSuccess: close,
   })
@@ -126,8 +132,8 @@ function CreateDialog({ provider, kind, open, onClose }: { provider: PaymentProv
   const submit = () => {
     const errs: Record<string, string> = {}
     const n = Number(amount)
-    if (!openAmount && !(n >= 1)) errs.amount = `Enter an amount of at least ${formatCurrency(1, cur)}`
-    if (openAmount && amount && !(n >= 1)) errs.amount = `Enter an amount of at least ${formatCurrency(1, cur)}, or leave it empty`
+    if (!openAmount && !(n >= 1)) errs.amount = t("Enter an amount of at least {amount}", { amount: formatCurrency(1, cur) })
+    if (openAmount && amount && !(n >= 1)) errs.amount = t("Enter an amount of at least {amount}, or leave it empty", { amount: formatCurrency(1, cur) })
     if (!description.trim()) errs.description = "Say what the payment is for"
     if (provider === "creem" && categories.length > 1 && !tax) errs.tax = "Choose what this payment is for"
     setErrors(errs)
@@ -149,8 +155,8 @@ function CreateDialog({ provider, kind, open, onClose }: { provider: PaymentProv
     <Dialog
       open={open}
       onClose={close}
-      title={`New ${noun}`}
-      description={`Collected through your ${provider === "razorpay" ? "Razorpay" : "Creem"} account in ${cur}.`}
+      title={qr ? "New QR code" : "New payment link"}
+      description={t("Collected through your {provider} account in {currency}.", { provider: provider === "razorpay" ? "Razorpay" : "Creem", currency: cur })}
       footer={
         <>
           <Button variant="ghost" onClick={close}>
@@ -171,7 +177,7 @@ function CreateDialog({ provider, kind, open, onClose }: { provider: PaymentProv
             </Select>
           </Field>
         )}
-        <Field label={`Amount (${cur})`} htmlFor="pr-amount" required={!openAmount} error={errors.amount} hint={openAmount ? "Leave empty to let the customer enter the amount." : undefined}>
+        <Field label={t("Amount ({currency})", { currency: cur })} htmlFor="pr-amount" required={!openAmount} error={errors.amount} hint={openAmount ? "Leave empty to let the customer enter the amount." : undefined}>
           <Input id="pr-amount" type="number" min={1} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={!!errors.amount} />
         </Field>
         <Field label="Expires" htmlFor="pr-expiry">
@@ -204,8 +210,8 @@ function CreateDialog({ provider, kind, open, onClose }: { provider: PaymentProv
         {contact && (
           <>
             <label className="flex items-center gap-3 text-sm sm:col-span-2">
-              <Switch checked={send} onCheckedChange={setSend} label="Send it in the chat now" />
-              Send it in {contact.name}&apos;s WhatsApp chat now
+              <Switch checked={send} onCheckedChange={setSend} label={t("Send it in the chat now")} />
+              {t("Send it in {name}'s WhatsApp chat now", { name: contact.name })}
             </label>
             {send && (
               <Field label="Message (optional)" htmlFor="pr-msg" className="sm:col-span-2">
@@ -220,6 +226,7 @@ function CreateDialog({ provider, kind, open, onClose }: { provider: PaymentProv
 }
 
 function SendDialog({ provider, request, onClose }: { provider: PaymentProvider; request: PaymentRequest | null; onClose: () => void }) {
+  const t = useT()
   const [contact, setContact] = useState<Contact | null>(null)
   const [message, setMessage] = useState("")
   const target = request?.contact ? { id: request.contact.id } : contact
@@ -254,7 +261,7 @@ function SendDialog({ provider, request, onClose }: { provider: PaymentProvider;
       <div className="space-y-4">
         {request?.contact ? (
           <p className="text-sm">
-            Sends to <span className="font-medium">{request.contact.name}</span>&apos;s latest chat. WhatsApp only delivers it if they messaged you in the last 24 hours.
+            {t("Sends to {name}'s latest chat. WhatsApp only delivers it if they messaged you in the last 24 hours.", { name: request.contact.name })}
           </p>
         ) : (
           <Field label="Customer" required>
@@ -270,6 +277,7 @@ function SendDialog({ provider, request, onClose }: { provider: PaymentProvider;
 }
 
 export function PaymentRequestsView({ type }: { type: "link" | "qr" }) {
+  const t = useT()
   const provider = useProvider()
   const kind: PaymentKind = type === "qr" ? "qr_code" : "payment_link"
   const api = paymentsApi(provider)
@@ -283,11 +291,12 @@ export function PaymentRequestsView({ type }: { type: "link" | "qr" }) {
   const inv = { invalidate: [["payments", provider]] }
   const close = useMutate((id: string) => api.close(id), { success: "Request cancelled", ...inv })
   const refresh = useMutate((id: string) => api.refresh(id), { success: (r) => (r?.status === "paid" ? "Paid" : "Status refreshed"), ...inv })
-  const noun = type === "qr" ? "QR code" : "payment link"
+  const qr = type === "qr"
+  const providerName = provider === "razorpay" ? "Razorpay" : "Creem"
   const connected = !!connection.data?.connected
   const newButton = (size?: "sm") => (
-    <Button size={size} onClick={() => setCreating(true)} disabled={!connected} title={connected ? undefined : `Connect ${provider === "razorpay" ? "Razorpay" : "Creem"} first`}>
-      <Plus /> New {noun}
+    <Button size={size} onClick={() => setCreating(true)} disabled={!connected} title={connected ? undefined : t("Connect {provider} first", { provider: providerName })}>
+      <Plus /> {qr ? t("New QR code") : t("New payment link")}
     </Button>
   )
 
@@ -311,16 +320,16 @@ export function PaymentRequestsView({ type }: { type: "link" | "qr" }) {
         onPageChange={list.setPage}
         search={list.search}
         onSearch={list.setSearch}
-        searchPlaceholder={`Search ${noun}s`}
+        searchPlaceholder={qr ? "Search QR codes" : "Search payment links"}
         toolbar={
-          <Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-36">
+          <Select aria-label={t("Status")} value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-36">
             <option value="">All statuses</option>
             {["active", "paid", "expired", "cancelled"].map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
           </Select>
         }
         empty={{
-          title: `No ${noun}s yet`,
-          description: connected ? "Create one and send it to a customer in a chat." : `Connect your ${provider === "razorpay" ? "Razorpay" : "Creem"} account on the Overview tab first.`,
+          title: qr ? "No QR codes yet" : "No payment links yet",
+          description: connected ? "Create one and send it to a customer in a chat." : t("Connect your {provider} account on the Overview tab first.", { provider: providerName }),
           action: newButton("sm"),
         }}
         columns={[
@@ -329,12 +338,12 @@ export function PaymentRequestsView({ type }: { type: "link" | "qr" }) {
             header: "Description",
             cell: (r) => (
               <div>
-                <p className="font-medium">{r.description ?? r.name ?? "Payment"}</p>
-                {r.usage === "multiple_use" && <p className="text-xs text-muted">Reusable</p>}
+                <p className="font-medium">{r.description ?? r.name ?? t("Payment")}</p>
+                {r.usage === "multiple_use" && <p className="text-xs text-muted">{t("Reusable")}</p>}
               </div>
             ),
           },
-          { key: "customer", header: "Customer", cell: (r) => r.contact?.name ?? <span className="text-muted">Anyone</span> },
+          { key: "customer", header: "Customer", cell: (r) => r.contact?.name ?? <span className="text-muted">{t("Anyone")}</span> },
           { key: "amount", header: "Amount", cell: (r) => <span className="font-medium tabular-nums">{amountLabel(r, cur)}</span> },
           { key: "status", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
           {
@@ -354,7 +363,7 @@ export function PaymentRequestsView({ type }: { type: "link" | "qr" }) {
           { key: "expires", header: "Expires", hideOnMobile: true, cell: (r) => <span className="text-muted">{formatDate(r.expires_at, true)}</span> },
           {
             key: "actions",
-            header: <span className="sr-only">Actions</span>,
+            header: <span className="sr-only">{t("Actions")}</span>,
             className: "w-12 text-right",
             cell: (r) => (
               <Menu
@@ -374,7 +383,7 @@ export function PaymentRequestsView({ type }: { type: "link" | "qr" }) {
                     danger: true,
                     hidden: r.status !== "active",
                     onSelect: async () => {
-                      if (await confirm({ title: `Cancel this ${noun}?`, description: "The customer won't be able to pay with it any more.", danger: true, confirmLabel: "Cancel request" }))
+                      if (await confirm({ title: qr ? "Cancel this QR code?" : "Cancel this payment link?", description: "The customer won't be able to pay with it any more.", danger: true, confirmLabel: "Cancel request" }))
                         close.mutate(r.id)
                     },
                   },

@@ -17,12 +17,14 @@ import { ASSIGNABLE_ROLES, ROLE_LABELS } from "@/lib/rbac"
 import { clearPlanIntent, planIntentHref, planIntentLabel, usePlanIntent } from "@/lib/plan-intent"
 import { cn, humanize } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
+import { T, translate, useT } from "@/lib/i18n"
 
 const STEPS = ["Connect WhatsApp", "Business profile", "Invite your team", "All set"] as const
 
 function Stepper({ step }: { step: number }) {
+  const t = useT()
   return (
-    <ol className="mb-8 flex items-center gap-2" aria-label="Setup progress">
+    <ol className="mb-8 flex items-center gap-2" aria-label={t("Setup progress")}>
       {STEPS.map((s, i) => {
         const done = i < step
         const active = i === step
@@ -37,7 +39,7 @@ function Stepper({ step }: { step: number }) {
             >
               {done ? <Check className="size-4" /> : i + 1}
             </motion.span>
-            <span className={cn("hidden text-[13px] md:block", active ? "font-medium text-fg" : "text-muted")}>{s}</span>
+            <span className={cn("hidden text-[13px] md:block", active ? "font-medium text-fg" : "text-muted")}>{t(s)}</span>
             {i < STEPS.length - 1 && (
               <span className="relative h-0.5 flex-1 overflow-hidden rounded-full bg-border">
                 <motion.span className="absolute inset-y-0 left-0 bg-primary" initial={false} animate={{ width: done ? "100%" : "0%" }} transition={{ duration: 0.4 }} />
@@ -51,6 +53,7 @@ function Stepper({ step }: { step: number }) {
 }
 
 function ProfileStep({ onNext }: { onNext: () => void }) {
+  const t = useT()
   const business = useAuthStore((s) => s.business)
   const [about, setAbout] = useState("")
   const [vertical, setVertical] = useState("")
@@ -62,7 +65,7 @@ function ProfileStep({ onNext }: { onNext: () => void }) {
     setBusy(true)
     try {
       await wabaApi.update({ about: about || undefined, vertical: vertical || undefined, websites: website ? [website] : undefined, email: email || undefined, description: description || undefined })
-      toast.success("Business profile saved")
+      toast.success(translate("Business profile saved"))
       onNext()
     } catch (e) {
       toast.error(errorMessage(e))
@@ -74,8 +77,8 @@ function ProfileStep({ onNext }: { onNext: () => void }) {
     <Card>
       <CardBody className="space-y-4">
         <div>
-          <h2 className="text-xl font-semibold">Tell customers who you are</h2>
-          <p className="text-sm text-muted">This shows on {business?.name ? `${business.name}'s` : "your"} WhatsApp profile.</p>
+          <h2 className="text-xl font-semibold"><T>Tell customers who you are</T></h2>
+          <p className="text-sm text-muted">{business?.name ? t("This shows on {name}'s WhatsApp profile.", { name: business.name }) : t("This shows on your WhatsApp profile.")}</p>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="About" hint="Up to 139 characters." className="sm:col-span-2">
@@ -115,6 +118,7 @@ function ProfileStep({ onNext }: { onNext: () => void }) {
 }
 
 function InviteStep({ onNext }: { onNext: () => void }) {
+  const t = useT()
   const [rows, setRows] = useState([{ name: "", email: "", role: "operator" }])
   const [busy, setBusy] = useState(false)
   const update = (i: number, patch: Partial<(typeof rows)[number]>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)))
@@ -125,17 +129,17 @@ function InviteStep({ onNext }: { onNext: () => void }) {
     const results = await Promise.allSettled(valid.map((r) => usersApi.create({ name: r.name.trim(), email: r.email.trim(), roles: [r.role] })))
     setBusy(false)
     const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[]
-    if (failed.length) toast.error(`${failed.length} invite${failed.length > 1 ? "s" : ""} failed: ${errorMessage(failed[0].reason)}`)
+    if (failed.length) toast.error(translate(failed.length > 1 ? "{n} invites failed: {error}" : "{n} invite failed: {error}", { n: failed.length, error: translate(errorMessage(failed[0].reason)) }))
     const ok = results.length - failed.length
-    if (ok) toast.success(`${ok} invite${ok > 1 ? "s" : ""} sent`)
+    if (ok) toast.success(translate(ok > 1 ? "{n} invites sent" : "{n} invite sent", { n: ok }))
     if (!failed.length) onNext()
   }
   return (
     <Card>
       <CardBody className="space-y-4">
         <div>
-          <h2 className="text-xl font-semibold">Bring your team</h2>
-          <p className="text-sm text-muted">Each person gets an email invite. You can change roles any time in Settings.</p>
+          <h2 className="text-xl font-semibold"><T>Bring your team</T></h2>
+          <p className="text-sm text-muted"><T>Each person gets an email invite. You can change roles any time in Settings.</T></p>
         </div>
         <ul className="space-y-2">
           <AnimatePresence initial={false}>
@@ -143,7 +147,7 @@ function InviteStep({ onNext }: { onNext: () => void }) {
               <motion.li key={i} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.3fr_1fr_auto]">
                 <Input aria-label="Name" placeholder="Name" value={r.name} onChange={(e) => update(i, { name: e.target.value })} />
                 <Input aria-label="Email" type="email" placeholder="name@company.com" value={r.email} onChange={(e) => update(i, { email: e.target.value })} />
-                <Select aria-label="Role" value={r.role} onChange={(e) => update(i, { role: e.target.value })}>
+                <Select aria-label={t("Role")} value={r.role} onChange={(e) => update(i, { role: e.target.value })}>
                   {ASSIGNABLE_ROLES.map((role) => (
                     <option key={role} value={role}>
                       {ROLE_LABELS[role]}
@@ -174,6 +178,7 @@ function InviteStep({ onNext }: { onNext: () => void }) {
 }
 
 export function OnboardingView() {
+  const t = useT()
   const router = useRouter()
   const user = useAuthStore((s) => s.user)
   const updateBusiness = useAuthStore((s) => s.updateBusiness)
@@ -200,9 +205,9 @@ export function OnboardingView() {
   return (
     <div className="w-full max-w-2xl">
       <motion.h1 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="text-[30px] font-semibold leading-tight">
-        {user?.name ? `Welcome, ${user.name.split(" ")[0]}.` : "Welcome to OmniConnect."}
+        {user?.name ? t("Welcome, {name}.", { name: user.name.split(" ")[0] }) : t("Welcome to OmniConnect.")}
       </motion.h1>
-      <p className="mb-8 mt-1 text-muted">Three quick steps and your team can start replying on WhatsApp.</p>
+      <p className="mb-8 mt-1 text-muted"><T>Three quick steps and your team can start replying on WhatsApp.</T></p>
       <Stepper step={step} />
       <AnimatePresence mode="wait">
         <motion.div key={step} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.25 }}>
@@ -213,7 +218,7 @@ export function OnboardingView() {
                   <span className="flex size-12 items-center justify-center rounded-full bg-success-soft text-success">
                     <Check className="size-6" />
                   </span>
-                  <p className="font-medium">Your number {status.data.phone_number ?? ""} is connected.</p>
+                  <p className="font-medium">{t("Your number {number} is connected.", { number: status.data.phone_number ?? "" })}</p>
                   <Button onClick={next}>Continue</Button>
                 </CardBody>
               </Card>
@@ -241,13 +246,13 @@ export function OnboardingView() {
                   <PartyPopper className="size-8" />
                 </motion.span>
                 <div>
-                  <h2 className="text-2xl font-semibold">You&apos;re ready</h2>
-                  <p className="mt-1 max-w-sm text-sm text-muted">Head to your dashboard to send a first campaign, or open the inbox to reply to customers.</p>
+                  <h2 className="text-2xl font-semibold"><T>You&apos;re ready</T></h2>
+                  <p className="mt-1 max-w-sm text-sm text-muted"><T>Head to your dashboard to send a first campaign, or open the inbox to reply to customers.</T></p>
                 </div>
                 {plan ? (
                   <div className="flex flex-col items-center gap-2 sm:flex-row">
                     <Button size="lg" loading={finishing === planIntentHref(plan)} disabled={!!finishing} onClick={() => void finish(planIntentHref(plan))}>
-                      Choose the {planIntentLabel(plan)} plan
+                      {t("Choose the {plan} plan", { plan: planIntentLabel(plan) })}
                     </Button>
                     <Button size="lg" variant="outline" loading={finishing === "/dashboard"} disabled={!!finishing} onClick={() => void finish()}>
                       Start with the free trial

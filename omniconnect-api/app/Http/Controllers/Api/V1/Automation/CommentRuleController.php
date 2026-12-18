@@ -76,6 +76,23 @@ class CommentRuleController extends Controller
         return ApiResponse::success($this->rules->posts($this->connection($q['channel_connection_id'])));
     }
 
+    /** A post, reel or boosted-ad post typed in by hand, checked to belong to the chosen Page or Instagram account. */
+    public function lookupPost(Request $request): JsonResponse
+    {
+        $q = $request->validate(['channel_connection_id' => 'required|uuid', 'post_id' => ['required', 'string', 'max:120', 'regex:/^[A-Za-z0-9_]+$/']],
+            ['post_id.regex' => 'A post ID has only letters, numbers and underscores.']);
+        try {
+            $post = $this->rules->findPost($this->connection($q['channel_connection_id']), $q['post_id']);
+        } catch (WhatsAppException $e) {
+            return ApiResponse::error($e->getMessage(), $e->status === 502 ? 502 : 422);
+        }
+        if (! $post) {
+            return ApiResponse::error('No post with this ID was found on this account. Check the ID and that the post belongs to it.', 422, ['errors' => ['post_id' => ['No post with this ID was found on this account.']]]);
+        }
+
+        return ApiResponse::success($post);
+    }
+
     public function link(string $id): JsonResponse
     {
         try {

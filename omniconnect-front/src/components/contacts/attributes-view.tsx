@@ -14,12 +14,14 @@ import { ContactsNav } from "@/components/contacts/contacts-nav"
 import { useMutate } from "@/hooks/use-mutate"
 import { humanize } from "@/lib/utils"
 import type { AttributeKey } from "@/types/models"
+import { T, useT } from "@/lib/i18n"
 
 const TYPES = ["text", "number", "date", "dropdown", "boolean"].map((t) => ({ value: t, label: humanize(t) }))
 
 export function AttributesView() {
   const [bulk, setBulk] = useState(false)
   const [names, setNames] = useState<string[]>([])
+  const t = useT()
   const addMany = useMutate(() => attributeKeysApi.bulk({ names }), {
     success: "Attributes added",
     invalidate: [["attribute-keys"]],
@@ -59,7 +61,7 @@ export function AttributesView() {
         toBody={(v) => ({ ...v, options: v.type === "dropdown" ? v.options : [] })}
         columns={[
           { key: "name", header: "Name", cell: (r) => <span className="font-medium">{r.name}</span> },
-          { key: "type", header: "Type", cell: (r) => <Badge tone="info">{humanize(r.type ?? "text")}</Badge> },
+          { key: "type", header: "Type", cell: (r) => <Badge tone="info"><T>{humanize(r.type ?? "text")}</T></Badge> },
           {
             key: "options",
             header: "Options",
@@ -78,13 +80,13 @@ export function AttributesView() {
               Cancel
             </Button>
             <Button disabled={!names.length} loading={addMany.isPending} onClick={() => addMany.mutate(undefined)}>
-              Add {names.length || ""} attributes
+              {names.length ? t("Add {n} attributes", { n: names.length }) : t("Add attributes")}
             </Button>
           </>
         }
       >
         <Field label="Attribute names" hint="Press Enter or comma after each name. They're created as text fields.">
-          <ChipInput value={names} onChange={setNames} placeholder="city, plan, birthday" />
+          <ChipInput value={names} onChange={setNames} placeholder={t("city, plan, birthday")} />
         </Field>
       </Dialog>
     </>

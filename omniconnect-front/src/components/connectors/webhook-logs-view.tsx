@@ -14,6 +14,7 @@ import { ConnectorsNav, StatusCode, toOptions } from "@/components/connectors/co
 import { connectorWebhooksApi, type WebhookLog } from "@/api/connectors.api"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
+import { T, useT } from "@/lib/i18n"
 import { formatDate } from "@/lib/utils"
 
 const TEST_EVENT = "test"
@@ -29,12 +30,13 @@ function pretty(v: unknown) {
 
 export function WebhookLogsView() {
   const router = useRouter()
+  const t = useT()
   const webhookId = useSearchParams().get("webhook_id") ?? ""
   const [event, setEvent] = useState("")
   const [open, setOpen] = useState<WebhookLog | null>(null)
   const hooks = useQuery({ queryKey: ["webhooks", "list", "all"], queryFn: () => connectorWebhooksApi.list({ per_page: 100 }) })
   const events = useQuery({ queryKey: ["webhooks", "events"], queryFn: connectorWebhooksApi.events })
-  const eventOptions = [...toOptions(events.data), { value: TEST_EVENT, label: "Test delivery" }]
+  const eventOptions = [...toOptions(events.data), { value: TEST_EVENT, label: t("Test delivery") }]
   const eventLabel = (v: string) => eventOptions.find((o) => o.value === v)?.label ?? v
   const retry = useMutate((id: string) => connectorWebhooksApi.retry(id), {
     success: "Delivery sent again",
@@ -66,7 +68,7 @@ export function WebhookLogsView() {
         toolbar={
           <>
             <Select
-              aria-label="Webhook"
+              aria-label={t("Webhook")}
               value={webhookId}
               onChange={(e) => {
                 list.setPage(1)
@@ -82,7 +84,7 @@ export function WebhookLogsView() {
               ))}
             </Select>
             <Select
-              aria-label="Event"
+              aria-label={t("Event")}
               value={event}
               onChange={(e) => {
                 setEvent(e.target.value)
@@ -104,7 +106,7 @@ export function WebhookLogsView() {
           {
             key: "status",
             header: "Status",
-            cell: (l) => (l.status_code ? <StatusCode code={l.status_code} /> : <span className="text-xs text-muted">{l.response_body ? "Failed" : "Pending"}</span>),
+            cell: (l) => (l.status_code ? <StatusCode code={l.status_code} /> : <span className="text-xs text-muted">{t(l.response_body ? "Failed" : "Pending")}</span>),
           },
           { key: "event", header: "Event", cell: (l) => <Badge tone={l.event_type === TEST_EVENT ? "neutral" : "accent"}>{eventLabel(l.event_type)}</Badge> },
           { key: "url", header: "Endpoint", hideOnMobile: true, cell: (l) => <span className="block max-w-xs truncate font-mono text-xs text-muted">{l.url}</span> },
@@ -133,10 +135,10 @@ export function WebhookLogsView() {
               <StatusCode code={open.status_code} />
               <span className="truncate font-mono text-xs text-muted">{open.url}</span>
             </div>
-            <p className="text-[13px] font-medium">Request body</p>
-            <pre className="scrollbar-thin max-h-60 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-xs">{pretty(open.request_payload) || "No payload was recorded."}</pre>
-            <p className="text-[13px] font-medium">Response body</p>
-            <pre className="scrollbar-thin max-h-60 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-xs whitespace-pre-wrap">{open.response_body || "No response body was recorded."}</pre>
+            <p className="text-[13px] font-medium"><T>Request body</T></p>
+            <pre className="scrollbar-thin max-h-60 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-xs">{pretty(open.request_payload) || t("No payload was recorded.")}</pre>
+            <p className="text-[13px] font-medium"><T>Response body</T></p>
+            <pre className="scrollbar-thin max-h-60 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-xs whitespace-pre-wrap">{open.response_body || t("No response body was recorded.")}</pre>
           </div>
         )}
       </Dialog>

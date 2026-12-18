@@ -1,7 +1,8 @@
 import type { Conversation, Message } from "@/types/models"
+import { translate } from "@/lib/i18n"
 
 export function contactName(c?: Conversation | null) {
-  return c?.contact?.name || contactPhone(c) || "Unknown contact"
+  return c?.contact?.name || contactPhone(c) || translate("Unknown contact")
 }
 
 export function contactPhone(c?: Conversation | null) {
@@ -12,13 +13,13 @@ export function contactPhone(c?: Conversation | null) {
 }
 
 export function previewText(m?: Pick<Message, "type" | "text"> | null): string {
-  if (!m) return "No messages yet"
+  if (!m) return translate("No messages yet")
   if (m.text) return m.text
   const labels: Record<string, string> = {
     image: "Photo", video: "Video", audio: "Voice message", document: "Document", sticker: "Sticker",
     location: "Location", contact: "Contact card", template: "Template message", interactive: "Interactive message",
   }
-  return labels[m.type] ?? "Message"
+  return translate(labels[m.type] ?? "Message")
 }
 
 export function dayLabel(iso: string) {
@@ -26,8 +27,8 @@ export function dayLabel(iso: string) {
   const today = new Date()
   const y = new Date()
   y.setDate(today.getDate() - 1)
-  if (d.toDateString() === today.toDateString()) return "Today"
-  if (d.toDateString() === y.toDateString()) return "Yesterday"
+  if (d.toDateString() === today.toDateString()) return translate("Today")
+  if (d.toDateString() === y.toDateString()) return translate("Yesterday")
   return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })
 }
 

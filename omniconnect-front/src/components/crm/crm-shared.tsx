@@ -10,6 +10,7 @@ import { useDebounce } from "@/hooks/use-debounce"
 import { contactPhone } from "@/lib/phone"
 import { cn, humanize } from "@/lib/utils"
 import { TINTS, type Tint } from "@/types/crm"
+import { useT } from "@/lib/i18n"
 
 /** CSS colour for a stored colour name. */
 export const tint = (color?: Tint | null) => `var(--tint-${color ?? "slate"})`
@@ -27,15 +28,16 @@ export function TintDot({ color, className }: { color?: Tint | null; className?:
 }
 
 export function TintPicker({ value, onChange, label = "Colour" }: { value: Tint; onChange: (t: Tint) => void; label?: string }) {
+  const tr = useT()
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label={tr(label)} className="flex flex-wrap gap-1.5">
       {TINTS.map((t) => (
         <button
           key={t}
           type="button"
           role="radio"
           aria-checked={value === t}
-          aria-label={humanize(t)}
+          aria-label={tr(humanize(t))}
           onClick={() => onChange(t)}
           className={cn("flex size-7 items-center justify-center rounded-full border-2 transition-colors", value === t ? "border-fg" : "border-transparent hover:border-border")}
         >
@@ -58,6 +60,7 @@ export function ContactPicker({
 }) {
   const [q, setQ] = useState("")
   const [open, setOpen] = useState(false)
+  const t = useT()
   const search = useDebounce(q.trim(), 250)
   const list = useQuery({
     queryKey: ["contacts", "picker", search],
@@ -70,7 +73,7 @@ export function ContactPicker({
       <div className="flex h-10 items-center gap-2 rounded-[10px] border border-border bg-surface px-2">
         <Avatar name={value.name} size={24} />
         <span className="min-w-0 flex-1 truncate text-sm">{value.name}</span>
-        <button type="button" aria-label="Choose another contact" onClick={() => onChange(null)} className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg">
+        <button type="button" aria-label={t("Choose another contact")} onClick={() => onChange(null)} className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg">
           <X className="size-4" />
         </button>
       </div>
@@ -110,8 +113,8 @@ export function ContactPicker({
               </button>
             </li>
           ))}
-          {list.data?.items.length === 0 && <li className="px-2 py-3 text-center text-sm text-muted">No contacts match.</li>}
-          {list.isLoading && <li className="px-2 py-3 text-center text-sm text-muted">Searching…</li>}
+          {list.data?.items.length === 0 && <li className="px-2 py-3 text-center text-sm text-muted">{t("No contacts match.")}</li>}
+          {list.isLoading && <li className="px-2 py-3 text-center text-sm text-muted">{t("Searching…")}</li>}
         </ul>
       )}
     </div>

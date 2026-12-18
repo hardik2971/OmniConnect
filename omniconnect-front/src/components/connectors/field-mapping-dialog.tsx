@@ -157,6 +157,7 @@ function MappingEditor({ data, name, onReconnect, onClose }: { data: CrmFieldMap
 
 /** "Map fields" button + dialog for one connected CRM. */
 export function FieldMappingButton({ provider, name, onReconnect }: { provider: CrmProvider; name: string; onReconnect: () => void }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const q = useQuery({ queryKey: ["crm-field-mapping", provider], queryFn: () => crmMappingApi.get(provider), enabled: open, staleTime: 30_000 })
   return (
@@ -166,10 +167,10 @@ export function FieldMappingButton({ provider, name, onReconnect }: { provider: 
       </Button>
       {open && q.data && <MappingEditor key={q.dataUpdatedAt} data={q.data} name={name} onReconnect={onReconnect} onClose={() => setOpen(false)} />}
       {open && !q.data && (
-        <Dialog open onClose={() => setOpen(false)} title={`Map fields for ${name}`} size="lg">
+        <Dialog open onClose={() => setOpen(false)} title={t("Map fields for {name}", { name })} size="lg">
           {q.isError ? (
             <p role="alert" className="text-sm text-danger">
-              {errorMessage(q.error)}
+              {t(errorMessage(q.error))}
             </p>
           ) : (
             <div className="space-y-2">

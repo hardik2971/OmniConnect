@@ -15,9 +15,11 @@ import { businessHoursApi } from "@/api/settings.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { browserTimezone, canonicalTimezone, timezoneOptions } from "@/lib/timezones"
 import { cn } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { BusinessHours, BusinessHoursDay } from "@/types/models"
 
 const DAYS: BusinessHoursDay["day"][] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+const dayName = (d: string) => d.charAt(0).toUpperCase() + d.slice(1)
 
 function normalize(data: BusinessHours | null | undefined): BusinessHours {
   // The business timezone wins; the browser zone (canonicalised: Asia/Calcutta → Asia/Kolkata) only fills a gap.
@@ -30,6 +32,7 @@ function normalize(data: BusinessHours | null | undefined): BusinessHours {
 }
 
 function Editor({ initial }: { initial: BusinessHours }) {
+  const t = useT()
   const [state, setState] = useState<BusinessHours>(initial)
   const save = useMutate((b: BusinessHours) => businessHoursApi.update(b), { success: "Business hours saved", invalidate: [["business-hours"]] })
   const setDay = (i: number, patch: Partial<BusinessHoursDay>) =>
@@ -44,14 +47,14 @@ function Editor({ initial }: { initial: BusinessHours }) {
         <CardHeader
           title="Weekly schedule"
           description="Outside these hours, customers get your away message."
-          action={<Switch label="Use business hours" checked={!!state.enabled} onCheckedChange={(v) => setState((s) => ({ ...s, enabled: v }))} />}
+          action={<Switch label={t("Use business hours")} checked={!!state.enabled} onCheckedChange={(v) => setState((s) => ({ ...s, enabled: v }))} />}
         />
         <CardBody className={cn("space-y-4 transition-opacity", !state.enabled && "pointer-events-none opacity-50")}>
           <Field label="Timezone" className="max-w-sm">
             <Select value={state.timezone} onChange={(e) => setState((s) => ({ ...s, timezone: e.target.value }))}>
-              {tzs.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
+              {tzs.map((tz) => (
+                <option key={tz.value} value={tz.value}>
+                  {tz.label}
                 </option>
               ))}
             </Select>
@@ -65,16 +68,16 @@ function Editor({ initial }: { initial: BusinessHours }) {
                 transition={{ delay: i * 0.03 }}
                 className="flex flex-wrap items-center gap-3 px-4 py-3"
               >
-                <Switch label={`Open on ${d.day}`} checked={d.enabled} onCheckedChange={(v) => setDay(i, { enabled: v })} />
-                <span className="w-24 text-sm font-medium capitalize">{d.day}</span>
+                <Switch label={t("Open on {day}", { day: t(dayName(d.day)) })} checked={d.enabled} onCheckedChange={(v) => setDay(i, { enabled: v })} />
+                <span className="w-24 text-sm font-medium capitalize">{t(dayName(d.day))}</span>
                 {d.enabled ? (
                   <div className="flex items-center gap-2">
-                    <Input type="time" value={d.start} onChange={(e) => setDay(i, { start: e.target.value })} className="h-9 w-32" aria-label={`${d.day} opens`} />
-                    <span className="text-sm text-muted">to</span>
-                    <Input type="time" value={d.end} onChange={(e) => setDay(i, { end: e.target.value })} className="h-9 w-32" aria-label={`${d.day} closes`} />
+                    <Input type="time" value={d.start} onChange={(e) => setDay(i, { start: e.target.value })} className="h-9 w-32" aria-label={t("{day} opens", { day: t(dayName(d.day)) })} />
+                    <span className="text-sm text-muted">{t("to")}</span>
+                    <Input type="time" value={d.end} onChange={(e) => setDay(i, { end: e.target.value })} className="h-9 w-32" aria-label={t("{day} closes", { day: t(dayName(d.day)) })} />
                   </div>
                 ) : (
-                  <span className="text-sm text-muted">Closed</span>
+                  <span className="text-sm text-muted">{t("Closed")}</span>
                 )}
                 {i === 0 && (
                   <Button variant="ghost" size="sm" className="ml-auto" onClick={() => copyToWeekdays(0)}>

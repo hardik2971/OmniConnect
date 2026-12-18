@@ -209,7 +209,7 @@ export function DataTable<T>({
                             }}
                           >
                             <Checkbox
-                              label="Select row"
+                              label={t("Select row")}
                               checked={isSel}
                               onCheckedChange={(v) => onSelectedChange?.(v ? [...selected, id] : selected.filter((s) => s !== id))}
                             />

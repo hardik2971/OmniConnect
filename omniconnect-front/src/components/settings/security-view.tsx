@@ -22,11 +22,13 @@ import { errorMessage } from "@/lib/http"
 import { cn, downloadBlob } from "@/lib/utils"
 import { canAccess } from "@/lib/rbac"
 import { useRoles } from "@/store/auth-store"
+import { T, useT } from "@/lib/i18n"
 
 type Method = "email" | "totp"
 
 /** Freshly issued recovery codes: shown once, with copy and download. */
 function RecoveryCodesList({ codes }: { codes: string[] }) {
+  const t = useT()
   const text = codes.join("\n")
   return (
     <div className="space-y-3">
@@ -35,7 +37,7 @@ function RecoveryCodesList({ codes }: { codes: string[] }) {
           <span key={c}>{c}</span>
         ))}
       </div>
-      <p className="text-xs text-muted">You won&apos;t see these codes again. Each one works once, in place of a verification code.</p>
+      <p className="text-xs text-muted">{t("You won't see these codes again. Each one works once, in place of a verification code.")}</p>
       <div className="flex flex-wrap gap-2">
         <CopyButton value={text} label="Copy codes" />
         <Button
@@ -51,6 +53,7 @@ function RecoveryCodesList({ codes }: { codes: string[] }) {
 }
 
 function EnableDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+  const t = useT()
   const [method, setMethod] = useState<Method | null>(null)
   const [totp, setTotp] = useState<{ secret: string; otpauth_url: string; qr_code?: string } | null>(null)
   const [code, setCode] = useState("")
@@ -85,7 +88,7 @@ function EnableDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
     setBusy(true)
     try {
       const res = method === "email" ? await twoFactorApi.verifyEmailOtp({ code }) : await twoFactorApi.verifyTotp({ code })
-      toast.success("Two-step verification is on")
+      toast.success(t("Two-step verification is on"))
       onDone()
       if (res?.recovery_codes?.length) setRecovery(res.recovery_codes)
       else close()
@@ -133,8 +136,8 @@ function EnableDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
           <motion.div key="pick" initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 8 }} className="grid gap-3">
             {(
               [
-                { m: "totp" as const, icon: <Smartphone />, title: "Authenticator app", body: "Google Authenticator, 1Password, Authy or similar. Works offline." },
-                { m: "email" as const, icon: <Mail />, title: "Email code", body: "We email a 6-digit code each time you sign in." },
+                { m: "totp" as const, icon: <Smartphone />, title: t("Authenticator app"), body: t("Google Authenticator, 1Password, Authy or similar. Works offline.") },
+                { m: "email" as const, icon: <Mail />, title: t("Email code"), body: t("We email a 6-digit code each time you sign in.") },
               ]
             ).map((o) => (
               <button
@@ -155,20 +158,20 @@ function EnableDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
           <motion.div key="verify" initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} className="space-y-4">
             {method === "totp" && totp && (
               <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
-                {qrSrc && <img src={qrSrc} alt="QR code for your authenticator app" className="size-40 rounded-xl border border-border bg-white p-2" />}
+                {qrSrc && <img src={qrSrc} alt={t("QR code for your authenticator app")} className="size-40 rounded-xl border border-border bg-white p-2" />}
                 <div className="min-w-0 flex-1 space-y-2 text-sm">
-                  <p className="text-muted">In your authenticator app, add an account with this setup key (time based):</p>
+                  <p className="text-muted">{t("In your authenticator app, add an account with this setup key (time based):")}</p>
                   <code className="block break-all rounded-lg bg-surface-2 px-3 py-2 font-mono text-[13px]">{totp.secret}</code>
                   <div className="flex flex-wrap items-center gap-2">
                     <CopyButton value={totp.secret} label="Copy key" />
                     <a href={totp.otpauth_url} className="text-[13px] font-medium text-primary hover:underline">
-                      Open in authenticator app
+                      <T>Open in authenticator app</T>
                     </a>
                   </div>
                 </div>
               </div>
             )}
-            {method === "email" && <p className="text-sm text-muted">We sent a 6-digit code to your email address.</p>}
+            {method === "email" && <p className="text-sm text-muted">{t("We sent a 6-digit code to your email address.")}</p>}
             <Field label="Enter the 6-digit code">
               <OtpInput value={code} onChange={setCode} autoFocus />
             </Field>
@@ -202,6 +205,7 @@ function CodeConfirmDialog({
   danger?: boolean
   onConfirm: (code: string) => Promise<void>
 }) {
+  const t = useT()
   const [code, setCode] = useState("")
   const [recovery, setRecovery] = useState("")
   const [useRecovery, setUseRecovery] = useState(false)
@@ -221,7 +225,7 @@ function CodeConfirmDialog({
     try {
       await twoFactorApi.sendEmailOtp()
       setSent(true)
-      toast.success("We emailed you a code")
+      toast.success(t("We emailed you a code"))
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
@@ -270,7 +274,7 @@ function CodeConfirmDialog({
           <>
             {method === "email" && (
               <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-2/60 p-3 text-sm">
-                <span className="text-muted">{sent ? "Enter the code we emailed you." : "We'll email a 6-digit code to confirm."}</span>
+                <span className="text-muted">{sent ? t("Enter the code we emailed you.") : t("We'll email a 6-digit code to confirm.")}</span>
                 <Button size="sm" variant="outline" loading={sending} onClick={send}>
                   <Mail /> {sent ? "Resend" : "Email me a code"}
                 </Button>
@@ -282,7 +286,7 @@ function CodeConfirmDialog({
           </>
         )}
         <button type="button" onClick={() => setUseRecovery(!useRecovery)} className="text-sm font-medium text-primary hover:underline">
-          {useRecovery ? "Use a verification code instead" : "Use a recovery code instead"}
+          {useRecovery ? t("Use a verification code instead") : t("Use a recovery code instead")}
         </button>
       </div>
     </Dialog>
@@ -290,6 +294,7 @@ function CodeConfirmDialog({
 }
 
 export function SecurityView() {
+  const t = useT()
   const qc = useQueryClient()
   const status = useQuery({ queryKey: ["2fa-status"], queryFn: twoFactorApi.status })
   const isAdmin = canAccess(useRoles(), "settings") // the workspace setting is changed by administrators only
@@ -313,7 +318,7 @@ export function SecurityView() {
             action={
               status.data && (
                 <Badge tone={on ? "success" : "neutral"} dot>
-                  {on ? "On" : "Off"}
+                  {on ? t("On") : t("Off")}
                 </Badge>
               )
             }
@@ -335,13 +340,13 @@ export function SecurityView() {
                 </motion.span>
                 <div className="flex-1 text-sm">
                   {on ? (
-                    <p>Codes come from your {method === "totp" ? "authenticator app" : "email"}. Keep that method available when you sign in.</p>
+                    <p>{method === "totp" ? t("Codes come from your authenticator app. Keep that method available when you sign in.") : t("Codes come from your email. Keep that method available when you sign in.")}</p>
                   ) : (
-                    <p>Anyone with your password can sign in. Add a second step to block them.</p>
+                    <p>{t("Anyone with your password can sign in. Add a second step to block them.")}</p>
                   )}
                 </div>
                 {!isAdmin ? (
-                  <p className="text-xs text-muted">Only administrators can change this.</p>
+                  <p className="text-xs text-muted">{t("Only administrators can change this.")}</p>
                 ) : on ? (
                   <Button variant="outline" onClick={() => setDisable(true)}>
                     Turn off
@@ -361,7 +366,7 @@ export function SecurityView() {
               description="Use one of these instead of a verification code if you can't get a code. Each works once."
               action={
                 <Badge tone={remaining > 2 ? "success" : "warning"}>
-                  {remaining} left
+                  {t("{n} left", { n: remaining })}
                 </Badge>
               }
             />
@@ -370,7 +375,7 @@ export function SecurityView() {
                 <LifeBuoy className="size-5" />
               </span>
               <p className="flex-1 text-sm text-muted">
-                {remaining === 0 ? "You have no recovery codes left. Generate a new set now." : "Generating a new set replaces your old codes."}
+                {remaining === 0 ? t("You have no recovery codes left. Generate a new set now.") : t("Generating a new set replaces your old codes.")}
               </p>
               <Button variant="outline" onClick={() => setRegenerate(true)}>
                 <RefreshCw /> Generate new codes
@@ -392,7 +397,7 @@ export function SecurityView() {
         confirmLabel="Turn off"
         onConfirm={async (code) => {
           await twoFactorApi.disable({ code })
-          toast.success("Two-step verification is off")
+          toast.success(t("Two-step verification is off"))
           refresh()
         }}
       />

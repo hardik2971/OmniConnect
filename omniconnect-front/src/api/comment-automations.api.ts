@@ -91,5 +91,8 @@ export const commentAutomationsApi = {
   remove: (id: string) => http.delete(`/comment-automations/${id}`),
   activity: (params?: ListParams & { rule_id?: string; status?: string }) => http.list<CommentActivity>("/comment-automations/activity", params),
   posts: (channelConnectionId: string) => http.get<CommentPost[]>("/comment-automations/posts", { channel_connection_id: channelConnectionId }),
+  /** A post typed in by hand, checked to belong to the account (422 with errors.post_id when it does not). */
+  lookupPost: (channelConnectionId: string, postId: string) =>
+    http.get<CommentPost>("/comment-automations/posts/lookup", { channel_connection_id: channelConnectionId, post_id: postId }),
   link: (channelId: string) => http.post<CommentChannelState>(`/comment-automations/channels/${channelId}/link`),
 }

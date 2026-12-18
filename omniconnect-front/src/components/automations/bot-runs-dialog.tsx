@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/input"
 import { DataTable } from "@/components/shared/data-table"
 import { useList } from "@/hooks/use-list"
 import { formatDate, formatDuration } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { BotFlow, BotRun } from "@/types/models"
 
 const STATUS: Record<BotRun["status"], { label: string; tone: Tone }> = {
@@ -22,10 +23,11 @@ const STATUS: Record<BotRun["status"], { label: string; tone: Tone }> = {
 
 /** Every chat the chatbot ran in, and how each run ended. */
 export function BotRunsDialog({ flow, onClose }: { flow: BotFlow; onClose: () => void }) {
+  const t = useT()
   const [status, setStatus] = useState("")
   const list = useList<BotRun>(["bot-flows", flow.id, "runs"], (p) => botApi.runs(flow.id, p), { perPage: 10, filters: { status: status || undefined } })
   return (
-    <Dialog open onClose={onClose} size="xl" title={`Run history: ${flow.name}`} description="Each time a customer started this chatbot.">
+    <Dialog open onClose={onClose} size="xl" title={t("Run history: {name}", { name: flow.name })} description="Each time a customer started this chatbot.">
       <DataTable<BotRun>
         rows={list.items}
         rowKey={(r) => r.id}
@@ -36,7 +38,7 @@ export function BotRunsDialog({ flow, onClose }: { flow: BotFlow; onClose: () =>
         pagination={list.pagination}
         onPageChange={list.setPage}
         toolbar={
-          <Select aria-label="Result" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-52">
+          <Select aria-label={t("Result")} value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-52">
             <option value="">Any result</option>
             {Object.entries(STATUS).map(([v, s]) => (
               <option key={v} value={v}>
@@ -53,10 +55,10 @@ export function BotRunsDialog({ flow, onClose }: { flow: BotFlow; onClose: () =>
             cell: (r) =>
               r.conversation_id ? (
                 <Link href={`/inbox?c=${r.conversation_id}`} className="font-medium hover:underline">
-                  {r.contact_name ?? "Unknown"}
+                  {r.contact_name ?? t("Unknown")}
                 </Link>
               ) : (
-                (r.contact_name ?? "Unknown")
+                (r.contact_name ?? t("Unknown"))
               ),
           },
           {
@@ -64,7 +66,7 @@ export function BotRunsDialog({ flow, onClose }: { flow: BotFlow; onClose: () =>
             header: "Result",
             cell: (r) => (
               <Badge tone={STATUS[r.status]?.tone} dot>
-                {STATUS[r.status]?.label ?? r.status}
+                {STATUS[r.status] ? t(STATUS[r.status].label) : r.status}
               </Badge>
             ),
           },

@@ -15,9 +15,11 @@ import { EmptyState, ErrorState } from "@/components/shared/states"
 import { teamsApi, usersApi } from "@/api/settings.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { formatNumber } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { Team } from "@/types/models"
 
 function MembersSheet({ team, onClose }: { team: Team | null; onClose: () => void }) {
+  const t = useT()
   const id = team?.id ?? ""
   const detail = useQuery({ queryKey: ["teams", "detail", id], queryFn: () => teamsApi.get(id), enabled: !!id })
   const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names, enabled: !!id })
@@ -37,7 +39,7 @@ function MembersSheet({ team, onClose }: { team: Team | null; onClose: () => voi
       <div className="space-y-5 p-5">
         <div className="flex gap-2">
           <div className="flex-1">
-            <Select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Add a member">
+            <Select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={t("Add a member")}>
               <option value="">Add a member…</option>
               {available.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -65,7 +67,7 @@ function MembersSheet({ team, onClose }: { team: Team | null; onClose: () => voi
                   <p className="truncate text-sm font-medium">{m.name}</p>
                   {m.email && <p className="truncate text-xs text-muted">{m.email}</p>}
                 </div>
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${m.name}`} onClick={() => remove.mutate(m.id)}>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Remove {name}", { name: m.name })} onClick={() => remove.mutate(m.id)}>
                   <UserMinus />
                 </Button>
               </li>
@@ -78,6 +80,7 @@ function MembersSheet({ team, onClose }: { team: Team | null; onClose: () => voi
 }
 
 export function TeamsView() {
+  const tr = useT()
   const [open, setOpen] = useState<Team | null>(null)
   const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names })
   const memberOptions = (Array.isArray(users.data) ? users.data : []).map((u) => ({ value: u.id, label: u.name || u.email || u.id }))
@@ -112,7 +115,7 @@ export function TeamsView() {
               <div>
                 <p className="flex items-center gap-2 font-medium">
                   {t.name}
-                  {t.is_default && <Badge tone="primary">Default</Badge>}
+                  {t.is_default && <Badge tone="primary">{tr("Default")}</Badge>}
                 </p>
                 {t.description && <p className="line-clamp-1 text-xs text-muted">{t.description}</p>}
               </div>

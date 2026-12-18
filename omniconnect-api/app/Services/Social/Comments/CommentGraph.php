@@ -75,6 +75,48 @@ class CommentGraph
     }
 
     /**
+     * One post typed in by hand (an older post, a reel, or the post behind a boosted ad), read from Graph and checked to
+     * belong to this Page or Instagram account. A Facebook id without the "{page-id}_" prefix gets it. Null when Meta
+     * doesn't know the id or it belongs to someone else.
+     *
+     * @return ?array{id: string, caption: ?string, thumbnail_url: ?string, permalink: ?string, created_at: ?string}
+     */
+    public function findPost(ChannelConnection $c, string $id): ?array
+    {
+        $id = trim($id);
+        try {
+            if (self::platform($c) === 'instagram') {
+                $m = $this->call($c, 'GET', rawurlencode($id), ['fields' => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,owner']);
+                if ((string) ($m['owner']['id'] ?? '') !== (string) $c->external_id || empty($m['id'])) {
+                    return null;
+                }
+
+                return ['id' => (string) $m['id'], 'caption' => isset($m['caption']) ? mb_substr($m['caption'], 0, 300) : null,
+                    'thumbnail_url' => $m['thumbnail_url'] ?? (($m['media_type'] ?? '') === 'VIDEO' ? null : $m['media_url'] ?? null),
+                    'permalink' => $m['permalink'] ?? null, 'created_at' => $m['timestamp'] ?? null];
+            }
+            $pageId = (string) $c->secret('page_id');
+            $full = str_contains($id, '_') ? $id : $pageId.'_'.$id;
+            if (! str_starts_with($full, $pageId.'_')) {
+                return null; // a post id starts with the id of the Page that owns it
+            }
+            $p = $this->call($c, 'GET', rawurlencode($full), ['fields' => 'id,message,full_picture,permalink_url,created_time,from']);
+            if (empty($p['id']) || (isset($p['from']['id']) && (string) $p['from']['id'] !== $pageId)) {
+                return null;
+            }
+
+            return ['id' => (string) $p['id'], 'caption' => isset($p['message']) ? mb_substr($p['message'], 0, 300) : null,
+                'thumbnail_url' => $p['full_picture'] ?? null, 'permalink' => $p['permalink_url'] ?? null, 'created_at' => $p['created_time'] ?? null];
+        } catch (WhatsAppException $e) {
+            // 100 / 803: no such object, or not visible to this Page's token.
+            if (in_array($e->metaCode, [100, 803], true) || ($e->status >= 400 && $e->status < 500 && ! in_array($e->metaCode, self::PERMISSION_CODES, true))) {
+                return null;
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * Links the Page to the app with the comment field too. When Meta refuses (a permission missing), the Page keeps
      * its messages and the channel is marked as not receiving comments, so connecting a channel never fails because of comments.
      */

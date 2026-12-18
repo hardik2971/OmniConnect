@@ -7,9 +7,11 @@ use App\Models\AttributeKey;
 use App\Models\AutomationRule;
 use App\Models\Contact;
 use App\Models\ContactSource;
+use App\Models\Conversation;
 use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\Inbox\ConversationService;
 use App\Services\Rules\RuleEngine;
 use App\Support\Phone;
 use App\Support\Tenant;
@@ -57,6 +59,9 @@ class ContactService
         if (isset($f['allow_campaign']) && $f['allow_campaign'] !== '') {
             $q->where('allow_campaign', filter_var($f['allow_campaign'], FILTER_VALIDATE_BOOLEAN));
         }
+        if (isset($f['email_opted_out']) && $f['email_opted_out'] !== '') {
+            $q->where('email_opted_out', filter_var($f['email_opted_out'], FILTER_VALIDATE_BOOLEAN));
+        }
         if (isset($f['is_blocked']) && $f['is_blocked'] !== '') {
             $q->where('is_blocked', filter_var($f['is_blocked'], FILTER_VALIDATE_BOOLEAN));
         }
@@ -94,6 +99,7 @@ class ContactService
             'is_muted' => $c->muted_at !== null,
             'source' => $c->source,
             'allow_campaign' => (bool) $c->allow_campaign,
+            'email_opted_out' => (bool) $c->email_opted_out,
             'is_blocked' => (bool) $c->is_blocked,
             'tags' => $c->relationLoaded('tags') ? $c->tags->pluck('name')->values()->all() : $c->tags()->pluck('name')->all(),
             'attributes' => collect($attributes)->map(fn ($v, $k) => ['key' => (string) $k, 'value' => is_scalar($v) ? (string) $v : json_encode($v)])->values()->all(),
@@ -125,6 +131,8 @@ class ContactService
                 'lifecycle_stage' => $data['lifecycle_stage'] ?? 'lead',
                 'source' => $this->ensureSource($data['source'] ?? 'App'),
                 'allow_campaign' => array_key_exists('allow_campaign', $data) ? (bool) $data['allow_campaign'] : true,
+                'email_opted_out' => ! empty($data['email_opted_out']),
+                'email_opted_out_at' => ! empty($data['email_opted_out']) ? now() : null,
                 'attributes' => $this->normaliseAttributes($data['attributes'] ?? null) ?: null,
                 'created_by' => $actor?->id,
             ]);
@@ -143,15 +151,13 @@ class ContactService
     public function update(Contact $contact, array $data, ?User $actor): Contact
     {
         $updates = [];
+        $numberChanged = false;
         if (array_key_exists('contact_no', $data) || array_key_exists('phone', $data) || array_key_exists('country_code', $data)) {
-            $phone = $this->parsePhone([
-                'country_code' => $data['country_code'] ?? $contact->country_code,
-                'contact_no' => $data['contact_no'] ?? $data['phone'] ?? $contact->phone,
-            ]);
-            if ($phone['wa_id'] !== $contact->wa_id && Contact::where('wa_id', $phone['wa_id'])->where('id', '!=', $contact->id)->exists()) {
-                throw ValidationException::withMessages(['contact_no' => 'A contact with this number already exists.']);
+            $phone = $this->numberUpdate($contact, $data, $actor);
+            if ($phone) {
+                $updates += $phone;
+                $numberChanged = $phone['wa_id'] !== $contact->wa_id;
             }
-            $updates += ['country_code' => $phone['country_code'], 'phone' => $phone['phone'], 'wa_id' => $phone['wa_id']];
         }
         if (array_key_exists('name', $data)) {
             $updates['name'] = $this->cleanName($data['name']) ?? $contact->name;
@@ -173,8 +179,20 @@ class ContactService
 
         $beforeAttributes = $contact->getAttribute('attributes') ?? [];
 
-        DB::transaction(function () use ($contact, $updates, $data, $actor) {
+        if (array_key_exists('email_opted_out', $data)) {
+            $optedOut = (bool) $data['email_opted_out'];
+            $updates['email_opted_out'] = $optedOut;
+            $updates['email_opted_out_at'] = $optedOut ? ($contact->email_opted_out_at ?? now()) : null;
+        }
+
+        DB::transaction(function () use ($contact, $updates, $data, $actor, $numberChanged) {
             $contact->update($updates);
+            if ($numberChanged) {
+                // The new number has not written to us: its 24-hour WhatsApp window is not open.
+                Conversation::query()->where('contact_id', $contact->id)
+                    ->where(fn ($q) => $q->whereNull('channel')->orWhere('channel', Conversation::WHATSAPP))
+                    ->where('window_expires_at', '>', now())->update(['window_expires_at' => now()]);
+            }
             if (array_key_exists('tags', $data)) {
                 $this->syncTags($contact, (array) $data['tags'], $actor);
             }
@@ -467,6 +485,42 @@ class ContactService
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * The phone columns for an edit, or null when the number stays the same. Refused: a number another contact of the
+     * workspace has, a change by a member who only sees masked numbers, and (without confirm_number_change) a change for
+     * a contact with WhatsApp or SMS chats: those chats are tied to the number, so new messages go to the new one while
+     * the history stays in the same chat.
+     */
+    private function numberUpdate(Contact $contact, array $data, ?User $actor): ?array
+    {
+        $country = $data['country_code'] ?? $contact->country_code;
+        $raw = $data['contact_no'] ?? $data['phone'] ?? $contact->phone;
+        $same = Phone::digits((string) $raw) === Phone::digits((string) $contact->phone)
+            && Phone::digits((string) $country) === Phone::digits((string) $contact->country_code);
+        if ($same && $contact->wa_id) {
+            return null;
+        }
+        if ($actor && app(ConversationService::class)->shouldMaskPhones($actor)) {
+            throw ValidationException::withMessages(['contact_no' => 'Phone numbers are hidden for your role, so you can\'t change them. Ask an owner or administrator.']);
+        }
+        $phone = $this->parsePhone(['country_code' => $country, 'contact_no' => $raw]);
+        if ($phone['wa_id'] === $contact->wa_id) {
+            return ['country_code' => $phone['country_code'], 'phone' => $phone['phone']];
+        }
+        $taken = Contact::where('wa_id', $phone['wa_id'])->where('id', '!=', $contact->id)->first(['id', 'name']);
+        if ($taken) {
+            throw ValidationException::withMessages(['contact_no' => 'This number already belongs to another contact ('.$taken->label().'). Edit or delete that contact first.']);
+        }
+        $chats = $contact->wa_id !== null && Conversation::query()->where('contact_id', $contact->id)->whereNotNull('last_message_at')
+            ->where(fn ($q) => $q->whereNull('channel')->orWhereIn('channel', [Conversation::WHATSAPP, Conversation::SMS]))->exists();
+        if ($chats && empty($data['confirm_number_change'])) {
+            throw ValidationException::withMessages(['confirm_number_change' => 'This contact has chats on +'.$contact->wa_id.'. New WhatsApp messages will go to the new number, '
+                .'earlier messages stay in the same chat, and messages from the old number will start a new contact. Confirm to change it.']);
+        }
+
+        return ['country_code' => $phone['country_code'], 'phone' => $phone['phone'], 'wa_id' => $phone['wa_id']];
+    }
 
     private function parsePhone(array $data): array
     {

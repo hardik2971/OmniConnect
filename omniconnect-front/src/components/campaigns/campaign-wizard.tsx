@@ -33,7 +33,7 @@ import { useDebounce } from "@/hooks/use-debounce"
 import { contactTextProblem, wordings } from "@/lib/contact-text"
 import { errorMessage } from "@/lib/http"
 import { browserTimezone } from "@/lib/timezones"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { cn, formatNumber } from "@/lib/utils"
 import type { CampaignChannelOption, MessageTemplate } from "@/types/models"
 
@@ -170,6 +170,7 @@ function toBody(d: Draft): CampaignBody {
 }
 
 function OptionCard({ active, onClick, icon, title, body }: { active: boolean; onClick: () => void; icon: React.ReactNode; title: string; body: string }) {
+  const t = useT()
   return (
     <motion.button
       type="button"
@@ -183,8 +184,8 @@ function OptionCard({ active, onClick, icon, title, body }: { active: boolean; o
       )}
     >
       <span className={cn("flex size-9 items-center justify-center rounded-lg [&_svg]:size-4", active ? "bg-primary text-primary-fg" : "bg-surface-2 text-muted")}>{icon}</span>
-      <span className="font-medium">{title}</span>
-      <span className="text-[13px] text-muted">{body}</span>
+      <span className="font-medium">{t(title)}</span>
+      <span className="text-[13px] text-muted">{t(body)}</span>
       {active && (
         <motion.span layoutId="opt-check" className="absolute right-3 top-3 flex size-5 items-center justify-center rounded-full bg-primary text-primary-fg">
           <Check className="size-3" />
@@ -204,6 +205,7 @@ function audienceReady(d: Draft) {
 }
 
 function AudienceCount({ draft }: { draft: Draft }) {
+  const t = useT()
   const body = useDebounce(JSON.stringify(audienceOf(draft)), 400)
   const ready = audienceReady(draft)
   const q = useQuery({ queryKey: ["audience-count", body], queryFn: () => campaignsApi.audienceCounts(JSON.parse(body) as ReachSpec), enabled: ready })
@@ -212,7 +214,7 @@ function AudienceCount({ draft }: { draft: Draft }) {
   const optedOut = c ? Math.max(0, c.audience_total - c.eligible_count - c.blocked_count - c.invalid_number_count) : 0
   return (
     <div className="lagoon-pattern rounded-xl p-5 text-white">
-      <p className="text-sm text-lagoon-fg/80">Will receive this campaign</p>
+      <p className="text-sm text-lagoon-fg/80"><T>Will receive this campaign</T></p>
       <p className="mt-1 font-display text-4xl font-semibold tabular-nums">
         {!ready ? "—" : q.isLoading ? "…" : (
           <AnimatedCounter key={`${written}${c?.eligible_count}${c?.reachable_count}`} value={(c?.channels ? c.reachable_count : written ? c?.window_open_count : c?.eligible_count) ?? 0} />
@@ -220,13 +222,13 @@ function AudienceCount({ draft }: { draft: Draft }) {
       </p>
       {ready && c && (
         <div className="mt-3 space-y-1 text-[13px] text-lagoon-fg/80">
-          <p>{formatNumber(c.audience_total)} in this audience</p>
+          <p>{t("{count} in this audience", { count: formatNumber(c.audience_total) })}</p>
           {c.channels && (
             <ul className="space-y-1 rounded-md bg-white/10 px-2 py-1.5 text-white">
               {c.channels.map((ch, i) => (
                 <li key={ch.key} className="flex justify-between gap-2">
                   <span className="truncate">
-                    {i + 1}. {ch.name ?? "Removed channel"} <span className="text-lagoon-fg/70">({channelMeta(ch.channel).label})</span>
+                    {i + 1}. {ch.name ?? t("Removed channel")} <span className="text-lagoon-fg/70">({channelMeta(ch.channel).label})</span>
                   </span>
                   <span className="shrink-0 tabular-nums">
                     {ch.reason ? reasonLabel(ch.reason) : i === 0 ? formatNumber(ch.reachable_count) : `+${formatNumber(ch.new_count)}`}
@@ -236,16 +238,16 @@ function AudienceCount({ draft }: { draft: Draft }) {
             </ul>
           )}
           {c.channels && (c.consented_count ?? 0) > (c.reachable_count ?? 0) && (
-            <p>{formatNumber((c.consented_count ?? 0) - (c.reachable_count ?? 0))} can&apos;t be reached on these channels right now and will be skipped</p>
+            <p>{t("{count} can't be reached on these channels right now and will be skipped", { count: formatNumber((c.consented_count ?? 0) - (c.reachable_count ?? 0)) })}</p>
           )}
           {written && !c.channels && (
             <p className="rounded-md bg-white/10 px-2 py-1 text-white">
-              {formatNumber(c.window_open_count)} of {formatNumber(c.eligible_count)} wrote in the last 24 hours and can get this message now. The others are skipped.
+              {t("{count} of {total} wrote in the last 24 hours and can get this message now. The others are skipped.", { count: formatNumber(c.window_open_count), total: formatNumber(c.eligible_count) })}
             </p>
           )}
-          {optedOut > 0 && <p>{formatNumber(optedOut)} opted out of campaigns</p>}
-          {c.blocked_count > 0 && <p>{formatNumber(c.blocked_count)} blocked and will be skipped</p>}
-          {c.invalid_number_count > 0 && <p>{formatNumber(c.invalid_number_count)} have an invalid or duplicate number and will be skipped</p>}
+          {optedOut > 0 && <p>{t("{count} opted out of campaigns", { count: formatNumber(optedOut) })}</p>}
+          {c.blocked_count > 0 && <p>{t("{count} blocked and will be skipped", { count: formatNumber(c.blocked_count) })}</p>}
+          {c.invalid_number_count > 0 && <p>{t("{count} have an invalid or duplicate number and will be skipped", { count: formatNumber(c.invalid_number_count) })}</p>}
         </div>
       )}
       {q.error ? <p className="mt-2 text-xs text-lagoon-fg/80">{errorMessage(q.error)}</p> : null}
@@ -263,6 +265,7 @@ export function CampaignWizard() {
   const [checking, setChecking] = useState(false)
   const [compliance, setCompliance] = useState<AiComplianceResult | null>(null)
   const ai = useAiStatus()
+  const t = useT()
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
 
   const segments = useQuery({ queryKey: ["segments", "all"], queryFn: () => segmentsApi.list({ per_page: 100 }) })
@@ -307,7 +310,7 @@ export function CampaignWizard() {
 
   const launch = async (asDraft = false) => {
     if (!asDraft && d.schedule_type === "later" && new Date(d.scheduled_at).getTime() <= Date.now()) {
-      toast.error("Pick a send time in the future.")
+      toast.error(t("Pick a send time in the future."))
       return go(3)
     }
     setLaunching(true)
@@ -320,12 +323,12 @@ export function CampaignWizard() {
           else await campaignsApi.schedule(created.id, { scheduled_at: body.scheduled_at!, timezone: body.timezone })
         } catch (e) {
           // The campaign exists as a draft: open it so the user can fix the cause and send from there.
-          toast.error(`Saved as a draft but not ${d.schedule_type === "now" ? "sent" : "scheduled"}: ${errorMessage(e)}`)
+          toast.error(`${d.schedule_type === "now" ? t("Saved as a draft but not sent:") : t("Saved as a draft but not scheduled:")} ${t(errorMessage(e))}`)
           router.push(`/campaigns/details?id=${created.id}`)
           return
         }
       }
-      toast.success(asDraft ? "Draft saved" : d.schedule_type === "now" ? "Campaign launched" : "Campaign scheduled")
+      toast.success(t(asDraft ? "Draft saved" : d.schedule_type === "now" ? "Campaign launched" : "Campaign scheduled"))
       router.push(`/campaigns/details?id=${created.id}`)
     } catch (e) {
       toast.error(errorMessage(e))
@@ -340,10 +343,10 @@ export function CampaignWizard() {
     setChecking(true)
     try {
       const r = await aiApi.complianceCheck({ body: text, category: d.template?.category })
-      if (r.available === false) toast.info(AI_NOT_CONFIGURED)
+      if (r.available === false) toast.info(t(AI_NOT_CONFIGURED))
       else setCompliance(r)
     } catch (e) {
-      toast.error(isAiUnavailable(e) ? AI_NOT_CONFIGURED : errorMessage(e))
+      toast.error(t(isAiUnavailable(e) ? AI_NOT_CONFIGURED : errorMessage(e)))
     } finally {
       setChecking(false)
     }
@@ -362,20 +365,20 @@ export function CampaignWizard() {
     }
   }
 
-  const tplItems = (templates.data?.items ?? []).filter((t) => t.name.toLowerCase().includes(tplSearch.toLowerCase()))
+  const tplItems = (templates.data?.items ?? []).filter((x) => x.name.toLowerCase().includes(tplSearch.toLowerCase()))
   const varChoices = [
     { value: "{{contact.name}}", label: "Contact name" },
     { value: "{{contact.phone}}", label: "Contact phone" },
     { value: "{{contact.first_name}}", label: "Contact first name" },
     { value: "{{contact.email}}", label: "Contact email" },
-    ...(Array.isArray(attrs.data) ? attrs.data : []).map((a) => ({ value: `{{contact.attributes.${a}}}`, label: `Attribute: ${a}` })),
+    ...(Array.isArray(attrs.data) ? attrs.data : []).map((a) => ({ value: `{{contact.attributes.${a}}}`, label: t("Attribute: {name}", { name: a }) })),
   ]
 
   return (
     <>
       <PageHeader back="/campaigns" title="New campaign" description="Five short steps from template to inbox." />
 
-      <nav aria-label="Campaign steps" className="mb-6">
+      <nav aria-label={t("Campaign steps")} className="mb-6">
         <ol className="relative flex items-center justify-between gap-2 overflow-x-auto">
           {STEPS.map((s, i) => {
             const done = i < step
@@ -396,7 +399,7 @@ export function CampaignWizard() {
                   >
                     {done ? <Check className="size-4" /> : i + 1}
                   </motion.span>
-                  <span className="hidden sm:inline">{s.label}</span>
+                  <span className="hidden sm:inline">{t(s.label)}</span>
                 </button>
                 {i < STEPS.length - 1 && (
                   <span className="relative h-0.5 min-w-4 flex-1 overflow-hidden rounded-full bg-border">
@@ -423,7 +426,7 @@ export function CampaignWizard() {
               <CardBody className="space-y-5 p-6">
                 {step === 0 && (
                   <>
-                    <h2 className="text-xl font-semibold">Name your campaign</h2>
+                    <h2 className="text-xl font-semibold"><T>Name your campaign</T></h2>
                     <Field label="Campaign name" hint="Only your team sees this." required>
                       <Input autoFocus value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Diwali sale, early access" />
                     </Field>
@@ -446,19 +449,18 @@ export function CampaignWizard() {
                     {options.length > 1 && (
                       <>
                         <div>
-                          <h3 className="font-medium">Send on</h3>
+                          <h3 className="font-medium"><T>Send on</T></h3>
                           <p className="text-[13px] text-muted">
-                            {d.campaign_type === "drip"
+                            {t(d.campaign_type === "drip"
                               ? "The channel tried first. WhatsApp sends each step's template; other channels send the template's text."
-                              : "The channel tried first. Other channels send the message you write, without templates."}
+                              : "The channel tried first. Other channels send the message you write, without templates.")}
                           </p>
                         </div>
                         <ChannelPicker options={options} value={d.channel} written={isWritten(d)} onChange={(channel) => set({ channel, fallbacks: d.fallbacks.filter((k) => k !== channel) })} />
                         <div>
-                          <h3 className="font-medium">If someone can&apos;t be reached</h3>
+                          <h3 className="font-medium"><T>If someone can&apos;t be reached</T></h3>
                           <p className="text-[13px] text-muted">
-                            Try these channels next, in order: when the person isn&apos;t on the channel, their 24 hours are over, or the channel refuses the message. Each
-                            person gets the message once.
+                            {t("Try these channels next, in order: when the person isn't on the channel, their 24 hours are over, or the channel refuses the message. Each person gets the message once.")}
                           </p>
                         </div>
                         <FallbackList options={options} primary={d.channel} value={d.fallbacks} onChange={(fallbacks) => set({ fallbacks })} />
@@ -480,7 +482,7 @@ export function CampaignWizard() {
 
                 {step === 1 && (
                   <>
-                    <h2 className="text-xl font-semibold">Who should get it?</h2>
+                    <h2 className="text-xl font-semibold"><T>Who should get it?</T></h2>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <OptionCard active={d.audience_type === "segment"} onClick={() => set({ audience_type: "segment" })} icon={<Filter />} title="A segment" body="A saved audience that updates itself." />
                       <OptionCard active={d.audience_type === "tags"} onClick={() => set({ audience_type: "tags" })} icon={<Tags />} title="Contacts with tags" body="Anyone carrying one of the tags you pick." />
@@ -493,7 +495,7 @@ export function CampaignWizard() {
 
                 {step === 2 && (
                   <>
-                    <h2 className="text-xl font-semibold">Choose the message</h2>
+                    <h2 className="text-xl font-semibold"><T>Choose the message</T></h2>
                     {email && (
                       <div className="space-y-4 rounded-xl border border-border p-4">
                         <Field
@@ -507,24 +509,24 @@ export function CampaignWizard() {
                           <Field label="Email template" hint="Optional. Sends this designed email instead of the plain text on email channels.">
                             <Select value={d.email_template_id} onChange={(e) => set({ email_template_id: e.target.value })}>
                               <option value="">Plain email with the message text</option>
-                              {(emailTemplates.data?.items ?? []).map((t) => (
-                                <option key={t.id} value={t.id}>
-                                  {t.name}
+                              {(emailTemplates.data?.items ?? []).map((x) => (
+                                <option key={x.id} value={x.id}>
+                                  {x.name}
                                 </option>
                               ))}
                             </Select>
                           </Field>
                         )}
-                        <p className="text-[13px] text-muted">Every campaign email ends with an unsubscribe link.</p>
+                        <p className="text-[13px] text-muted"><T>Every campaign email ends with an unsubscribe link.</T></p>
                       </div>
                     )}
                     {d.campaign_type === "drip" ? (
-                      <p className="text-sm text-muted">A drip sends the templates set on each of its steps, so there is nothing to pick here. Continue to schedule it.</p>
+                      <p className="text-sm text-muted"><T>A drip sends the templates set on each of its steps, so there is nothing to pick here. Continue to schedule it.</T></p>
                     ) : (
                     <>
                     {!onWhatsApp(d) && (
                       <p className="text-sm text-muted">
-                        {primary?.name ?? "This channel"} has no templates: write the message. {primary?.window === "always" ? "It reaches people who wrote in the last 24 hours." : ""}
+                        {t("{channel} has no templates: write the message.", { channel: primary?.name ?? t("This channel") })} {primary?.window === "always" ? t("It reaches people who wrote in the last 24 hours.") : ""}
                       </p>
                     )}
                     {onWhatsApp(d) && (
@@ -546,11 +548,11 @@ export function CampaignWizard() {
                           </span>
                         ) : (
                           <label className={cn(buttonClass("outline", "sm"), "cursor-pointer", uploading && "pointer-events-none opacity-50")}>
-                            <ImagePlus /> {uploading ? "Uploading…" : "Attach a picture or file"}
+                            <ImagePlus /> {uploading ? t("Uploading…") : t("Attach a picture or file")}
                             <input type="file" className="sr-only" accept="image/*,video/*,application/pdf" onChange={(e) => attach(e.target.files?.[0])} />
                           </label>
                         )}
-                        <span className="text-[13px] text-muted">Optional. Sent with the text where the channel allows it.</span>
+                        <span className="text-[13px] text-muted"><T>Optional. Sent with the text where the channel allows it.</T></span>
                       </div>
                     )}
                     {!written && (
@@ -614,7 +616,7 @@ export function CampaignWizard() {
                           </Button>
                           {compliance && (
                             <span className={cn("text-sm", compliance.compliant ? "text-success" : "text-warning")}>
-                              {compliance.compliant ? "Looks compliant." : "Review these before sending:"}
+                              {compliance.compliant ? t("Looks compliant.") : t("Review these before sending:")}
                             </span>
                           )}
                         </div>
@@ -639,26 +641,26 @@ export function CampaignWizard() {
 
                 {step === 3 && (
                   <>
-                    <h2 className="text-xl font-semibold">When should it go out?</h2>
+                    <h2 className="text-xl font-semibold"><T>When should it go out?</T></h2>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <OptionCard active={d.schedule_type === "now"} onClick={() => set({ schedule_type: "now" })} icon={<Rocket />} title="Send right away" body="Messages start leaving as soon as you launch." />
                       <OptionCard active={d.schedule_type === "later"} onClick={() => set({ schedule_type: "later" })} icon={<Clock />} title="Schedule for later" body="Pick a date and time in your time zone." />
                     </div>
                     {d.schedule_type === "later" && (
-                      <Field label="Send at" hint={`Time zone: ${browserTimezone()}`}>
+                      <Field label="Send at" hint={t("Time zone: {zone}", { zone: browserTimezone() })}>
                         <Input type="datetime-local" value={d.scheduled_at} onChange={(e) => set({ scheduled_at: e.target.value })} />
                       </Field>
                     )}
                     {d.schedule_type === "later" && written && (
                       <p className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
-                        This message only reaches people who wrote to you in the 24 hours before it goes out. For a later send, an approved template reaches everyone.
+                        <T>This message only reaches people who wrote to you in the 24 hours before it goes out. For a later send, an approved template reaches everyone.</T>
                       </p>
                     )}
                     <label className="flex items-start gap-3 rounded-xl border border-border p-4">
-                      <Switch checked={d.auto_retry_enabled} onCheckedChange={(v) => set({ auto_retry_enabled: v })} label="Retry failed messages" />
+                      <Switch checked={d.auto_retry_enabled} onCheckedChange={(v) => set({ auto_retry_enabled: v })} label={t("Retry failed messages")} />
                       <span>
-                        <span className="block text-sm font-medium">Retry failed messages automatically</span>
-                        <span className="text-[13px] text-muted">Temporary failures (like WhatsApp being busy or unreachable) are retried up to 4 times within 24 hours.</span>
+                        <span className="block text-sm font-medium"><T>Retry failed messages automatically</T></span>
+                        <span className="text-[13px] text-muted"><T>Temporary failures (like WhatsApp being busy or unreachable) are retried up to 4 times within 24 hours.</T></span>
                       </span>
                     </label>
                   </>
@@ -666,43 +668,43 @@ export function CampaignWizard() {
 
                 {step === 4 && (
                   <>
-                    <h2 className="text-xl font-semibold">Ready to launch</h2>
+                    <h2 className="text-xl font-semibold"><T>Ready to launch</T></h2>
                     <dl className="divide-y divide-border rounded-xl border border-border text-sm">
                       {[
                         ["Name", d.name],
-                        ["Type", d.campaign_type === "drip" ? "Drip series" : "One-time broadcast"],
+                        ["Type", t(d.campaign_type === "drip" ? "Drip series" : "One-time broadcast")],
                         [
                           "Audience",
                           d.audience_type === "segment"
                             ? segments.data?.items.find((s) => s.id === d.segment_id)?.name
                             : d.audience_type === "tags"
-                              ? `Tagged ${(tags.data ?? []).filter((t) => d.tag_ids.includes(t.id)).map((t) => t.name).join(", ")}`
+                              ? t("Tagged {tags}", { tags: (tags.data ?? []).filter((x) => d.tag_ids.includes(x.id)).map((x) => x.name).join(", ") })
                               : d.audience_type === "contact_list"
-                                ? `${d.contact_ids.length} hand-picked contacts`
-                                : "Everyone who allows campaigns",
+                                ? t("{count} hand-picked contacts", { count: d.contact_ids.length })
+                                : t("Everyone who allows campaigns"),
                         ],
                         d.campaign_type === "drip"
                           ? ["Drip series", drips.data?.find((x) => x.id === d.drip_id)?.name ?? "—"]
                           : written
-                            ? ["Message", `Written for this campaign${wordings(d.message_body) > 1 ? `, ${formatNumber(wordings(d.message_body))} versions` : ""}`]
+                            ? ["Message", wordings(d.message_body) > 1 ? t("Written for this campaign, {count} versions", { count: formatNumber(wordings(d.message_body)) }) : t("Written for this campaign")]
                             : ["Template", `${d.template?.name} (${d.template?.language})`],
                         [
                           "Channels",
-                          [primary?.name ?? "WhatsApp", ...fallbacksOf(d).map((k) => options.find((o) => o.key === k)?.name ?? "Removed channel")].join(", then "),
+                          [primary?.name ?? "WhatsApp", ...fallbacksOf(d).map((k) => options.find((o) => o.key === k)?.name ?? t("Removed channel"))].join(t(", then ")),
                         ],
-                        ...(email ? [["Email subject", d.email_subject.trim() || "From the email template"]] : []),
-                        ["Sends", d.schedule_type === "now" ? "Immediately" : new Date(d.scheduled_at).toLocaleString()],
-                        ["Auto retry", d.auto_retry_enabled ? "On" : "Off"],
+                        ...(email ? [["Email subject", d.email_subject.trim() || t("From the email template")]] : []),
+                        ["Sends", d.schedule_type === "now" ? t("Immediately") : new Date(d.scheduled_at).toLocaleString()],
+                        ["Auto retry", t(d.auto_retry_enabled ? "On" : "Off")],
                       ].map(([k, v]) => (
                         <div key={k} className="grid grid-cols-[120px_1fr] gap-3 px-4 py-3">
-                          <dt className="text-muted">{k}</dt>
+                          <dt className="text-muted">{t(k as string)}</dt>
                           <dd className="font-medium">{v}</dd>
                         </div>
                       ))}
                     </dl>
                     <p className="flex items-start gap-2 text-[13px] text-muted">
                       <Sparkles className="mt-0.5 size-4 shrink-0 text-accent" />
-                      Meta charges per delivered marketing conversation. Check your daily limit on the campaigns page before large sends.
+                      <T>Meta charges per delivered marketing conversation. Check your daily limit on the campaigns page before large sends.</T>
                     </p>
                   </>
                 )}
@@ -740,7 +742,7 @@ export function CampaignWizard() {
                 variables={written ? {} : d.values.vars}
                 mediaUrl={written ? null : d.values.media}
                 cards={d.values.cards}
-                empty={written ? "Write a message to preview it." : "Pick a template to preview it."}
+                empty={t(written ? "Write a message to preview it." : "Pick a template to preview it.")}
               />
               {written && wordings(d.message_body) > 1 && (
                 <p className="text-center">

@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion"
 import { Badge, StatusBadge } from "@/components/ui/badge"
+import { T, translate, useT } from "@/lib/i18n"
 import { cn, formatNumber, formatPercent, humanize } from "@/lib/utils"
 import type { Campaign } from "@/types/models"
 
@@ -11,7 +12,7 @@ export function CampaignStatusBadge({ status }: { status: string }) {
   if (status === "sending")
     return (
       <Badge tone="primary" dot>
-        Sending
+        <T>Sending</T>
       </Badge>
     )
   return <StatusBadge status={status} />
@@ -21,13 +22,13 @@ export function CampaignStatusBadge({ status }: { status: string }) {
 export function audienceLabel(c: Campaign): string {
   switch (c.audience_type) {
     case "segment":
-      return c.segment?.name ? `Segment: ${c.segment.name}` : "Segment"
+      return c.segment?.name ? translate("Segment: {name}", { name: c.segment.name }) : translate("Segment")
     case "tags":
-      return `Tagged contacts${c.tag_ids?.length ? ` (${c.tag_ids.length} tag${c.tag_ids.length === 1 ? "" : "s"})` : ""}`
+      return !c.tag_ids?.length ? translate("Tagged contacts") : c.tag_ids.length === 1 ? translate("Tagged contacts (1 tag)") : translate("Tagged contacts ({count} tags)", { count: c.tag_ids.length })
     case "contact_list":
-      return "Hand-picked contacts"
+      return translate("Hand-picked contacts")
     case "all_contacts":
-      return "Everyone"
+      return translate("Everyone")
     default:
       return c.audience_type ? humanize(c.audience_type) : "—"
   }
@@ -49,13 +50,14 @@ export function CampaignFunnel({ c, className }: { c: Campaign; className?: stri
 
 /** Labelled bars, each relative to `total`. */
 export function FunnelBars({ stages, total, className }: { stages: { label: string; value: number; color: string }[]; total: number; className?: string }) {
+  const t = useT()
   return (
     <div className={cn("space-y-3", className)}>
       {stages.map((s, i) => {
         const pct = total ? (s.value / total) * 100 : 0
         return (
           <div key={s.label} className="grid grid-cols-[84px_1fr_110px] items-center gap-3 text-sm">
-            <span className="text-muted">{s.label}</span>
+            <span className="text-muted">{t(s.label)}</span>
             <div className="h-7 overflow-hidden rounded-lg bg-surface-2">
               <motion.div
                 className={cn("h-full rounded-lg", s.color)}

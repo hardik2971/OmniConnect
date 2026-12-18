@@ -12,6 +12,8 @@ export interface Pagination {
   per_page: number
   total: number
   total_pages: number
+  /** Lists paged by position (the inbox): pass it back as `cursor` for the next page; null on the last. */
+  next_cursor?: string | null
 }
 
 export interface Paginated<T> {

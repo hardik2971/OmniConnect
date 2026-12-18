@@ -119,7 +119,11 @@ class AdGoalsTest extends GrowthTestCase
     public function test_each_goal_maps_to_its_objective_destination_and_button(): void
     {
         $h = $this->authHeaders();
-        $this->answer = fn ($m, $path) => $path === 'act_100/adspixels' ? Http::response(['data' => [['id' => '55555', 'name' => 'Shop pixel']]]) : null;
+        $this->answer = fn ($m, $path) => match ($path) {
+            'act_100/adspixels' => Http::response(['data' => [['id' => '55555', 'name' => 'Shop pixel']]]),
+            '99999' => Http::response(['id' => '99999', 'page' => ['id' => '777']]), // the lead form is the Page's
+            default => null,
+        };
         $this->getJson('/api/v1/ads/pixels?account_id='.$this->account->id, $h)->assertOk()->assertJsonPath('data.0', ['id' => '55555', 'name' => 'Shop pixel']);
 
         $cases = [

@@ -14,6 +14,7 @@ import { DEAL_KEYS } from "@/components/crm/deal-dialog"
 import { errorMessage } from "@/lib/http"
 import { cn, formatCurrency, formatDate, formatNumber } from "@/lib/utils"
 import type { BoardStage, Deal, PipelineBoard as Board } from "@/types/crm"
+import { translate, useT } from "@/lib/i18n"
 
 const day = (d: string) => formatDate(`${d}T12:00:00`)
 
@@ -57,6 +58,7 @@ function DealCard({
   onDragStart: (e: DragEvent) => void
   onDragEnd: () => void
 }) {
+  const t = useT()
   return (
     <article
       draggable
@@ -74,11 +76,11 @@ function DealCard({
         <Menu
           portal
           trigger={(p) => (
-            <button type="button" aria-label={`Actions for ${deal.title}`} {...p} className="-mr-1 -mt-0.5 rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg pointer-coarse:p-2.5">
+            <button type="button" aria-label={t("Actions for {name}", { name: deal.title })} {...p} className="-mr-1 -mt-0.5 rounded-md p-1 text-muted hover:bg-surface-2 hover:text-fg pointer-coarse:p-2.5">
               <MoreHorizontal className="size-4" />
             </button>
           )}
-          items={stages.filter((s) => s.id !== deal.stage_id).map((s) => ({ label: `Move to ${s.name}`, icon: <TintDot color={s.color} />, onSelect: () => onMove(s.id) }))}
+          items={stages.filter((s) => s.id !== deal.stage_id).map((s) => ({ label: t("Move to {name}", { name: s.name }), icon: <TintDot color={s.color} />, onSelect: () => onMove(s.id) }))}
         />
       </div>
       <p className="mt-1 font-display text-[15px] font-semibold tabular-nums">{formatCurrency(deal.value, currency)}</p>
@@ -91,12 +93,12 @@ function DealCard({
         <div className="mt-2 flex flex-wrap gap-1.5">
           {deal.priority === "high" && (
             <Badge tone="warning">
-              <Flag className="size-3" /> High
+              <Flag className="size-3" /> {t("High")}
             </Badge>
           )}
           {deal.is_rotting && (
             <Badge tone="danger">
-              <AlarmClock className="size-3" /> Stale
+              <AlarmClock className="size-3" /> {t("Stale")}
             </Badge>
           )}
           {deal.expected_close_date && (
@@ -127,6 +129,7 @@ export function PipelineBoard({
   onAdd: (stageId: string) => void
 }) {
   const qc = useQueryClient()
+  const t = useT()
   const [drag, setDrag] = useState<Deal | null>(null)
   const [over, setOver] = useState<{ stage: string; index: number } | null>(null)
 
@@ -138,7 +141,7 @@ export function PipelineBoard({
       await dealsApi.move(deal.id, stageId, index)
     } catch (e) {
       qc.setQueryData(queryKey, previous)
-      toast.error(errorMessage(e))
+      toast.error(translate(errorMessage(e)))
     }
     DEAL_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: k }))
   }
@@ -183,13 +186,13 @@ export function PipelineBoard({
               <div className="flex items-center gap-2">
                 <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{s.name}</h2>
                 <span className="rounded-full bg-surface px-2 text-xs tabular-nums text-muted">{formatNumber(s.deals_count)}</span>
-                <Button variant="ghost" size="icon-sm" aria-label={`Add a deal to ${s.name}`} onClick={() => onAdd(s.id)}>
+                <Button variant="ghost" size="icon-sm" aria-label={t("Add a deal to {name}", { name: s.name })} onClick={() => onAdd(s.id)}>
                   <Plus />
                 </Button>
               </div>
               <p className="text-xs tabular-nums text-muted">
                 {formatCurrency(s.total_value, board.currency)}
-                {s.type === "open" && `, ${s.probability}% likely`}
+                {s.type === "open" && `, ${t("{n}% likely", { n: s.probability })}`}
               </p>
             </header>
             <div className="scrollbar-thin flex max-h-[62dvh] min-h-28 flex-1 flex-col gap-2 overflow-y-auto p-2">
@@ -213,10 +216,10 @@ export function PipelineBoard({
                 </div>
               ))}
               {target && over.index >= visible.length && <div className="h-0.5 shrink-0 rounded-full bg-primary" />}
-              {s.deals.length === 0 && !target && <p className="py-6 text-center text-xs text-muted">No deals here</p>}
+              {s.deals.length === 0 && !target && <p className="py-6 text-center text-xs text-muted">{t("No deals here")}</p>}
               {s.deals_count > s.deals.length && (
                 <p className="px-1 py-2 text-center text-xs text-muted">
-                  Showing {s.deals.length} of {formatNumber(s.deals_count)}. Use the table view to see all.
+                  {t("Showing {shown} of {total}. Use the table view to see all.", { shown: s.deals.length, total: formatNumber(s.deals_count) })}
                 </p>
               )}
             </div>

@@ -4,6 +4,7 @@ import { memo, useContext } from "react"
 import { Handle, Position, type NodeProps } from "@xyflow/react"
 import { AlertTriangle } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import { BuilderContext } from "@/components/bot-builder/builder-context"
 import { NODE_SPECS, missingConfig, outputsFor, summary, text } from "@/components/bot-builder/node-types"
 import type { FlowNode } from "@/components/bot-builder/graph"
@@ -20,13 +21,14 @@ const TONES = {
 }
 
 function BotNodeImpl({ id, type, data, selected }: NodeProps<FlowNode>) {
+  const t = useT()
   const { visited, startsWith } = useContext(BuilderContext)
   const spec = NODE_SPECS[type]
   const Icon = spec.icon
   const outs = outputsFor(type, data)
   const branched = outs.length > 1 || (outs.length === 1 && outs[0].id !== "next")
   const missing = type === "start" ? null : missingConfig(type, data)
-  const title = type === "catalog" ? spec.label : text(data.label) || spec.label
+  const title = type === "catalog" ? t(spec.label) : text(data.label) || t(spec.label)
   return (
     <div
       className={cn(
@@ -41,7 +43,7 @@ function BotNodeImpl({ id, type, data, selected }: NodeProps<FlowNode>) {
           <Icon className="size-3.5" />
         </span>
         <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{title}</span>
-        {missing && <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={`Needs ${missing}`} />}
+        {missing && <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={t("Needs {what}", { what: missing })} />}
       </div>
       <p className="line-clamp-3 whitespace-pre-line px-3 py-2 text-xs text-muted">{type === "start" ? startsWith : summary(type, data)}</p>
       {branched ? (

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { AnimatePresence, motion } from "framer-motion"
 import { X } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 /** Free-text chips (tags, emails, keywords). Enter or comma adds; Backspace removes. */
 export function ChipInput({
@@ -19,6 +20,7 @@ export function ChipInput({
   suggestions?: string[]
   className?: string
 }) {
+  const t = useT()
   const [draft, setDraft] = useState("")
   const add = (raw: string) => {
     const v = raw.trim().replace(/,$/, "")
@@ -40,7 +42,7 @@ export function ChipInput({
               className="inline-flex items-center gap-1 rounded-md bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary-strong"
             >
               {v}
-              <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(value.filter((x) => x !== v))}>
+              <button type="button" aria-label={t("Remove {name}", { name: v })} onClick={() => onChange(value.filter((x) => x !== v))}>
                 <X className="size-3" />
               </button>
             </motion.span>
@@ -56,7 +58,7 @@ export function ChipInput({
             } else if (e.key === "Backspace" && !draft && value.length) onChange(value.slice(0, -1))
           }}
           onBlur={() => draft && add(draft)}
-          placeholder={value.length ? "" : placeholder}
+          placeholder={value.length ? "" : t(placeholder)}
           className="min-w-[120px] flex-1 bg-transparent text-sm outline-none placeholder:text-muted/70"
         />
       </div>

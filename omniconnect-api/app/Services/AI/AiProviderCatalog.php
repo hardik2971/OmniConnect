@@ -70,6 +70,7 @@ final class AiProviderCatalog
         'copilot' => 'Copilot',
         'flows' => 'Flow builder',
         'copywriter' => 'Campaign copy and checks',
+        'comment_dm' => 'Comment to DM',
     ];
 
     /** Model ids in a provider's list that can't chat (embeddings, speech, images…). */

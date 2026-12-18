@@ -25,18 +25,20 @@ import { errorMessage } from "@/lib/http"
 import { onRealtime } from "@/providers/realtime"
 import { cn, formatTime, timeAgo } from "@/lib/utils"
 import type { Group, Message } from "@/types/models"
+import { T, useT } from "@/lib/i18n"
 
 function GroupList({ selected, onSelect, onCreate }: { selected: string | null; onSelect: (g: Group) => void; onCreate: () => void }) {
   const [search, setSearch] = useState("")
+  const t = useT()
   const q = useDebounce(search, 300)
   const list = useQuery({ queryKey: ["groups", "list", q], queryFn: () => groupsApi.list({ search: q || undefined, per_page: 100 }) })
-  const sync = useMutate(() => groupsApi.sync(), { success: (r) => `Synced ${r?.synced ?? 0} groups from WhatsApp`, invalidate: [["groups"]] })
+  const sync = useMutate(() => groupsApi.sync(), { success: (r) => t("Synced {n} groups from WhatsApp", { n: r?.synced ?? 0 }), invalidate: [["groups"]] })
   const items = list.data?.items ?? []
   return (
     <div className="flex h-full flex-col">
       <div className="space-y-3 border-b border-border p-4">
         <div className="flex items-center justify-between">
-          <h1 className="font-display text-xl font-semibold">Groups</h1>
+          <h1 className="font-display text-xl font-semibold"><T>Groups</T></h1>
           <div className="flex gap-1">
             <Button variant="ghost" size="icon-sm" aria-label="Sync groups from WhatsApp" loading={sync.isPending} onClick={() => sync.mutate(undefined)}>
               {!sync.isPending && <RefreshCw />}
@@ -78,7 +80,7 @@ function GroupList({ selected, onSelect, onCreate }: { selected: string | null; 
                       <span className="shrink-0 text-[11px] text-muted">{timeAgo(g.last_message_at)}</span>
                     </span>
                     <span className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs text-muted">{g.participants_count ?? 0} participants</span>
+                      <span className="truncate text-xs text-muted">{t("{n} participants", { n: g.participants_count ?? 0 })}</span>
                       {!!g.unread_count && <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-fg">{g.unread_count}</span>}
                     </span>
                   </span>
@@ -94,19 +96,20 @@ function GroupList({ selected, onSelect, onCreate }: { selected: string | null; 
 
 function Bubble({ m, onPin, pinned }: { m: Message; onPin: () => void; pinned: boolean }) {
   const out = m.direction === "out"
+  const t = useT()
   return (
     <motion.div initial={{ opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} className={cn("group flex", out ? "justify-end" : "justify-start")}>
       <div className={cn("relative max-w-[78%] rounded-2xl px-3 py-2 text-sm shadow-soft", out ? "rounded-br-md bg-bubble-out" : "rounded-bl-md bg-bubble-in")}>
         {!out && m.sender?.name && <p className="mb-0.5 text-[11px] font-semibold text-accent">{m.sender.name}</p>}
         {m.media?.url && (m.type === "image" || m.media.mime_type?.startsWith("image/")) ? (
-          <img src={m.media.url} alt={m.media.caption ?? "Image"} className="mb-1 max-h-64 rounded-lg object-cover" />
+          <img src={m.media.url} alt={m.media.caption ?? t("Image")} className="mb-1 max-h-64 rounded-lg object-cover" />
         ) : m.media?.url ? (
           <a href={m.media.url} target="_blank" rel="noreferrer" className="mb-1 flex items-center gap-2 rounded-lg bg-surface-2/70 px-2.5 py-2 text-[13px]">
-            <FileText className="size-4" /> {m.media.file_name ?? "Attachment"}
+            <FileText className="size-4" /> {m.media.file_name ?? t("Attachment")}
           </a>
         ) : null}
         {(m.text ?? m.media?.caption) && <p className="whitespace-pre-wrap break-words">{m.text ?? m.media?.caption}</p>}
-        {m.template && !m.text && <p className="italic text-muted">Template: {m.template.name}</p>}
+        {m.template && !m.text && <p className="italic text-muted">{t("Template:")} {m.template.name}</p>}
         <span className="mt-0.5 flex items-center justify-end gap-1 text-[10.5px] text-muted">
           {pinned && <Pin className="size-3" />}
           {formatTime(m.created_at)}
@@ -114,7 +117,7 @@ function Bubble({ m, onPin, pinned }: { m: Message; onPin: () => void; pinned: b
         </span>
         <button
           onClick={onPin}
-          aria-label={pinned ? "Unpin message" : "Pin message"}
+          aria-label={t(pinned ? "Unpin message" : "Pin message")}
           className={cn(
             "absolute top-1/2 -translate-y-1/2 rounded-full border border-border bg-surface p-1.5 text-muted opacity-0 shadow-soft transition-opacity hover:text-fg focus:opacity-100 group-hover:opacity-100",
             out ? "-left-9" : "-right-9",
@@ -134,6 +137,7 @@ function Thread({ group, onBack, onInfo, onEdit, onDeleted }: { group: Group; on
   const pins = useQuery({ queryKey: ["groups", group.id, "pins"], queryFn: () => groupsApi.pins(group.id) })
   const [text, setText] = useState("")
   const [sending, setSending] = useState(false)
+  const t = useT()
   const fileRef = useRef<HTMLInputElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const pinnedIds = new Set((pins.data ?? []).map((p) => p.id))
@@ -201,7 +205,7 @@ function Thread({ group, onBack, onInfo, onEdit, onDeleted }: { group: Group; on
         <Avatar name={group.name} src={group.picture_url} size={38} />
         <button className="min-w-0 flex-1 text-left" onClick={onInfo}>
           <p className="truncate font-medium">{group.name}</p>
-          <p className="truncate text-xs text-muted">{group.description || `${group.participants_count ?? 0} participants`}</p>
+          <p className="truncate text-xs text-muted">{group.description || t("{n} participants", { n: group.participants_count ?? 0 })}</p>
         </button>
         <Button variant="ghost" size="icon-sm" aria-label="Group info" onClick={onInfo}>
           <Info />
@@ -219,7 +223,7 @@ function Thread({ group, onBack, onInfo, onEdit, onDeleted }: { group: Group; on
               icon: <Trash2 />,
               danger: true,
               onSelect: async () => {
-                if (await confirm({ title: `Delete “${group.name}”?`, description: "The group is removed for every participant.", danger: true, confirmLabel: "Delete" })) remove.mutate(undefined)
+                if (await confirm({ title: t("Delete “{name}”?", { name: group.name }), description: "The group is removed for every participant.", danger: true, confirmLabel: "Delete" })) remove.mutate(undefined)
               },
             },
           ]}
@@ -230,8 +234,8 @@ function Thread({ group, onBack, onInfo, onEdit, onDeleted }: { group: Group; on
           <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} className="overflow-hidden border-b border-border bg-accent-soft/50">
             <div className="flex items-center gap-2 px-4 py-2 text-[13px]">
               <Pin className="size-3.5 shrink-0 text-accent" />
-              <span className="truncate">{pins.data![0].text ?? pins.data![0].media?.file_name ?? "Pinned message"}</span>
-              {pins.data!.length > 1 && <span className="ml-auto shrink-0 text-xs text-muted">+{pins.data!.length - 1} more</span>}
+              <span className="truncate">{pins.data![0].text ?? pins.data![0].media?.file_name ?? t("Pinned message")}</span>
+              {pins.data!.length > 1 && <span className="ml-auto shrink-0 text-xs text-muted">{t("+{n} more", { n: pins.data!.length - 1 })}</span>}
             </div>
           </motion.div>
         )}
@@ -267,8 +271,8 @@ function Thread({ group, onBack, onInfo, onEdit, onDeleted }: { group: Group; on
             }
           }}
           rows={1}
-          placeholder="Message the group"
-          aria-label="Message"
+          placeholder={t("Message the group")}
+          aria-label={t("Message")}
           className="max-h-40 min-h-10 resize-none py-2"
         />
         <Button type="submit" size="icon" aria-label="Send" loading={sending} disabled={!text.trim()}>
@@ -284,6 +288,7 @@ export function GroupsView() {
   const [selected, setSelected] = useState<Group | null>(null)
   const [info, setInfo] = useState(false)
   const [dialog, setDialog] = useState<"create" | "edit" | null>(null)
+  const t = useT()
 
   return (
     <div className="flex min-h-0 flex-1" style={{ height: "calc(100dvh - 4rem)" }}>
@@ -319,7 +324,7 @@ export function GroupsView() {
           { name: "name", label: "Group name", required: true, max: 100 },
           { name: "description", label: "Description", type: "textarea" },
           ...(dialog === "create"
-            ? [{ name: "participants", label: "Participants", type: "chips" as const, placeholder: "+15550102030 then Enter", hint: "Numbers with their country code, like +919876543210. They are invited once WhatsApp creates the group; you can also share the invite link from Group info." }]
+            ? [{ name: "participants", label: "Participants", type: "chips" as const, placeholder: t("+15550102030 then Enter"), hint: "Numbers with their country code, like +919876543210. They are invited once WhatsApp creates the group; you can also share the invite link from Group info." }]
             : []),
         ]}
         onSubmit={async (v) => {
@@ -327,7 +332,7 @@ export function GroupsView() {
             if (dialog === "edit" && selected) {
               const g = await groupsApi.update(selected.id, { name: String(v.name), description: (v.description as string) ?? undefined })
               setSelected({ ...selected, ...(g ?? {}), name: String(v.name), description: (v.description as string) ?? null })
-              toast.success("Group saved")
+              toast.success(t("Group saved"))
             } else {
               const g = await groupsApi.create({
                 name: String(v.name),
@@ -336,7 +341,7 @@ export function GroupsView() {
                 participants: ((v.participants as string[]) ?? []).map((p) => p.trim().replace(/[^\d+]/g, "")).filter(Boolean),
               })
               if (g?.id) setSelected(g)
-              toast.success("Group created")
+              toast.success(t("Group created"))
             }
             qc.invalidateQueries({ queryKey: ["groups"] })
           } catch (e) {

@@ -18,7 +18,7 @@ import { WhatsAppPreview } from "@/components/templates/whatsapp-preview"
 import { ConnectWhatsAppNotice, useWhatsAppConnected } from "@/components/templates/channel-notice"
 import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { timeAgo } from "@/lib/utils"
 import type { MessageTemplate } from "@/types/models"
 
@@ -33,9 +33,10 @@ function TestSendDialog({ template, onClose }: { template: MessageTemplate; onCl
   const names = placeholders(body?.text)
   const samples = ((body?.example as { body_text?: string[][] } | undefined)?.body_text?.[0] ?? []) as string[]
   const [phone, setPhone] = useState("")
+  const t = useT()
   const [values, setValues] = useState<string[]>(names.map(() => ""))
   const send = useMutate(() => messageTemplatesApi.testSend(template.id, { phone: phone.trim(), variables: values.some((v) => v.trim()) ? { body: values.map((v, i) => v.trim() || samples[i] || "") } : undefined }), {
-    success: (r) => `Test message sent to ${r.to}`,
+    success: (r) => t("Test message sent to {to}", { to: r.to }),
     onSuccess: onClose,
   })
   return (
@@ -55,7 +56,7 @@ function TestSendDialog({ template, onClose }: { template: MessageTemplate; onCl
             <Input id={`ts-v-${i}`} placeholder={samples[i] ?? ""} value={values[i]} onChange={(e) => setValues(values.map((v, j) => (j === i ? e.target.value : v)))} />
           </Field>
         ))}
-        {names.length > 0 && <p className="text-xs text-muted">Empty fields use the sample values from the template.</p>}
+        {names.length > 0 && <p className="text-xs text-muted"><T>Empty fields use the sample values from the template.</T></p>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -71,6 +72,7 @@ function TestSendDialog({ template, onClose }: { template: MessageTemplate; onCl
 
 export function YourTemplatesView() {
   const router = useRouter()
+  const t = useT()
   const [status, setStatus] = useState("")
   const [category, setCategory] = useState("")
   const [preview, setPreview] = useState<MessageTemplate | null>(null)
@@ -79,7 +81,7 @@ export function YourTemplatesView() {
     filters: { status: status || undefined, category: category || undefined },
   })
   const sync = useMutate(() => messageTemplatesApi.sync(), {
-    success: (r) => `Synced ${r?.synced ?? 0} templates from Meta`,
+    success: (r) => t("Synced {count} templates from Meta", { count: r?.synced ?? 0 }),
     invalidate: [["templates"]],
   })
   const remove = useMutate((id: string) => messageTemplatesApi.remove(id), { success: "Template deleted", invalidate: [["templates"]] })
@@ -123,7 +125,7 @@ export function YourTemplatesView() {
         onRowClick={setPreview}
         toolbar={
           <>
-            <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36" aria-label="Status">
+            <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 w-36" aria-label={t("Status")}>
               <option value="">Any status</option>
               <option value="DRAFT">Draft</option>
               <option value="APPROVED">Approved</option>
@@ -131,7 +133,7 @@ export function YourTemplatesView() {
               <option value="REJECTED">Rejected</option>
               <option value="PAUSED">Paused</option>
             </Select>
-            <Select value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 w-40" aria-label="Category">
+            <Select value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 w-40" aria-label={t("Category")}>
               <option value="">Any category</option>
               <option value="MARKETING">Marketing</option>
               <option value="UTILITY">Utility</option>
@@ -155,7 +157,7 @@ export function YourTemplatesView() {
             cell: (r) => (
               <span>
                 <span className="flex items-center gap-2 font-medium">
-                  {r.name} {r.components.some((c) => c.type === "CAROUSEL") && <Badge>Carousel</Badge>}
+                  {r.name} {r.components.some((c) => c.type === "CAROUSEL") && <Badge><T>Carousel</T></Badge>}
                 </span>
                 <span className="block max-w-sm truncate text-xs text-muted">{r.components.find((c) => c.type === "BODY")?.text}</span>
               </span>
@@ -202,7 +204,7 @@ export function YourTemplatesView() {
                       onSelect: async () => {
                         if (
                           await confirm({
-                            title: `Delete ${r.name}?`,
+                            title: t("Delete {name}?", { name: r.name }),
                             description: r.meta_template_id ? "It's also deleted from your WhatsApp Business account." : "This draft was never sent to Meta.",
                             danger: true,
                             confirmLabel: "Delete",
@@ -222,7 +224,7 @@ export function YourTemplatesView() {
       <Dialog open={!!preview} onClose={() => setPreview(null)} title={preview?.name} size="sm">
         {preview && (
           <div className="space-y-3">
-            {preview.rejected_reason && <p className="rounded-lg bg-danger-soft p-3 text-sm text-danger">Rejected: {preview.rejected_reason}</p>}
+            {preview.rejected_reason && <p className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{t("Rejected: {reason}", { reason: preview.rejected_reason })}</p>}
             <WhatsAppPreview components={preview.components} />
           </div>
         )}

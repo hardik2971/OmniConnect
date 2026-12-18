@@ -203,19 +203,21 @@ class EmailFixesTest extends CoreTestCase
         // The page asks first: reading the link changes nothing.
         $this->getJson('/api/v1/email/unsubscribe?token='.rawurlencode($token))->assertOk()
             ->assertJsonPath('data.business_name', 'Core Biz')->assertJsonPath('data.unsubscribed', false);
-        $this->assertTrue((bool) Tenant::run($this->business->id, fn () => $asha->fresh()->allow_campaign));
+        $this->assertFalse((bool) Tenant::run($this->business->id, fn () => $asha->fresh()->email_opted_out));
 
         // Mail programs' one-click unsubscribe: a form post to the List-Unsubscribe link.
         $this->call('POST', '/api/v1/email/unsubscribe?token='.rawurlencode($token), ['List-Unsubscribe' => 'One-Click'])
             ->assertOk()->assertJsonPath('data.unsubscribed', true);
-        $this->assertFalse((bool) Tenant::run($this->business->id, fn () => $asha->fresh()->allow_campaign));
+        // Only campaign mail stops (email_opted_out); other channels keep allow_campaign.
+        $this->assertTrue((bool) Tenant::run($this->business->id, fn () => $asha->fresh()->email_opted_out));
+        $this->assertTrue((bool) Tenant::run($this->business->id, fn () => $asha->fresh()->allow_campaign));
         // The page's button (JSON body) works too, and again is harmless.
         $this->postJson('/api/v1/email/unsubscribe', ['token' => $token])->assertOk();
 
         // A changed or foreign token does nothing.
         $this->postJson('/api/v1/email/unsubscribe', ['token' => $this->business->id.'.'.$ravi->id.'.'.substr($token, -40)])->assertNotFound();
         $this->postJson('/api/v1/email/unsubscribe', ['token' => 'nonsense'])->assertNotFound();
-        $this->assertTrue((bool) Tenant::run($this->business->id, fn () => $ravi->fresh()->allow_campaign));
+        $this->assertFalse((bool) Tenant::run($this->business->id, fn () => $ravi->fresh()->email_opted_out));
 
         $before = count($this->transport->sent);
         $this->launch(['channel_connection_id' => $c->id, 'message_body' => 'News', 'email_subject' => 'News']);

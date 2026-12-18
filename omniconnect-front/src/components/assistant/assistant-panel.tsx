@@ -21,7 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import { useMutate } from "@/hooks/use-mutate"
 import { errorMessage } from "@/lib/http"
-import { useT } from "@/lib/i18n"
+import { translate, useT } from "@/lib/i18n"
 import { canAccess, type AppModule } from "@/lib/rbac"
 import { cn, timeAgo } from "@/lib/utils"
 import { useAuthStore } from "@/store/auth-store"
@@ -265,7 +265,7 @@ function ChatbotDraft({ goal, onLeave }: { goal: string; onLeave: () => void }) 
       onLeave()
       router.push(`/automations/chatbots/builder?id=${f.id}`)
     } catch (e) {
-      toast.error(errorMessage(e))
+      toast.error(translate(errorMessage(e)))
     } finally {
       setBusy(false)
     }

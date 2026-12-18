@@ -15,6 +15,7 @@ import { useMutate } from "@/hooks/use-mutate"
 import { ApiError, errorMessage } from "@/lib/http"
 import { formatDate, timeAgo } from "@/lib/utils"
 import type { Deal, DealBody, DealPriority, PipelineStage } from "@/types/crm"
+import { useT } from "@/lib/i18n"
 
 /** Every list that shows deals or their totals. */
 export const DEAL_KEYS = [["pipeline-board"], ["pipeline-stats"], ["deals"], ["pipelines"], ["contact-activity"]]
@@ -45,6 +46,7 @@ export function DealDialog({
   const [closeDate, setCloseDate] = useState(deal?.expected_close_date ?? "")
   const [description, setDescription] = useState(deal?.description ?? "")
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const t = useT()
   const users = useQuery({ queryKey: ["users", "names"], queryFn: usersApi.names })
 
   const save = useMutate((b: DealBody) => (deal ? dealsApi.update(deal.id, b) : dealsApi.create(b)), {
@@ -81,7 +83,7 @@ export function DealDialog({
       open
       onClose={onClose}
       title={deal ? "Edit deal" : "New deal"}
-      description={deal ? `Added ${formatDate(deal.created_at)}${deal.stage_changed_at ? `, in this stage since ${timeAgo(deal.stage_changed_at)}` : ""}` : undefined}
+      description={deal ? `${t("Added {date}", { date: formatDate(deal.created_at) })}${deal.stage_changed_at ? `, ${t("in this stage since {time}", { time: timeAgo(deal.stage_changed_at) })}` : ""}` : undefined}
       size="lg"
       footer={
         <>
@@ -90,7 +92,7 @@ export function DealDialog({
               variant="ghost"
               className="mr-auto text-danger hover:bg-danger-soft hover:text-danger"
               onClick={async () => {
-                if (await confirm({ title: `Delete “${deal.title}”?`, danger: true, confirmLabel: "Delete" })) remove.mutate(undefined)
+                if (await confirm({ title: t("Delete “{name}”?", { name: deal.title }), danger: true, confirmLabel: "Delete" })) remove.mutate(undefined)
               }}
             >
               <Trash2 /> Delete
@@ -114,7 +116,7 @@ export function DealDialog({
       >
         {errors.form && (
           <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger sm:col-span-2">
-            {errors.form}
+            {t(errors.form)}
           </p>
         )}
         <Field label="Title" required htmlFor="deal-title" error={errors.title} className="sm:col-span-2">
@@ -124,11 +126,11 @@ export function DealDialog({
           <ContactPicker id="deal-contact" value={contact} onChange={setContact} />
           {deal?.contact_id && contact?.id === deal.contact_id && (
             <Link href={`/contacts/details?id=${deal.contact_id}`} className="self-start text-xs font-medium text-primary hover:underline">
-              Open contact
+              {t("Open contact")}
             </Link>
           )}
         </Field>
-        <Field label={`Value (${currency})`} htmlFor="deal-value" error={errors.value}>
+        <Field label={t("Value ({currency})", { currency })} htmlFor="deal-value" error={errors.value}>
           <Input id="deal-value" type="number" min={0} step="0.01" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0" />
         </Field>
         <Field label="Stage" htmlFor="deal-stage" error={errors.stage_id}>

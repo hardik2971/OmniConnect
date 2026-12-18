@@ -346,7 +346,10 @@ class EntitlementService
             'ai_replies_per_month' => $this->count('messages', $businessId, fn ($q) => $q
                 ->where('direction', 'outbound')->where('sender_type', 'ai')->where('created_at', '>=', $monthStart))
                 // Every answer of a voice bot on the phone is an AI reply too.
-                + $this->count('phone_call_turns', $businessId, fn ($q) => $q->where('is_ai', true)->where('created_at', '>=', $monthStart)),
+                + $this->count('phone_call_turns', $businessId, fn ($q) => $q->where('is_ai', true)->where('created_at', '>=', $monthStart))
+                // So is every Comment to DM check the AI made on the platform's key (own keys aren't capped).
+                + $this->count('ai_usage_logs', $businessId, fn ($q) => $q->where('feature', 'comment_dm')->where('own_key', false)
+                    ->where('status', 'ok')->where('created_at', '>=', $monthStart)),
             'chatbots_max' => $this->count('bot_flows', $businessId),
             'contacts_max' => $this->count('contacts', $businessId),
             'segments_max' => $this->count('segments', $businessId),

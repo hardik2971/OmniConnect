@@ -30,6 +30,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** /conversations — the team inbox. */
@@ -55,15 +56,17 @@ class ConversationController extends Controller
             'tag' => 'nullable|string|max:100',
             'team_id' => 'nullable|uuid',
             'assignee_id' => 'nullable|uuid',
-            'channel' => 'nullable|string|max:16',
+            'channel' => ['nullable', 'string', Rule::in([...array_keys(Conversation::CHANNELS), 'all', 'calls'])],
             'search' => 'nullable|string|max:100',
             'page' => 'nullable|integer|min:1',
             'per_page' => 'nullable|integer|min:1|max:100',
+            'cursor' => 'nullable|string|max:512', // pagination.next_cursor of the page before
         ]);
         $user = $request->user();
+        [$page, $next] = $this->conversations->page($q, $user);
 
-        return ApiResponse::paginated($this->conversations->list($q, $user), 'OK',
-            fn (Conversation $c) => $this->conversations->format($c, $user, $c->pinned_at !== null));
+        return ApiResponse::paginated($page, 'OK',
+            fn (Conversation $c) => $this->conversations->format($c, $user, $c->pinned_at !== null), ['next_cursor' => $next]);
     }
 
     public function show(Request $request, string $id): JsonResponse

@@ -10,6 +10,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:automa
     Route::get('overview', [CommentRuleController::class, 'overview']);
     Route::get('activity', [CommentRuleController::class, 'activity']);
     Route::get('posts', [CommentRuleController::class, 'posts'])->middleware('throttle:30,1');
+    Route::get('posts/lookup', [CommentRuleController::class, 'lookupPost'])->middleware('throttle:30,1');
     Route::post('channels/{id}/link', [CommentRuleController::class, 'link'])->whereUuid('id')->middleware(['throttle:10,1', EnsureEntitlement::class.':comment_to_dm']);
     Route::post('/', [CommentRuleController::class, 'store'])->middleware(EnsureEntitlement::class.':comment_to_dm');
     Route::get('{id}', [CommentRuleController::class, 'show'])->whereUuid('id');

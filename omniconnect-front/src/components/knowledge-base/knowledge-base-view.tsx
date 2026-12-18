@@ -26,12 +26,13 @@ import { useMutate } from "@/hooks/use-mutate"
 import { useAiStatus } from "@/hooks/use-ai-status"
 import { errorMessage } from "@/lib/http"
 import { cn, formatDate, formatNumber } from "@/lib/utils"
+import { translate, useT } from "@/lib/i18n"
 import type { KnowledgeBase, KnowledgeEntry } from "@/types/models"
 
 /** "1 entry", "3 entries". */
 function countLabel(n: number | null | undefined, one: string, many: string) {
   const v = n ?? 0
-  return `${formatNumber(v)} ${v === 1 ? one : many}`
+  return translate(v === 1 ? one : many, { count: formatNumber(v) })
 }
 
 const kbFields: FieldDef[] = [
@@ -56,6 +57,7 @@ function entryBody(v: Record<string, unknown>) {
 }
 
 function Entries({ kb }: { kb: KnowledgeBase }) {
+  const t = useT()
   const qc = useQueryClient()
   const detail = useQuery({ queryKey: ["knowledge-bases", kb.id], queryFn: () => knowledgeBaseApi.get(kb.id) })
   const cats = useMemo(() => detail.data?.categories ?? kb.categories ?? [], [detail.data?.categories, kb.categories])
@@ -92,7 +94,7 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
           onClick={() => setCategory("")}
           className={cn("rounded-full border px-3 py-1 text-[13px]", !category ? "border-primary bg-primary-soft text-primary-strong" : "border-border text-muted")}
         >
-          All entries
+          {t("All entries")}
         </button>
         <AnimatePresence initial={false}>
           {cats.map((c) => (
@@ -109,10 +111,10 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
             >
               <button onClick={() => setCategory(c.id)}>{c.name}</button>
               <button
-                aria-label={`Remove category ${c.name}`}
+                aria-label={t("Remove category {name}", { name: c.name })}
                 className="rounded-full p-0.5 hover:bg-danger-soft hover:text-danger"
                 onClick={async () => {
-                  if (await confirm({ title: `Remove the “${c.name}” category?`, description: "Entries in it stay, without a category.", danger: true, confirmLabel: "Remove" })) {
+                  if (await confirm({ title: t("Remove the “{name}” category?", { name: c.name }), description: "Entries in it stay, without a category.", danger: true, confirmLabel: "Remove" })) {
                     if (category === c.id) setCategory("")
                     delCat.mutate(c.id)
                   }
@@ -173,7 +175,7 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
                 <Switch
                   checked={e.is_active !== false}
                   onCheckedChange={() => toggleEntry.mutate(e)}
-                  label={e.is_active === false ? "Let the AI agent use this entry" : "Stop the AI agent using this entry"}
+                  label={e.is_active === false ? t("Let the AI agent use this entry") : t("Stop the AI agent using this entry")}
                 />
               </span>
             ),
@@ -192,7 +194,7 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
           },
           {
             key: "x",
-            header: <span className="sr-only">Actions</span>,
+            header: <span className="sr-only">{t("Actions")}</span>,
             className: "w-12 text-right",
             cell: (e) => (
               <div onClick={(ev) => ev.stopPropagation()}>
@@ -224,7 +226,7 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
             await knowledgeBaseApi.addEntry(kb.id, entryBody(v))
             qc.invalidateQueries({ queryKey: ["knowledge-bases"] })
             qc.invalidateQueries({ queryKey: ["ai-knowledge"] })
-            toast.success("Entry added")
+            toast.success(t("Entry added"))
           } catch (e) {
             toast.error(errorMessage(e))
             throw e
@@ -243,7 +245,7 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
             await knowledgeBaseApi.updateEntry(editing!.id, entryBody(v))
             qc.invalidateQueries({ queryKey: ["knowledge-bases"] })
             qc.invalidateQueries({ queryKey: ["ai-knowledge"] })
-            toast.success("Entry saved")
+            toast.success(t("Entry saved"))
           } catch (e) {
             toast.error(errorMessage(e))
             throw e
@@ -255,6 +257,7 @@ function Entries({ kb }: { kb: KnowledgeBase }) {
 }
 
 function KnowledgeBases() {
+  const t = useT()
   const qc = useQueryClient()
   const list = useQuery({ queryKey: ["knowledge-bases", "list"], queryFn: () => knowledgeBaseApi.list({ per_page: 100 }) })
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -302,12 +305,12 @@ function KnowledgeBases() {
                   <button className="min-w-0 flex-1 text-left" onClick={() => setSelectedId(kb.id)}>
                     <p className="truncate font-medium">{kb.name}</p>
                     <p className="text-xs text-muted">
-                      {countLabel(kb.entries_count, "entry", "entries")}, updated {formatDate(kb.updated_at ?? kb.created_at)}
+                      {t("{entries}, updated {date}", { entries: countLabel(kb.entries_count, "{count} entry", "{count} entries"), date: formatDate(kb.updated_at ?? kb.created_at) })}
                     </p>
                   </button>
                   <Menu
                     trigger={(p) => (
-                      <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${kb.name}`} {...p}>
+                      <Button variant="ghost" size="icon-sm" aria-label={t("Actions for {name}", { name: kb.name })} {...p}>
                         <MoreHorizontal />
                       </Button>
                     )}
@@ -318,7 +321,7 @@ function KnowledgeBases() {
                         icon: <Trash2 />,
                         danger: true,
                         onSelect: async () => {
-                          if (await confirm({ title: `Delete “${kb.name}”?`, description: "All of its entries and files are deleted too.", danger: true, confirmLabel: "Delete" })) remove.mutate(kb.id)
+                          if (await confirm({ title: t("Delete “{name}”?", { name: kb.name }), description: "All of its entries and files are deleted too.", danger: true, confirmLabel: "Delete" })) remove.mutate(kb.id)
                         },
                       },
                     ]}
@@ -366,7 +369,7 @@ function KnowledgeBases() {
               if (kb?.id) setSelectedId(kb.id)
             }
             qc.invalidateQueries({ queryKey: ["knowledge-bases"] })
-            toast.success(dialog?.mode === "edit" ? "Knowledge base saved" : "Knowledge base created")
+            toast.success(t(dialog?.mode === "edit" ? "Knowledge base saved" : "Knowledge base created"))
           } catch (e) {
             toast.error(errorMessage(e))
             throw e
@@ -378,6 +381,7 @@ function KnowledgeBases() {
 }
 
 function AgentKnowledgeEditor({ initial }: { initial: string }) {
+  const t = useT()
   const [text, setText] = useState(initial)
   const save = useMutate((content: string) => aiApi.saveKnowledge({ content }), { success: "AI agent knowledge saved", invalidate: [["ai-knowledge"]] })
   const clear = useMutate(() => aiApi.deleteKnowledge(), { success: "AI agent knowledge cleared", invalidate: [["ai-knowledge"]], onSuccess: () => setText("") })
@@ -387,11 +391,11 @@ function AgentKnowledgeEditor({ initial }: { initial: string }) {
         value={text}
         onChange={(e) => setText(e.target.value)}
         className="min-h-[260px] font-mono text-[13px]"
-        placeholder={"About us: …\nOpening hours: …\nReturns: …\nThings the agent must never promise: …"}
-        aria-label="AI agent knowledge"
+        placeholder={t("About us: …\nOpening hours: …\nReturns: …\nThings the agent must never promise: …")}
+        aria-label={t("AI agent knowledge")}
       />
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs tabular-nums text-muted">{formatNumber(text.length)} characters</span>
+        <span className="text-xs tabular-nums text-muted">{t("{count} characters", { count: formatNumber(text.length) })}</span>
         <div className="flex gap-2">
           <Button
             variant="ghost"
@@ -412,6 +416,7 @@ function AgentKnowledgeEditor({ initial }: { initial: string }) {
 }
 
 function AiAgent() {
+  const t = useT()
   const k = useQuery({ queryKey: ["ai-knowledge"], queryFn: aiApi.knowledge })
   const ai = useAiStatus()
   const entries = k.data?.knowledge_base_entries ?? 0
@@ -428,8 +433,8 @@ function AiAgent() {
             <>
               <p className="mb-3 rounded-lg bg-surface-2/60 px-3 py-2 text-[13px] text-muted">
                 {entries > 0
-                  ? `The agent also reads ${countLabel(entries, "active knowledge base entry", "active knowledge base entries")}.`
-                  : "No active knowledge base entries yet. Add some on the Knowledge bases tab so the agent can answer common questions."}
+                  ? t("The agent also reads {entries}.", { entries: countLabel(entries, "{count} active knowledge base entry", "{count} active knowledge base entries") })
+                  : t("No active knowledge base entries yet. Add some on the Knowledge bases tab so the agent can answer common questions.")}
               </p>
               <AgentKnowledgeEditor key={k.dataUpdatedAt} initial={k.data?.knowledge?.content ?? ""} />
             </>

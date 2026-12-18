@@ -28,6 +28,7 @@ import { useList } from "@/hooks/use-list"
 import { useMutate } from "@/hooks/use-mutate"
 import { ApiError, errorMessage } from "@/lib/http"
 import { cn, formatNumber, timeAgo } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 import type { BotFlow, BotTrigger } from "@/types/models"
 
 type Graph = { nodes: BotGraphNode[]; edges: BotGraphEdge[] }
@@ -70,6 +71,7 @@ function parseExport(json: unknown, fallbackName: string): { fields: BotFlowFiel
 }
 
 export function ChatbotsView() {
+  const t = useT()
   const router = useRouter()
   const [live, setLiveFilter] = useState("")
   const [trigger, setTrigger] = useState("")
@@ -100,7 +102,7 @@ export function ChatbotsView() {
     async () => {
       if (kind === "voice") return botApi.create({ name: name.trim(), trigger_type: "phone_call", is_active: false })
       const fields: BotFlowFields = { name: name.trim(), trigger_keywords: keywords.length ? keywords : null, trigger_match: match, is_active: false }
-      const template = (templates.data ?? []).find((t) => t.id === templateId)
+      const template = (templates.data ?? []).find((x) => x.id === templateId)
       if (!template) return botApi.create(fields)
       return importDraft({ ...fields, description: template.description ?? null }, templateGraph(template))
     },
@@ -129,7 +131,12 @@ export function ChatbotsView() {
       const canvas = toCanvas(f)
       const problems = flowProblems(canvas.nodes, canvas.edges, f.trigger_type)
       if (problems.length) {
-        toast.error(`“${f.name}” can't go live yet. ${problems.slice(0, 3).join(" ")}${problems.length > 3 ? ` (+${problems.length - 3} more)` : ""} Open the builder to fix it.`)
+        toast.error(
+          t("“{name}” can't go live yet. {problems} Open the builder to fix it.", {
+            name: f.name,
+            problems: problems.slice(0, 3).map((p) => t(p)).join(" ") + (problems.length > 3 ? " " + t("(+{n} more)", { n: problems.length - 3 }) : ""),
+          }),
+        )
         return
       }
     }
@@ -141,10 +148,10 @@ export function ChatbotsView() {
       const { fields, graph } = parseExport(JSON.parse(await file.text()), file.name.replace(/\.json$/i, ""))
       const f = await importDraft(fields, graph)
       list.refetch()
-      toast.success("Chatbot imported as a draft")
+      toast.success(t("Chatbot imported as a draft"))
       open(f)
     } catch (e) {
-      toast.error(e instanceof SyntaxError ? "That file isn't valid JSON." : errorMessage(e))
+      toast.error(e instanceof SyntaxError ? t("That file isn't valid JSON.") : t(errorMessage(e)))
     }
   }
 
@@ -153,7 +160,7 @@ export function ChatbotsView() {
     try {
       const flow = await aiApi.generateFlow({ goal: goal.trim() })
       if (flow.available === false) {
-        toast.error(AI_NOT_CONFIGURED)
+        toast.error(t(AI_NOT_CONFIGURED))
         return
       }
       if (!flow.nodes?.length) throw new Error("The AI couldn't draft a flow from that. Try describing it differently.")
@@ -161,16 +168,16 @@ export function ChatbotsView() {
       list.refetch()
       setAiOpen(false)
       setGoal("")
-      toast.success("Draft chatbot generated. Review it before making it live.")
+      toast.success(t("Draft chatbot generated. Review it before making it live."))
       open(f)
     } catch (e) {
-      toast.error(e instanceof ApiError && e.status === 501 ? AI_NOT_CONFIGURED : errorMessage(e))
+      toast.error(t(e instanceof ApiError && e.status === 501 ? AI_NOT_CONFIGURED : errorMessage(e)))
     } finally {
       setAiBusy(false)
     }
   }
 
-  const chosen: ChatbotTemplate | undefined = (templates.data ?? []).find((t) => t.id === templateId)
+  const chosen: ChatbotTemplate | undefined = (templates.data ?? []).find((x) => x.id === templateId)
 
   return (
     <>
@@ -212,16 +219,16 @@ export function ChatbotsView() {
           <div className="min-w-48 flex-1 sm:max-w-xs">
             <Input icon={<Search />} value={list.search} onChange={(e) => list.setSearch(e.target.value)} placeholder="Search chatbots" aria-label="Search chatbots" className="h-9" />
           </div>
-          <Select aria-label="Status" value={live} onChange={(e) => setLiveFilter(e.target.value)} className="h-9 w-32">
+          <Select aria-label={t("Status")} value={live} onChange={(e) => setLiveFilter(e.target.value)} className="h-9 w-32">
             <option value="">Any status</option>
             <option value="true">Live</option>
             <option value="false">Draft</option>
           </Select>
-          <Select aria-label="Starts on" value={trigger} onChange={(e) => setTrigger(e.target.value)} className="h-9 w-56">
+          <Select aria-label={t("Starts on")} value={trigger} onChange={(e) => setTrigger(e.target.value)} className="h-9 w-56">
             <option value="">Any trigger</option>
-            {(Object.keys(TRIGGERS) as BotTrigger[]).map((t) => (
-              <option key={t} value={t}>
-                {TRIGGERS[t].label}
+            {(Object.keys(TRIGGERS) as BotTrigger[]).map((tr) => (
+              <option key={tr} value={tr}>
+                {TRIGGERS[tr].label}
               </option>
             ))}
           </Select>
@@ -268,11 +275,11 @@ export function ChatbotsView() {
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate font-sans font-semibold">{f.name}</h3>
                   <p className="text-xs text-muted">
-                    {(f.nodes?.length ?? 0) === 1 ? "1 step" : `${f.nodes?.length ?? 0} steps`} · Edited {timeAgo(f.updated_at ?? f.created_at)}
+                    {(f.nodes?.length ?? 0) === 1 ? t("1 step") : t("{count} steps", { count: f.nodes?.length ?? 0 })} · {t("Edited {time}", { time: timeAgo(f.updated_at ?? f.created_at) })}
                   </p>
                 </div>
                 <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1">
-                  <Switch checked={!!f.is_active} disabled={toggle.isPending} onCheckedChange={() => setLive(f)} label={f.is_active ? "Switch to draft" : "Make live"} />
+                  <Switch checked={!!f.is_active} disabled={toggle.isPending} onCheckedChange={() => setLive(f)} label={f.is_active ? t("Switch to draft") : t("Make live")} />
                   <Menu
                     trigger={(p) => (
                       <Button variant="ghost" size="icon-sm" aria-label="Chatbot actions" {...p}>
@@ -287,7 +294,7 @@ export function ChatbotsView() {
                         icon: <Trash2 />,
                         danger: true,
                         onSelect: async () => {
-                          if (await confirm({ title: `Delete ${f.name}?`, description: "Conversations running this chatbot go back to the inbox.", danger: true, confirmLabel: "Delete" }))
+                          if (await confirm({ title: t("Delete {name}?", { name: f.name }), description: "Conversations running this chatbot go back to the inbox.", danger: true, confirmLabel: "Delete" }))
                             remove.mutate(f.id)
                         },
                       },
@@ -298,18 +305,18 @@ export function ChatbotsView() {
               {f.description && <p className="mt-3 line-clamp-2 text-[13px] text-muted">{f.description}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-1.5">
                 <Badge tone={f.is_active ? "success" : "neutral"} dot>
-                  {f.is_active ? "Live" : "Draft"}
+                  {f.is_active ? t("Live") : t("Draft")}
                 </Badge>
-                {f.has_draft && <Badge tone="warning">Unpublished changes</Badge>}
-                {f.trigger_type && f.trigger_type !== "keyword" && <Badge tone="accent">{TRIGGERS[f.trigger_type].label}</Badge>}
+                {f.has_draft && <Badge tone="warning">{t("Unpublished changes")}</Badge>}
+                {f.trigger_type && f.trigger_type !== "keyword" && <Badge tone="accent">{t(TRIGGERS[f.trigger_type].label)}</Badge>}
                 {(byKeyword(f) ? (f.trigger_keywords ?? []) : []).slice(0, 3).map((k) => (
                   <Badge key={k} tone="accent">
                     {k}
                   </Badge>
                 ))}
                 {byKeyword(f) && (f.trigger_keywords?.length ?? 0) > 3 && <Badge tone="neutral">+{(f.trigger_keywords?.length ?? 0) - 3}</Badge>}
-                <span className="ml-auto text-xs text-muted tabular-nums" title={`${formatNumber(f.steps_finished ?? 0)} went past the first step`}>
-                  {formatNumber(f.triggered ?? 0)} started · {formatNumber(f.finished ?? 0)} finished
+                <span className="ml-auto text-xs text-muted tabular-nums" title={t("{count} went past the first step", { count: formatNumber(f.steps_finished ?? 0) })}>
+                  {t("{started} started · {finished} finished", { started: formatNumber(f.triggered ?? 0), finished: formatNumber(f.finished ?? 0) })}
                   {f.triggered ? ` (${Math.round(((f.finished ?? 0) / f.triggered) * 100)}%)` : ""}
                 </span>
               </div>
@@ -323,7 +330,7 @@ export function ChatbotsView() {
           <Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={list.page <= 1} onClick={() => list.setPage(list.page - 1)}>
             <ChevronLeft />
           </Button>
-          Page {list.page} of {pages}
+          {t("Page {page} of {pages}", { page: list.page, pages })}
           <Button variant="outline" size="icon-sm" aria-label="Next page" disabled={list.page >= pages} onClick={() => list.setPage(list.page + 1)}>
             <ChevronRight />
           </Button>
@@ -354,7 +361,7 @@ export function ChatbotsView() {
             <Input value={name} maxLength={255} onChange={(e) => setName(e.target.value)} placeholder={kind === "voice" ? "Main phone menu" : "Order tracking bot"} data-autofocus />
           </Field>
           <Field label="Answers" hint={kind === "voice" ? "Calls to the phone numbers you choose, step by step: say, keypad menus, transfers and voicemail." : undefined}>
-            <Select aria-label="Answers" value={kind} onChange={(e) => setKind(e.target.value as "chat" | "voice")}>
+            <Select aria-label={t("Answers")} value={kind} onChange={(e) => setKind(e.target.value as "chat" | "voice")}>
               <option value="chat">Chats</option>
               <option value="voice">Phone calls (voice flow)</option>
             </Select>
@@ -362,7 +369,7 @@ export function ChatbotsView() {
           {kind === "chat" && (
           <>
           <Field label="Start keywords" hint="When the chatbot is live, a message matching one of these starts it. Leave empty to start it only from a rule or an agent.">
-            <ChipInput value={keywords} onChange={setKeywords} placeholder="track, order status" />
+            <ChipInput value={keywords} onChange={setKeywords} placeholder={t("track, order status")} />
           </Field>
           {keywords.length > 0 && (
             <Field label="Match">
@@ -377,27 +384,27 @@ export function ChatbotsView() {
               <Skeleton className="h-24" />
             ) : (
               <div className="grid grid-cols-1 max-h-72 gap-2 overflow-y-auto sm:grid-cols-2">
-                {[{ id: "", name: "Blank canvas", description: "Build the flow step by step.", category: null } as Pick<ChatbotTemplate, "id" | "name" | "description" | "category">, ...(templates.data ?? [])].map((t) => (
+                {[{ id: "", name: t("Blank canvas"), description: t("Build the flow step by step."), category: null } as Pick<ChatbotTemplate, "id" | "name" | "description" | "category">, ...(templates.data ?? [])].map((tpl) => (
                   <button
-                    key={t.id || "blank"}
+                    key={tpl.id || "blank"}
                     type="button"
-                    onClick={() => setTemplateId(t.id)}
+                    onClick={() => setTemplateId(tpl.id)}
                     className={cn(
                       "rounded-lg border p-3 text-left transition-colors",
-                      templateId === t.id ? "border-primary bg-primary-soft/40" : "border-border hover:bg-surface-2",
+                      templateId === tpl.id ? "border-primary bg-primary-soft/40" : "border-border hover:bg-surface-2",
                     )}
                   >
                     <span className="flex items-center gap-2 text-sm font-medium">
-                      <LayoutTemplate className="size-4 text-primary" /> {t.name}
+                      <LayoutTemplate className="size-4 text-primary" /> {tpl.name}
                     </span>
-                    {t.category && <span className="mt-0.5 block text-[11px] text-muted">{t.category}</span>}
-                    {t.description && <span className="mt-1 line-clamp-2 block text-xs text-muted">{t.description}</span>}
+                    {tpl.category && <span className="mt-0.5 block text-[11px] text-muted">{tpl.category}</span>}
+                    {tpl.description && <span className="mt-1 line-clamp-2 block text-xs text-muted">{tpl.description}</span>}
                   </button>
                 ))}
               </div>
             )}
           </Field>
-          {chosen && <p className="text-xs text-muted">“{chosen.name}” adds {chosen.flow?.nodes?.length ?? 0} ready-made steps you can edit.</p>}
+          {chosen && <p className="text-xs text-muted">{t("“{name}” adds {count} ready-made steps you can edit.", { name: chosen.name, count: chosen.flow?.nodes?.length ?? 0 })}</p>}
           </>
           )}
         </div>

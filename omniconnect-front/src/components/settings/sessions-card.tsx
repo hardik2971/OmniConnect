@@ -11,9 +11,11 @@ import { confirm } from "@/components/shared/confirm"
 import { ErrorState } from "@/components/shared/states"
 import { useMutate } from "@/hooks/use-mutate"
 import { timeAgo } from "@/lib/utils"
+import { useT } from "@/lib/i18n"
 
 /** Every device this person is signed in on. */
 export function SessionsCard() {
+  const t = useT()
   const q = useQuery({ queryKey: ["auth-sessions"], queryFn: sessionsApi.list })
   const revoke = useMutate((id: number) => sessionsApi.revoke(id), { success: "Signed out of that device", invalidate: [["auth-sessions"]] })
   const revokeOthers = useMutate(() => sessionsApi.revokeOthers(), { success: "Signed out everywhere else", invalidate: [["auth-sessions"]] })
@@ -52,11 +54,11 @@ export function SessionsCard() {
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted [&_svg]:size-[18px]">{phone ? <Smartphone /> : <Monitor />}</span>
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                      {[s.browser, s.os].filter(Boolean).join(" on ") || "Unknown device"}
-                      {s.is_current && <Badge tone="success">This device</Badge>}
+                      {s.browser && s.os ? t("{browser} on {os}", { browser: s.browser, os: s.os }) : s.browser || s.os || t("Unknown device")}
+                      {s.is_current && <Badge tone="success">{t("This device")}</Badge>}
                     </p>
                     <p className="text-xs text-muted">
-                      {[s.ip_address, s.business_name, s.is_current ? null : `active ${timeAgo(s.last_used_at ?? s.created_at)}`].filter(Boolean).join(", ")}
+                      {[s.ip_address, s.business_name, s.is_current ? null : t("active {time}", { time: timeAgo(s.last_used_at ?? s.created_at) })].filter(Boolean).join(", ")}
                     </p>
                   </div>
                   {!s.is_current && (

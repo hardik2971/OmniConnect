@@ -11,6 +11,7 @@ import { useStoreCurrency } from "@/components/commerce/commerce-shared"
 import { discountsApi, shopifyApi, type DiscountCodeBody } from "@/api/commerce.api"
 import { useMutate } from "@/hooks/use-mutate"
 import { cn } from "@/lib/utils"
+import { T, useT } from "@/lib/i18n"
 import type { DiscountCode } from "@/types/models"
 
 const PRESETS = [5, 10, 15, 20, 25, 30]
@@ -24,6 +25,7 @@ const VALIDITY = [
 
 /** Makes a code. `compact` leaves out the limits, for use next to a chat. */
 export function DiscountForm({ compact, onCreated, onCancel }: { compact?: boolean; onCreated: (d: DiscountCode) => void; onCancel?: () => void }) {
+  const t = useT()
   const currency = useStoreCurrency()
   const [type, setType] = useState<"percent" | "fixed">("percent")
   const [value, setValue] = useState("10")
@@ -59,15 +61,15 @@ export function DiscountForm({ compact, onCreated, onCancel }: { compact?: boole
         <Field label="Type" htmlFor="discount-type">
           <Select id="discount-type" value={type} onChange={(e) => setType(e.target.value as "percent" | "fixed")}>
             <option value="percent">Percentage</option>
-            <option value="fixed">Fixed amount ({currency})</option>
+            <option value="fixed">{t("Fixed amount ({currency})", { currency })}</option>
           </Select>
         </Field>
-        <Field label={type === "percent" ? "Percent off" : `Amount off (${currency})`} htmlFor="discount-value" required error={valueError || undefined}>
+        <Field label={type === "percent" ? "Percent off" : t("Amount off ({currency})", { currency })} htmlFor="discount-value" required error={valueError || undefined}>
           <Input id="discount-value" type="number" min={0} max={type === "percent" ? 100 : undefined} step="any" value={value} onChange={(e) => setValue(e.target.value)} />
         </Field>
       </div>
       {type === "percent" && (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Common percentages">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Common percentages")}>
           {PRESETS.map((p) => (
             <button
               key={p}
@@ -96,7 +98,7 @@ export function DiscountForm({ compact, onCreated, onCancel }: { compact?: boole
         </Field>
         {!compact && (
           <>
-            <Field label={`Smallest order (${currency})`} htmlFor="discount-min" hint="Optional.">
+            <Field label={t("Smallest order ({currency})", { currency })} htmlFor="discount-min" hint="Optional.">
               <Input id="discount-min" type="number" min={0} step="any" value={min} onChange={(e) => setMin(e.target.value)} />
             </Field>
             <Field label="Total uses" htmlFor="discount-max" hint="Optional. Leave empty for no limit.">
@@ -107,8 +109,8 @@ export function DiscountForm({ compact, onCreated, onCancel }: { compact?: boole
       </div>
       <ShopifyDiscountNote />
       <label className="flex items-center gap-3 text-sm">
-        <Switch checked={once} onCheckedChange={setOnce} label="Once per customer" />
-        Each customer can use it once
+        <Switch checked={once} onCheckedChange={setOnce} label={t("Once per customer")} />
+        <T>Each customer can use it once</T>
       </label>
       <div className="flex justify-end gap-2">
         {onCancel && (
@@ -128,16 +130,16 @@ export function DiscountForm({ compact, onCreated, onCancel }: { compact?: boole
 export function DiscountStoreBadges({ d }: { d: DiscountCode }) {
   return (
     <>
-      {d.woocommerce_coupon_id && <Badge tone="info">In WooCommerce</Badge>}
+      {d.woocommerce_coupon_id && <Badge tone="info"><T>In WooCommerce</T></Badge>}
       {d.store_error && (
         <span title={d.store_error}>
-          <Badge tone="warning">Not in WooCommerce</Badge>
+          <Badge tone="warning"><T>Not in WooCommerce</T></Badge>
         </span>
       )}
-      {d.shopify_discount_id && <Badge tone="info">In Shopify</Badge>}
+      {d.shopify_discount_id && <Badge tone="info"><T>In Shopify</T></Badge>}
       {d.shopify_error && (
         <span title={d.shopify_error}>
-          <Badge tone="warning">Not in Shopify</Badge>
+          <Badge tone="warning"><T>Not in Shopify</T></Badge>
         </span>
       )}
     </>
@@ -150,12 +152,12 @@ function ShopifyDiscountNote() {
   const s = status.data
   if (!s?.connected) return null
   return s.permissions?.discounts ? (
-    <p className="text-xs text-muted">The code is also added to your Shopify store.</p>
+    <p className="text-xs text-muted"><T>The code is also added to your Shopify store.</T></p>
   ) : (
     <p className="text-xs text-warning">
-      To add codes to your Shopify store too, reconnect it once and allow discounts.{" "}
+      <T>To add codes to your Shopify store too, reconnect it once and allow discounts.</T>{" "}
       <Link href="/commerce/shopify" className="font-medium underline underline-offset-2">
-        Open Shopify store
+        <T>Open Shopify store</T>
       </Link>
     </p>
   )

@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { callingApi } from "@/api/calling.api"
 import { useCallRecording } from "@/hooks/use-call-recording"
 import { env } from "@/lib/env"
+import { translate } from "@/lib/i18n"
 import { ApiError, errorMessage } from "@/lib/http"
 import {
   answerOfferAndGatherIce,
@@ -214,7 +215,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     try {
       await applyRemoteAnswer(peer.pc, sdp)
     } catch (e) {
-      toast.error("Couldn't connect the call audio", { description: errorMessage(e) })
+      toast.error(translate("Couldn't connect the call audio"), { description: errorMessage(e) })
     }
   }, [])
 
@@ -241,7 +242,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           doneIdsRef.current.add(call.id)
           teardownPeer()
           commitActive(null)
-          toast(`${call.agent.name} answered the call from ${current.contactName}`)
+          toast(translate("{agent} answered the call from {contact}", { agent: call.agent.name, contact: current.contactName }))
           return
         }
         if (current.direction === "outbound") {
@@ -295,7 +296,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       onRealtime("call.updated", (raw) => {
         const p = raw as CallUpdatedEvent
         if (p?.type === "permission") {
-          if (p.response === "accept") toast.success("The customer allowed calls. You can call them now.")
+          if (p.response === "accept") toast.success(translate("The customer allowed calls. You can call them now."))
           return
         }
         if (p?.call) handleServerCall(p.call, { sdp: p.sdp_type === "answer" ? p.sdp : undefined, sdpOmitted: p.sdp_omitted })
@@ -351,11 +352,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const startCall = useCallback<CallManager["startCall"]>(
     async (input) => {
       if (activeRef.current) {
-        toast.error("Finish the current call first")
+        toast.error(translate("Finish the current call first"))
         return
       }
       if (!input.contactId && !input.phone) {
-        toast.error("Choose a contact or enter a phone number")
+        toast.error(translate("Choose a contact or enter a phone number"))
         return
       }
       cancelSetupRef.current = false
@@ -392,7 +393,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           teardownPeer()
           commitActive(null)
-          toast.error("Couldn't prepare the call", { description: errorMessage(e) })
+          toast.error(translate("Couldn't prepare the call"), { description: errorMessage(e) })
           return
         }
         if (cancelSetupRef.current) {
@@ -407,14 +408,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           teardownPeer()
           commitActive(null)
-          toast.error("Couldn't place the call", { description: errorMessage(e) })
+          toast.error(translate("Couldn't place the call"), { description: errorMessage(e) })
           return
         }
 
         if (result.permission_requested || !result.call) {
           teardownPeer()
           commitActive(null)
-          toast.message("Call permission requested", { description: result.message ?? "The customer must allow calls before you can call them." })
+          toast.message(translate("Call permission requested"), { description: translate(result.message ?? "The customer must allow calls before you can call them.") })
           return
         }
         const call = result.call
@@ -422,7 +423,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           teardownPeer()
           commitActive(null)
           doneIdsRef.current.add(call.id)
-          toast.error("The call couldn't be placed", { description: call.error ?? undefined })
+          toast.error(translate("The call couldn't be placed"), { description: call.error ?? undefined })
           qc.invalidateQueries({ queryKey: ["calls"] })
           return
         }
@@ -462,7 +463,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           }
         }
         if (!offer) {
-          toast.error("This call can't be answered here", { description: "WhatsApp didn't send the audio details for this call. Ask the customer to call again." })
+          toast.error(translate("This call can't be answered here"), { description: translate("WhatsApp didn't send the audio details for this call. Ask the customer to call again.") })
           return
         }
 
@@ -482,7 +483,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           answerSdp = await answerOfferAndGatherIce(peer.pc, offer)
         } catch (e) {
           teardownPeer()
-          toast.error("Couldn't connect the call audio", { description: errorMessage(e) })
+          toast.error(translate("Couldn't connect the call audio"), { description: errorMessage(e) })
           return
         }
 
@@ -495,7 +496,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           qc.invalidateQueries({ queryKey: ["calls"] })
         } catch (e) {
           teardownPeer()
-          toast.error("Couldn't answer the call", { description: errorMessage(e) })
+          toast.error(translate("Couldn't answer the call"), { description: errorMessage(e) })
           // Gone (answered elsewhere / hung up): drop it; otherwise it keeps ringing.
           try {
             const fresh = await callingApi.call(id)
@@ -540,7 +541,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const answerCall = useCallback<CallManager["answerCall"]>(
     async (call) => {
       if (call.direction !== "inbound" || call.status !== "ringing") {
-        toast.error("This call isn't ringing any more")
+        toast.error(translate("This call isn't ringing any more"))
         qc.invalidateQueries({ queryKey: ["calls"] })
         return
       }
@@ -574,7 +575,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       try {
         await callingApi.end(target)
       } catch (e) {
-        toast.error("Couldn't decline the call", { description: errorMessage(e) })
+        toast.error(translate("Couldn't decline the call"), { description: errorMessage(e) })
       }
       qc.invalidateQueries({ queryKey: ["calls"] })
       // Promote the next waiting call into view.
@@ -603,7 +604,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       const final = await callingApi.end(current.id)
       setEnded((e) => (e && e.call.id === current.id ? { ...e, status: final.status, durationSeconds: final.duration_seconds ?? e.durationSeconds } : e))
     } catch (e) {
-      toast.error("Couldn't end the call on WhatsApp", { description: errorMessage(e) })
+      toast.error(translate("Couldn't end the call on WhatsApp"), { description: errorMessage(e) })
     }
     if (!activeRef.current && waitingRef.current.length) {
       const [next, ...rest] = waitingRef.current

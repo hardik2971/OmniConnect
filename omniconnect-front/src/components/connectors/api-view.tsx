@@ -22,6 +22,7 @@ import { useDebounce } from "@/hooks/use-debounce"
 import { useMutate } from "@/hooks/use-mutate"
 import { ApiError } from "@/lib/http"
 import { env } from "@/lib/env"
+import { T, useT } from "@/lib/i18n"
 import { formatDate, timeAgo } from "@/lib/utils"
 import type { ApiToken } from "@/types/models"
 
@@ -43,6 +44,7 @@ const parseIps = (text: string) => text.split(/[\s,]+/).filter(Boolean)
 
 /** Edit which IP addresses may use an existing token. */
 function AllowedIpsDialog({ token, onClose, onSave }: { token: ApiToken; onClose: () => void; onSave: (ips: string[]) => Promise<unknown> }) {
+  const t = useT()
   const [ips, setIps] = useState((token.allowed_ips ?? []).join("\n"))
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -54,7 +56,7 @@ function AllowedIpsDialog({ token, onClose, onSave }: { token: ApiToken; onClose
       await onSave(parseIps(ips))
       onClose()
     } catch (e) {
-      setError(e instanceof ApiError ? (Object.values(e.errors ?? {})[0]?.[0] ?? e.message) : "Couldn't save the allowed IPs")
+      setError(e instanceof ApiError ? (Object.values(e.errors ?? {})[0]?.[0] ?? e.message) : t("Couldn't save the allowed IPs"))
     } finally {
       setBusy(false)
     }
@@ -64,7 +66,7 @@ function AllowedIpsDialog({ token, onClose, onSave }: { token: ApiToken; onClose
     <Dialog
       open
       onClose={onClose}
-      title={`Allowed IPs for “${token.name}”`}
+      title={t("Allowed IPs for “{name}”", { name: token.name })}
       description="Requests from any other address are refused as soon as you save."
       footer={
         <>
@@ -179,7 +181,7 @@ function CreateTokenDialog({
                     <div className="mb-1.5 flex items-center justify-between">
                       <p className="text-[13px] font-semibold">{g.group}</p>
                       <button type="button" className="text-xs text-primary hover:underline" onClick={() => toggleGroup(g)}>
-                        {allOn ? "Clear" : "Select all"}
+                        {allOn ? <T>Clear</T> : <T>Select all</T>}
                       </button>
                     </div>
                     <div className="space-y-1">
@@ -211,6 +213,7 @@ function CreateTokenDialog({
 }
 
 export function ApiAccessView() {
+  const t = useT()
   const usage = useQuery({ queryKey: ["connector-api", "usage"], queryFn: connectorApiApi.usage })
   const limits = useQuery({ queryKey: ["connector-api", "limits"], queryFn: connectorApiApi.limits })
   const scopes = useQuery({ queryKey: ["connector-api", "scopes"], queryFn: connectorApiApi.scopes })
@@ -273,14 +276,14 @@ export function ApiAccessView() {
           value={usage.data?.monthly_used}
           loading={usage.isLoading}
           icon={<Activity />}
-          hint={usage.data?.monthly_limit ? `of ${usage.data.monthly_limit.toLocaleString()} included` : undefined}
+          hint={usage.data?.monthly_limit ? t("of {count} included", { count: usage.data.monthly_limit.toLocaleString() }) : undefined}
         />
         <StatCard
           label="Failed requests this month"
           value={usage.data?.failed_calls}
           loading={usage.isLoading}
           tone="accent"
-          hint={usage.data?.rate_limited_calls ? `${usage.data.rate_limited_calls.toLocaleString()} rate-limited` : undefined}
+          hint={usage.data?.rate_limited_calls ? t("{count} rate-limited", { count: usage.data.rate_limited_calls.toLocaleString() }) : undefined}
         />
         <StatCard
           label="Rate limit"
@@ -288,20 +291,20 @@ export function ApiAccessView() {
           loading={limits.isLoading}
           icon={<Gauge />}
           tone="info"
-          hint={windowSeconds ? `requests per ${windowSeconds} seconds` : undefined}
+          hint={windowSeconds ? t("requests per {count} seconds", { count: windowSeconds }) : undefined}
         />
         <StatCard label="Active tokens" value={activeCount} loading={tokens.isLoading && !counts} icon={<KeyRound />} tone="warning" />
       </div>
       <div className="mb-6 flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-surface p-4 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">Base URL</p>
+          <p className="text-sm font-medium"><T>Base URL</T></p>
           <p className="truncate font-mono text-xs text-muted">{publicBase}</p>
           <p className="mt-1 text-xs text-muted">
-            Send <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>. See the{" "}
+            <T>Send</T> <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>. <T>See the</T>{" "}
             <Link href="/connectors/reference" className="font-medium text-primary hover:underline">
               API reference
             </Link>{" "}
-            for every endpoint.
+            <T>for every endpoint.</T>
           </p>
         </div>
         <CopyButton value={publicBase} label="Copy URL" />
@@ -314,13 +317,13 @@ export function ApiAccessView() {
           setStatus(v)
           setPage(1)
         }}
-        items={STATUS_TABS.map((t) => ({ ...t, count: counts?.[t.value] }))}
+        items={STATUS_TABS.map((x) => ({ ...x, count: counts?.[x.value] }))}
       />
       <DataTable<ApiToken>
         rows={rows}
         pagination={tokens.data?.pagination}
         onPageChange={setPage}
-        rowKey={(t) => t.id}
+        rowKey={(tok) => tok.id}
         loading={tokens.isLoading}
         fetching={tokens.isFetching}
         error={tokens.error}
@@ -332,7 +335,7 @@ export function ApiAccessView() {
           search
             ? { title: "No tokens match your search" }
             : status !== "active"
-              ? { title: status === "all" ? "No API tokens yet" : `No ${status} tokens` }
+              ? { title: status === "all" ? "No API tokens yet" : status === "paused" ? "No paused tokens" : status === "expired" ? "No expired tokens" : "No revoked tokens" }
               : {
                 title: "No API tokens yet",
                 description: "Create a token to connect your CRM, website or backend.",
@@ -347,18 +350,18 @@ export function ApiAccessView() {
           {
             key: "name",
             header: "Token",
-            cell: (t) => (
+            cell: (tok) => (
               <div>
-                <p className="font-medium">{t.name}</p>
-                {t.token_prefix && <p className="font-mono text-xs text-muted">{t.token_prefix}…</p>}
+                <p className="font-medium">{tok.name}</p>
+                {tok.token_prefix && <p className="font-mono text-xs text-muted">{tok.token_prefix}…</p>}
               </div>
             ),
           },
           {
             key: "scopes",
             header: "Scopes",
-            cell: (t) => {
-              const list = t.scopes ?? []
+            cell: (tok) => {
+              const list = tok.scopes ?? []
               return (
                 <div className="flex max-w-xs flex-wrap gap-1">
                   {list.slice(0, 3).map((s) => (
@@ -371,14 +374,14 @@ export function ApiAccessView() {
               )
             },
           },
-          { key: "status", header: "Status", cell: (t) => <StatusBadge status={t.status} /> },
+          { key: "status", header: "Status", cell: (tok) => <StatusBadge status={tok.status} /> },
           {
             key: "ips",
             header: "Allowed IPs",
             hideOnMobile: true,
-            cell: (t) => (
-              <span className="text-muted" title={t.allowed_ips?.join(", ")}>
-                {t.allowed_ips?.length ? `${t.allowed_ips.length} allowed` : "Any"}
+            cell: (tok) => (
+              <span className="text-muted" title={tok.allowed_ips?.join(", ")}>
+                {tok.allowed_ips?.length ? t("{count} allowed", { count: tok.allowed_ips.length }) : t("Any")}
               </span>
             ),
           },
@@ -386,10 +389,10 @@ export function ApiAccessView() {
             key: "used",
             header: "Last used",
             hideOnMobile: true,
-            cell: (t) => (
+            cell: (tok) => (
               <span className="text-muted">
-                {t.last_used_at ? timeAgo(t.last_used_at) : "Never"}
-                {t.usage_count ? `, ${t.usage_count.toLocaleString()} calls` : ""}
+                {tok.last_used_at ? timeAgo(tok.last_used_at) : t("Never")}
+                {tok.usage_count ? `, ${t("{count} calls", { count: tok.usage_count.toLocaleString() })}` : ""}
               </span>
             ),
           },
@@ -397,23 +400,23 @@ export function ApiAccessView() {
             key: "expires",
             header: "Expires",
             hideOnMobile: true,
-            cell: (t) => (
-              <span className="text-muted">{t.revoked_at ? `Revoked ${formatDate(t.revoked_at)}` : t.expires_at ? formatDate(t.expires_at) : "Never"}</span>
+            cell: (tok) => (
+              <span className="text-muted">{tok.revoked_at ? t("Revoked {date}", { date: formatDate(tok.revoked_at) }) : tok.expires_at ? formatDate(tok.expires_at) : t("Never")}</span>
             ),
           },
           {
             key: "revoke",
             header: <span className="sr-only">Actions</span>,
             className: "text-right",
-            cell: (t) =>
-              t.status === "revoked" ? null : (
+            cell: (tok) =>
+              tok.status === "revoked" ? null : (
                 <div className="flex justify-end gap-1">
-                  {t.status !== "expired" && (
-                    <Button variant="ghost" size="sm" disabled={setActive.isPending} onClick={() => setActive.mutate({ id: t.id, is_active: t.status === "paused" })}>
-                      {t.status === "paused" ? <Play /> : <Pause />} {t.status === "paused" ? "Resume" : "Pause"}
+                  {tok.status !== "expired" && (
+                    <Button variant="ghost" size="sm" disabled={setActive.isPending} onClick={() => setActive.mutate({ id: tok.id, is_active: tok.status === "paused" })}>
+                      {tok.status === "paused" ? <Play /> : <Pause />} {tok.status === "paused" ? "Resume" : "Pause"}
                     </Button>
                   )}
-                  <Button variant="ghost" size="sm" onClick={() => setEditingIps(t)}>
+                  <Button variant="ghost" size="sm" onClick={() => setEditingIps(tok)}>
                     <ShieldCheck /> Allowed IPs
                   </Button>
                   <Button
@@ -421,8 +424,8 @@ export function ApiAccessView() {
                     size="sm"
                     className="text-danger hover:bg-danger-soft hover:text-danger"
                     onClick={async () => {
-                      if (await confirm({ title: `Revoke “${t.name}”?`, description: "Anything using this token stops working immediately.", danger: true, confirmLabel: "Revoke token" }))
-                        revoke.mutate(t.id)
+                      if (await confirm({ title: t("Revoke “{name}”?", { name: tok.name }), description: "Anything using this token stops working immediately.", danger: true, confirmLabel: "Revoke token" }))
+                        revoke.mutate(tok.id)
                     }}
                   >
                     <Trash2 /> Revoke
@@ -447,7 +450,7 @@ export function ApiAccessView() {
           <div className="break-all rounded-xl border border-border bg-surface-2 p-3 font-mono text-sm">{revealed?.token}</div>
           {revealed?.token && <CopyButton value={revealed.token} label="Copy token" />}
           <p className="flex items-start gap-2 text-xs text-muted">
-            <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warning" /> Store it in a secret manager. Anyone with this token can act on your workspace within its scopes.
+            <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warning" /> <T>Store it in a secret manager. Anyone with this token can act on your workspace within its scopes.</T>
           </p>
         </div>
       </Dialog>

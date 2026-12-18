@@ -116,6 +116,8 @@ export interface Contact {
   email?: string | null
   source?: string | null
   allow_campaign?: boolean
+  /** Unsubscribed from campaign mail; other channels still send campaigns. */
+  email_opted_out?: boolean
   is_blocked?: boolean
   /** No alerts for this contact's messages; they still arrive in the inbox. */
   is_muted?: boolean
@@ -217,6 +219,8 @@ export interface InboxSummary {
   solved?: number
   unread?: number
   channels?: Partial<Record<"all" | Channel, { total: number; unread: number }>>
+  /** Channels offered as inbox tabs: the ones this member may work on that are set up or have chats. */
+  channel_tabs?: Channel[]
 }
 
 export interface MessageMedia {

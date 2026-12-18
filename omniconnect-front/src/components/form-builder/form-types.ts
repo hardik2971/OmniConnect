@@ -1,5 +1,6 @@
 import { AlignLeft, CalendarDays, CheckSquare, ChevronDownSquare, CircleDot, FileCheck2, Heading, Star, TextCursorInput, Type, type LucideIcon } from "lucide-react"
 import type { FormFieldType, WhatsAppFlow, WhatsAppFlowScreen } from "@/types/models"
+import { translate } from "@/lib/i18n"
 
 export interface FormField {
   key: string
@@ -105,12 +106,12 @@ export const screensBody = (screens: FormScreen[]) =>
 
 /** What a question still needs before the form can be published (the API checks the same). */
 export function fieldProblem(f: FormField): string | null {
-  if (!f.label.trim()) return isText(f.type) ? "Write the text." : "Write the question."
+  if (!f.label.trim()) return translate(isText(f.type) ? "Write the text." : "Write the question.")
   if (!isChoice(f.type)) return null
   const options = f.options.map((o) => o.trim().toLowerCase())
-  if (!options.some(Boolean)) return "Add at least one option."
-  if (options.some((o) => !o)) return "Fill in or remove the empty option."
-  return new Set(options).size !== options.length ? "Two options are the same." : null
+  if (!options.some(Boolean)) return translate("Add at least one option.")
+  if (options.some((o) => !o)) return translate("Fill in or remove the empty option.")
+  return new Set(options).size !== options.length ? translate("Two options are the same.") : null
 }
 
 const question = (type: FormFieldType, label: string, from: Partial<FormField> = {}) => newField(type, { label, required: true, ...from })

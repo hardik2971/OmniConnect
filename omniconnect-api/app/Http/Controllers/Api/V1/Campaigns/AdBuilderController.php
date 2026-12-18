@@ -53,7 +53,6 @@ class AdBuilderController extends Controller
             'lead_form_id' => ['exclude_unless:objective,leads', 'required', 'regex:/^\d{5,30}$/'],
             'ad_sets' => 'required|array|min:1|max:10',
             'ad_sets.*.name' => 'required|string|max:200',
-            'ad_sets.*.countries' => 'required|array|min:1|max:25', 'ad_sets.*.countries.*' => ['string', 'regex:/^[A-Z]{2}$/'],
             'ad_sets.*.age_min' => 'required|integer|between:18,65', 'ad_sets.*.age_max' => 'required|integer|between:18,65|gte:ad_sets.*.age_min',
             'ad_sets.*.gender' => ['nullable', Rule::in(['all', 'men', 'women'])],
             'ad_sets.*.budget' => 'exclude_unless:budget.level,ad_set|required|numeric|min:0.5|max:10000000',
@@ -68,7 +67,10 @@ class AdBuilderController extends Controller
             'ad_sets.*.ads.*.link' => ['nullable', 'required_if:objective,traffic,sales', 'url:https,http', 'max:2000'],
             'ad_sets.*.ads.*.url_tags' => ['nullable', 'string', 'max:500', 'regex:/^[^\s#]+$/'],
             'draft_id' => 'nullable|uuid',
-        ]);
+        ] + $this->targetingRules('ad_sets.*.'));
+        foreach ($d['ad_sets'] as $i => $set) {
+            $this->checkPlacements($d['objective'], $d['special_ad_category'] ?? null, $set, "ad_sets.$i.placements");
+        }
         $a = MetaAdAccount::findOrFail($d['account_id']);
         $draft = empty($d['draft_id']) ? null : MetaAdDraft::findOrFail($d['draft_id']);
         $d['ad_sets'] = $this->resolveAds($d);
@@ -77,6 +79,10 @@ class AdBuilderController extends Controller
         }
 
         return $this->run(function () use ($a, $d, $draft) {
+            // Meta would only refuse it once the campaign and ad sets exist; asked first, nothing is made.
+            if ($d['objective'] === 'leads' && ! $this->forms->onPage($d['page_id'], $d['lead_form_id'])) {
+                throw ValidationException::withMessages(['lead_form_id' => 'This form is not on the chosen Page. Choose one of its forms.']);
+            }
             $made = $this->builder->build($a, $d);
             $this->ads->forget($a);
             if ($d['objective'] === 'leads') {
@@ -95,12 +101,37 @@ class AdBuilderController extends Controller
         $d = $request->validate([
             'account_id' => 'required|uuid', 'objective' => ['required', Rule::in(array_keys(MetaAdBuilder::GOALS))], 'page_id' => 'nullable|string|max:40',
             'pixel_id' => ['nullable', 'regex:/^\d{5,30}$/'], 'conversion_event' => ['nullable', Rule::in(MetaAdBuilder::CONVERSION_EVENTS)],
-            'countries' => 'required|array|min:1|max:25', 'countries.*' => ['string', 'regex:/^[A-Z]{2}$/'],
+            'special_ad_category' => 'nullable|string|max:40',
             'age_min' => 'required|integer|between:18,65', 'age_max' => 'required|integer|between:18,65|gte:age_min', 'gender' => ['nullable', Rule::in(['all', 'men', 'women'])],
             'daily_budget' => 'nullable|numeric|min:0|max:10000000',
-        ]);
+        ] + $this->targetingRules(''));
+        $this->checkPlacements($d['objective'], $d['special_ad_category'] ?? null, $d, 'placements');
 
         return $this->run(fn () => ApiResponse::success($this->builder->estimate(MetaAdAccount::findOrFail($d['account_id']), $d)));
+    }
+
+    /** GET /ads/targeting/search?type=interest|location&q= — interests, or cities and regions, from Meta's targeting search. */
+    public function searchTargeting(Request $request): JsonResponse
+    {
+        $d = $request->validate(['type' => ['required', Rule::in(['interest', 'location'])], 'q' => 'required|string|min:2|max:100']);
+
+        return $this->run(fn () => ApiResponse::success($this->builder->search($d['type'], $d['q'])));
+    }
+
+    /** GET /ads/audiences?account_id= — saved, custom and lookalike audiences of the ad account. */
+    public function audiences(Request $request): JsonResponse
+    {
+        $d = $request->validate(['account_id' => 'required|uuid']);
+        $a = MetaAdAccount::findOrFail($d['account_id']);
+
+        return $this->run(fn () => ApiResponse::success($this->builder->audiences($a)));
+    }
+
+    /** GET /ads/placements — the placements each goal can choose by hand. */
+    public function placements(): JsonResponse
+    {
+        return ApiResponse::success(['placements' => array_keys(MetaAdBuilder::PLACEMENTS), 'goals' => MetaAdBuilder::GOAL_PLACEMENTS,
+            'special_excludes' => ['whatsapp_status']]);
     }
 
     /** GET /ads/pixels — pixels of the ad account, for sales campaigns. */
@@ -152,6 +183,39 @@ class AdBuilderController extends Controller
         $form = MetaLeadForm::where('form_id', $formId)->firstOrFail();
 
         return $this->run(fn () => ApiResponse::success(['new' => $this->forms->sync($form), 'synced_at' => $form->fresh()->leads_synced_at?->toIso8601String()], 'Leads checked'));
+    }
+
+    /** Who sees an ad set and where: the same rules for a new campaign's ad sets ($p = 'ad_sets.*.') and for an estimate. */
+    private function targetingRules(string $p): array
+    {
+        $id = ['required', 'regex:/^\d{1,30}$/'];
+
+        return [
+            // Countries, or cities and regions, or a saved audience.
+            "{$p}countries" => "required_without_all:{$p}locations,{$p}saved_audience_id|nullable|array|max:25", "{$p}countries.*" => ['string', 'regex:/^[A-Z]{2}$/'],
+            "{$p}interests" => 'nullable|array|max:50', "{$p}interests.*.id" => ['required', 'regex:/^\d{1,30}$/'], "{$p}interests.*.name" => 'required|string|max:200',
+            "{$p}locations" => 'nullable|array|max:50',
+            "{$p}locations.*.key" => ['required', 'string', 'max:40', 'regex:/^[A-Za-z0-9_:-]+$/'], "{$p}locations.*.type" => ['required', Rule::in(['city', 'region'])],
+            "{$p}locations.*.name" => 'nullable|string|max:200', "{$p}locations.*.country_code" => ['nullable', 'regex:/^[A-Z]{2}$/'],
+            // Around a city, in kilometres (Meta: 17 to 80 km). Regions have none.
+            "{$p}locations.*.radius" => 'nullable|integer|between:17,80',
+            "{$p}saved_audience_id" => ['nullable', 'regex:/^\d{1,30}$/'],
+            "{$p}audiences" => 'nullable|array|max:20', "{$p}audiences.*.id" => $id, "{$p}audiences.*.name" => 'nullable|string|max:200',
+            "{$p}excluded_audiences" => 'nullable|array|max:20', "{$p}excluded_audiences.*.id" => $id, "{$p}excluded_audiences.*.name" => 'nullable|string|max:200',
+            "{$p}placements" => 'nullable|array', "{$p}placements.mode" => ["required_with:{$p}placements", Rule::in(['automatic', 'manual'])],
+            "{$p}placements.positions" => 'nullable|array|max:10', "{$p}placements.positions.*" => 'string|max:40',
+        ];
+    }
+
+    /** Hand-picked placements must suit the goal and Meta's pairing rules. */
+    private function checkPlacements(string $objective, ?string $special, array $t, string $path): void
+    {
+        if (($t['placements']['mode'] ?? 'automatic') !== 'manual') {
+            return;
+        }
+        if ($problem = MetaAdBuilder::placementProblem($objective, $special, array_values(array_unique($t['placements']['positions'] ?? [])))) {
+            throw ValidationException::withMessages([$path => $problem]);
+        }
     }
 
     /** Each ad with its picture or video (and cover), checked against the goal. */

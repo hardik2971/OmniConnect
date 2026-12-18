@@ -15,12 +15,13 @@ import { PageHeader } from "@/components/shared/page-header"
 import { ErrorState } from "@/components/shared/states"
 import { useList } from "@/hooks/use-list"
 import { answerText, flowQuestions } from "@/lib/flow-answers"
-import { T } from "@/lib/i18n"
+import { T, useT } from "@/lib/i18n"
 import { formatDate, humanize } from "@/lib/utils"
 import type { FlowSubmission } from "@/types/models"
 
 /** What customers filled in for one WhatsApp Flow. */
 export function FlowAnswersView() {
+  const t = useT()
   const id = useSearchParams().get("id") ?? ""
   const [tests, setTests] = useState(false)
   const [open, setOpen] = useState<FlowSubmission | null>(null)
@@ -41,7 +42,7 @@ export function FlowAnswersView() {
 
   return (
     <>
-      <PageHeader back="/automations/whatsapp-flows" title={flow.data ? `Answers: ${flow.data.name}` : "Answers"} description="What customers sent with this form." />
+      <PageHeader back="/automations/whatsapp-flows" title={flow.data ? t("Answers: {name}", { name: flow.data.name }) : "Answers"} description="What customers sent with this form." />
       <DataTable<FlowSubmission>
         rows={list.items}
         rowKey={(s) => s.id}
@@ -59,7 +60,7 @@ export function FlowAnswersView() {
           <>
             <label className="flex min-h-9 cursor-pointer items-center gap-1.5 text-[13px] text-muted">
               <input type="checkbox" className="accent-[var(--primary)]" checked={tests} onChange={(e) => setTests(e.target.checked)} />
-              Include tests
+              <T>Include tests</T>
             </label>
             <ExportButton filename="form-answers" fetcher={() => whatsappFlowsApi.exportSubmissions(id, { search: list.search || undefined, include_test })} />
           </>
@@ -72,13 +73,13 @@ export function FlowAnswersView() {
             cell: (s) => (
               <span>
                 <span className="flex items-center gap-2 font-medium">
-                  {s.contact_name ?? "Unknown"} {s.is_test && <Badge>Test</Badge>}
+                  {s.contact_name ?? t("Unknown")} {s.is_test && <Badge>{t("Test")}</Badge>}
                 </span>
                 <span className="block text-xs text-muted">{s.contact_phone}</span>
               </span>
             ),
           },
-          { key: "answers", header: "Answers", cell: (s) => <p className="line-clamp-2 max-w-xl text-muted">{summary(s) || "Empty form"}</p> },
+          { key: "answers", header: "Answers", cell: (s) => <p className="line-clamp-2 max-w-xl text-muted">{summary(s) || t("Empty form")}</p> },
           { key: "at", header: "Sent", hideOnMobile: true, cell: (s) => <span className="text-muted">{formatDate(s.submitted_at, true)}</span> },
         ]}
       />

@@ -1,6 +1,7 @@
 import { MarkerType, type Edge, type Node } from "@xyflow/react"
 import type { BotGraphEdge, BotGraphNode, ChatbotTemplate, GeneratedFlow } from "@/api/automations.api"
 import type { BotFlow, BotTrigger } from "@/types/models"
+import { translate } from "@/lib/i18n"
 import {
   NODE_SPECS, START_ID, fitsFlow, isNodeKind, menuOptions, missingConfig, outputsFor, rows, strings, text, voiceSettings, type BotNodeKind, type Condition,
 } from "@/components/bot-builder/node-types"
@@ -220,17 +221,17 @@ export function editedCanvas(g: GeneratedFlow, before: FlowNode[]): { nodes: Flo
   return { nodes: arrange(flow.nodes.map((n) => ({ ...n, measured: old.get(n.id)?.measured })), flow.edges), edges: flow.edges }
 }
 
-const stepName = (n: FlowNode) => text(n.data.label) || NODE_SPECS[n.type as BotNodeKind]?.label || "Step"
+const stepName = (n: FlowNode) => text(n.data.label) || translate(NODE_SPECS[n.type as BotNodeKind]?.label ?? "Step")
 
 /** Everything that keeps the flow from going live. Empty = ready. */
 export function flowProblems(nodes: FlowNode[], edges: Edge[], trigger: BotTrigger = "keyword"): string[] {
   const real = nodes.filter((n) => n.type !== "start")
-  if (!real.length) return ["Add at least one step and connect it to Start."]
+  if (!real.length) return [translate("Add at least one step and connect it to Start.")]
   const problems: string[] = []
   const start = edges.find((e) => e.source === START_ID && real.some((n) => n.id === e.target))
-  if (!start) problems.push("Connect a step to Start.")
+  if (!start) problems.push(translate("Connect a step to Start."))
   else if (trigger === "checkout_abandoned" && real.find((n) => n.id === start.target)?.type !== "template")
-    problems.push("Start an abandoned cart chatbot with a template step. The customer hasn't written to you in the last 24 hours, so WhatsApp allows nothing else.")
+    problems.push(translate("Start an abandoned cart chatbot with a template step. The customer hasn't written to you in the last 24 hours, so WhatsApp allows nothing else."))
 
   const reached = new Set<string>()
   const queue = start ? [start.target] : []
@@ -242,27 +243,27 @@ export function flowProblems(nodes: FlowNode[], edges: Edge[], trigger: BotTrigg
   }
   if (start) {
     const loose = real.filter((n) => !reached.has(n.id))
-    if (loose.length) problems.push(`${loose.length === 1 ? "This step isn't" : "These steps aren't"} connected to the flow: ${loose.map(stepName).join(", ")}.`)
+    if (loose.length) problems.push(translate(loose.length === 1 ? "This step isn't connected to the flow: {steps}." : "These steps aren't connected to the flow: {steps}.", { steps: loose.map(stepName).join(", ") }))
   }
   const voice = trigger === "phone_call"
   for (const n of real) {
     if (!fitsFlow(n.type as BotNodeKind, voice)) {
-      problems.push(voice ? `The “${stepName(n)}” step can't be used on a phone call.` : `The “${stepName(n)}” step works only in voice flows.`)
+      problems.push(translate(voice ? "The “{step}” step can't be used on a phone call." : "The “{step}” step works only in voice flows.", { step: stepName(n) }))
       continue
     }
     const missing = missingConfig(n.type as BotNodeKind, n.data)
-    if (missing) problems.push(`The “${stepName(n)}” step needs ${missing}.`)
+    if (missing) problems.push(translate("The “{step}” step needs {what}.", { step: stepName(n), what: missing }))
     const wired = (handle: string) => edges.some((e) => e.source === n.id && e.sourceHandle === handle)
     if (n.type === "voice_menu") {
       const open = menuOptions(n.data).map((o) => o.key).filter((k) => !wired(k))
-      if (open.length) problems.push(`Connect ${open.length === 1 ? `option ${open[0]}` : `options ${open.join(", ")}`} of the “${stepName(n)}” step.`)
+      if (open.length) problems.push(translate(open.length === 1 ? "Connect option {options} of the “{step}” step." : "Connect options {options} of the “{step}” step.", { options: open.join(", "), step: stepName(n) }))
     }
-    if (n.type === "voice_hours" && (!wired("open") || !wired("closed"))) problems.push(`Connect both the open and the closed paths of the “${stepName(n)}” step.`)
+    if (n.type === "voice_hours" && (!wired("open") || !wired("closed"))) problems.push(translate("Connect both the open and the closed paths of the “{step}” step.", { step: stepName(n) }))
     if (n.type === "condition") {
       const open = rows<Condition>(n.data.conditions)
         .map((_, i) => i)
         .filter((i) => !edges.some((e) => e.source === n.id && e.sourceHandle === String(i)))
-      if (open.length) problems.push(`Connect ${open.length === 1 ? `rule ${open[0] + 1}` : `rules ${open.map((i) => i + 1).join(", ")}`} of the “${stepName(n)}” step.`)
+      if (open.length) problems.push(translate(open.length === 1 ? "Connect rule {rules} of the “{step}” step." : "Connect rules {rules} of the “{step}” step.", { rules: open.map((i) => i + 1).join(", "), step: stepName(n) }))
     }
   }
   return problems

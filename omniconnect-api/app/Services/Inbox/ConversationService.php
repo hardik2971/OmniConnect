@@ -9,6 +9,8 @@ use App\Events\Realtime\MessageCreated;
 use App\Exceptions\WhatsAppException;
 use App\Models\Business;
 use App\Models\BusinessUser;
+use App\Models\ChannelConnection;
+use App\Models\ChatWidget;
 use App\Models\ChatWidgetVisitor;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -177,6 +179,87 @@ class ConversationService
 
     public function list(array $q, User $user): LengthAwarePaginator
     {
+        return $this->page($q, $user)[0];
+    }
+
+    /**
+     * One page of the inbox list, and the cursor of the next page (null on the last one). Without $q['cursor'] it is
+     * page $q['page'] (default 1); with it, the rows after that position. Following cursors never repeats or skips a
+     * chat when others move to the top in between, so lists of any length (more than 100 chats) can be scrolled.
+     * Order: this member's pinned chats first (newest pin first), then by last message, newest first; id breaks ties.
+     *
+     * @return array{0: LengthAwarePaginator, 1: ?string}
+     */
+    public function page(array $q, User $user): array
+    {
+        $query = $this->listQuery($q, $user);
+        $perPage = min(max((int) ($q['per_page'] ?? $q['perPage'] ?? 20), 1), 100);
+
+        if (empty($q['cursor'])) {
+            $page = self::ordered($query)->paginate($perPage, ['*'], 'page', max(1, (int) ($q['page'] ?? 1)));
+            $last = collect($page->items())->last();
+
+            return [$page, $page->hasMorePages() && $last ? self::cursorFor($last) : null];
+        }
+
+        $after = self::decodeCursor((string) $q['cursor']);
+        if (! $after) {
+            throw ValidationException::withMessages(['cursor' => 'This list position is not valid. Reload the list.']);
+        }
+        $total = (clone $query)->count();
+        [$pinnedAt, $lastAt, $id] = $after;
+        $newer = fn (Builder $w) => $w->where('conversations.last_message_at', '<', $lastAt)
+            ->orWhere(fn (Builder $x) => $x->where('conversations.last_message_at', $lastAt)->where('conversations.id', '<', $id));
+        if ($pinnedAt !== null) {
+            $query->where(fn (Builder $w) => $w->whereNull('cp.pinned_at')->orWhere('cp.pinned_at', '<', $pinnedAt)
+                ->orWhere(fn (Builder $x) => $x->where('cp.pinned_at', $pinnedAt)->where($newer)));
+        } else {
+            $query->whereNull('cp.pinned_at')->where($newer);
+        }
+        $rows = self::ordered($query)->limit($perPage + 1)->get();
+        $more = $rows->count() > $perPage;
+        $rows = $rows->take($perPage)->values();
+        $page = new \Illuminate\Pagination\LengthAwarePaginator($rows, $total, $perPage, max(2, (int) ($q['page'] ?? 2)));
+
+        return [$page, $more && $rows->isNotEmpty() ? self::cursorFor($rows->last()) : null];
+    }
+
+    private static function ordered(Builder $query): Builder
+    {
+        return $query
+            ->orderByRaw('CASE WHEN cp.pinned_at IS NULL THEN 1 ELSE 0 END')
+            ->orderByDesc('cp.pinned_at')
+            ->orderByDesc('conversations.last_message_at')
+            ->orderByDesc('conversations.id');
+    }
+
+    /** The position after a row: [pinned_at, last_message_at, id] as stored, url-safe base64 JSON. */
+    private static function cursorFor(Conversation $c): string
+    {
+        $pinned = $c->getRawOriginal('pinned_at');
+
+        return rtrim(strtr(base64_encode((string) json_encode([$pinned === null ? null : (string) $pinned, (string) $c->getRawOriginal('last_message_at'), $c->id])), '+/', '-_'), '=');
+    }
+
+    /** @return array{0: ?string, 1: string, 2: string}|null */
+    private static function decodeCursor(string $cursor): ?array
+    {
+        $json = base64_decode(strtr($cursor, '-_', '+/'), true);
+        $v = $json === false ? null : json_decode($json, true);
+        $date = '/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?$/';
+        if (! is_array($v) || count($v) !== 3 || ! array_is_list($v)
+            || ! ($v[0] === null || (is_string($v[0]) && preg_match($date, $v[0])))
+            || ! is_string($v[1]) || ! preg_match($date, $v[1])
+            || ! is_string($v[2]) || ! preg_match('/^[0-9a-fA-F-]{1,64}$/', $v[2])) {
+            return null;
+        }
+
+        return $v;
+    }
+
+    /** The inbox list with the member's filters, unordered. */
+    private function listQuery(array $q, User $user): Builder
+    {
         $query = Conversation::query()->accessibleBy($user)
             ->with(['contact', 'assignee:id,name', 'tags:tags.id,tags.name', 'teams:teams.id,teams.name'])
             ->whereNotNull('conversations.last_message_at')
@@ -187,7 +270,9 @@ class ConversationService
             ->addSelect(DB::raw('cp.pinned_at as pinned_at'));
 
         if (! empty($q['channel']) && ! in_array($q['channel'], ['all', 'calls'], true)) {
-            $query->where('conversations.channel', $q['channel']);
+            $q['channel'] === Conversation::WHATSAPP // chats from before there were other channels have none
+                ? $query->where(fn (Builder $w) => $w->whereNull('conversations.channel')->orWhere('conversations.channel', Conversation::WHATSAPP))
+                : $query->where('conversations.channel', $q['channel']);
         }
 
         $status = $q['status'] ?? 'all';
@@ -256,14 +341,7 @@ class ConversationService
             });
         }
 
-        $perPage = min(max((int) ($q['per_page'] ?? $q['perPage'] ?? 20), 1), 100);
-
-        return $query
-            ->orderByRaw('CASE WHEN cp.pinned_at IS NULL THEN 1 ELSE 0 END')
-            ->orderByDesc('cp.pinned_at')
-            ->orderByDesc('conversations.last_message_at')
-            ->orderByDesc('conversations.updated_at')
-            ->paginate($perPage, ['*'], 'page', max(1, (int) ($q['page'] ?? 1)));
+        return $query;
     }
 
     public function summary(User $user): array
@@ -278,9 +356,12 @@ class ConversationService
             'unread' => $base()->where('channel', $name)->where('unread_count', '>', 0)->count(),
         ];
 
+        $channels = collect(Conversation::CHANNELS)->map(fn ($label, $name) => $channel($name))->all();
+
         return [
             'all' => $all,
             'unread' => $unread,
+            'channel_tabs' => $this->channelTabs($user, $channels),
             'unassigned' => $base()->whereNull('assignee_id')->count(),
             'assigned' => $base()->whereNotNull('assignee_id')->count(),
             'mine' => $base()->where('assignee_id', $user->id)->count(),
@@ -291,8 +372,30 @@ class ConversationService
             'blocked' => Conversation::accessibleBy($user)->whereNotNull('last_message_at')->whereHas('contact', fn ($c) => $c->where('is_blocked', true))->count(),
             'channels' => [
                 'all' => ['total' => $all, 'unread' => $unread],
-            ] + collect(Conversation::CHANNELS)->map(fn ($label, $name) => $channel($name))->all(),
+            ] + $channels,
         ];
+    }
+
+    /**
+     * The channels the inbox offers as tabs: those the member may work on (ChannelAccess) that are set up in the
+     * workspace or already have chats the member can see.
+     *
+     * @param  array<string, array{total: int, unread: int}>  $counts
+     * @return string[]
+     */
+    private function channelTabs(User $user, array $counts): array
+    {
+        $keys = app(ChannelAccess::class)->restriction($user);
+        $allowed = fn (string $key) => $keys === null || in_array($key, $keys, true);
+        $connections = ChannelConnection::query()->get(['id', 'type'])
+            ->filter(fn (ChannelConnection $c) => $allowed($c->id))->pluck('type')->unique()->all();
+        $business = Business::query()->find(Tenant::id());
+
+        return array_values(array_filter(array_keys(Conversation::CHANNELS), fn (string $type) => ($counts[$type]['total'] ?? 0) > 0 || match ($type) {
+            Conversation::WHATSAPP => $allowed(ChannelAccess::WHATSAPP) && (bool) $business?->isChannelConnected(),
+            Conversation::WEBCHAT => $allowed(ChannelAccess::WEBCHAT) && ChatWidget::query()->exists(),
+            default => in_array($type, $connections, true),
+        }));
     }
 
     /** Wire format of a conversation row. */
@@ -321,6 +424,7 @@ class ConversationService
             'is_muted' => $contact->muted_at !== null,
             'source' => $contact->source,
             'allow_campaign' => (bool) $contact->allow_campaign,
+            'email_opted_out' => (bool) $contact->email_opted_out,
             'is_blocked' => (bool) $contact->is_blocked,
         ] : null;
         if ($contactData && $withContactDetail) {

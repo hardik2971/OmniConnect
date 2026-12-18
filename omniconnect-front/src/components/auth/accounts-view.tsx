@@ -82,7 +82,7 @@ export function AccountsView() {
           icon={<Building2 />}
           title="No workspaces to show"
           description="Sign in again to see the businesses you belong to."
-          action={<Link href="/signin" className="text-sm font-medium text-primary hover:underline">Back to sign in</Link>}
+          action={<Link href="/signin" className="text-sm font-medium text-primary hover:underline">{t("Back to sign in")}</Link>}
         />
       ) : (
         <ul className="space-y-2">

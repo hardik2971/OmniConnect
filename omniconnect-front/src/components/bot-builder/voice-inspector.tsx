@@ -12,6 +12,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { MENU_KEYS, menuOptions, rows, text, voiceSettings, type MenuOption, type VoiceNodeType } from "@/components/bot-builder/node-types"
 import { errorMessage } from "@/lib/http"
+import { T, useT } from "@/lib/i18n"
 
 type Data = Record<string, unknown>
 
@@ -36,6 +37,7 @@ function NumberField({ label, hint, value, min, max, onChange }: { label: string
 
 /** Settings of the voice steps in the inspector. */
 export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; kind: VoiceNodeType; data: Data; onChange: (patch: Data) => void }) {
+  const t = useT()
   const s = voiceSettings(data)
   const setS = (patch: Record<string, unknown>) => onChange({ voice_settings: { ...s, ...patch } })
   const voices = useQuery({ queryKey: ["phone", "voices"], queryFn: voiceBotsApi.voices, staleTime: Infinity })
@@ -49,7 +51,7 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
     setUploading(true)
     try {
       const r = await botApi.uploadMedia(flowId, file)
-      if (r.media_type !== "audio") throw new Error("Choose an MP3 or WAV file.")
+      if (r.media_type !== "audio") throw new Error(t("Choose an MP3 or WAV file."))
       onChange({ media_items: [{ bot_media_id: r.id, sys_filename: r.sys_filename, filename: r.filename, media_type: "audio", url: r.url }] })
     } catch (err) {
       toast.error(errorMessage(err))
@@ -65,12 +67,12 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
     <>
       {prompt && (
         <Field label={prompt} hint={WORDS_HINT}>
-          <Textarea aria-label={prompt} value={String(data.content_text ?? "")} onChange={(e) => onChange({ content_text: e.target.value })} className="min-h-[90px]" maxLength={2000} />
+          <Textarea aria-label={t(prompt)} value={String(data.content_text ?? "")} onChange={(e) => onChange({ content_text: e.target.value })} className="min-h-[90px]" maxLength={2000} />
         </Field>
       )}
       {prompt && (
         <Field label="Voice" hint="The flow's voice unless you pick another one for this step.">
-          <Select aria-label="Voice" value={text(s.voice)} onChange={(e) => setS({ voice: e.target.value || null })}>
+          <Select aria-label={t("Voice")} value={text(s.voice)} onChange={(e) => setS({ voice: e.target.value || null })}>
             <option value="">The flow&apos;s voice</option>
             {(voices.data ?? []).map((v) => (
               <option key={v.id} value={v.id}>
@@ -97,7 +99,7 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
               </div>
             )}
             <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-[10px] border border-border px-3 text-sm hover:bg-surface-2">
-              <Upload className="size-4" /> {uploading ? "Uploading…" : audio ? "Replace the file" : "Upload a file"}
+              <Upload className="size-4" /> {t(uploading ? "Uploading…" : audio ? "Replace the file" : "Upload a file")}
               <input
                 type="file"
                 hidden
@@ -120,7 +122,7 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
             {options.map((o, i) => (
               <div key={o.key} className="grid grid-cols-[72px_1fr_auto] gap-1.5">
                 <Select
-                  aria-label={`Key of option ${i + 1}`}
+                  aria-label={t("Key of option {n}", { n: i + 1 })}
                   className="h-9"
                   value={o.key}
                   onChange={(e) => setOptions(options.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))}
@@ -133,7 +135,7 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
                 </Select>
                 <Input
                   className="h-9"
-                  aria-label={`Name of option ${i + 1}`}
+                  aria-label={t("Name of option {n}", { n: i + 1 })}
                   maxLength={60}
                   placeholder="Sales"
                   value={o.label ?? ""}
@@ -184,7 +186,7 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
           <Field label="When nothing comes in" hint="Leave empty for a standard sentence.">
             <Input value={s.no_input_text ?? ""} maxLength={500} onChange={(e) => setS({ no_input_text: e.target.value })} placeholder="Sorry, I did not get that." />
           </Field>
-          <p className="text-xs text-muted">When the caller still doesn&apos;t answer, the call follows the other path, or ends with a goodbye if it isn&apos;t connected.</p>
+          <p className="text-xs text-muted">{t("When the caller still doesn't answer, the call follows the other path, or ends with a goodbye if it isn't connected.")}</p>
         </>
       )}
 
@@ -200,7 +202,7 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
             </Select>
           </Field>
           <NumberField label="Ring for (seconds)" value={s.dial_timeout ?? 25} min={5} max={60} onChange={(v) => setS({ dial_timeout: v })} />
-          <p className="text-xs text-muted">When nobody answers, the call follows the “Nobody answers” path, or ends with an apology.</p>
+          <p className="text-xs text-muted">{t("When nobody answers, the call follows the “Nobody answers” path, or ends with an apology.")}</p>
         </>
       )}
 
@@ -208,10 +210,10 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
         <>
           <NumberField label="Longest message (seconds)" value={s.max_length ?? 120} min={5} max={600} onChange={(v) => setS({ max_length: v })} />
           <label className="flex items-center justify-between gap-3 text-sm">
-            Play a beep first
-            <Switch checked={s.beep !== false} onCheckedChange={(v) => setS({ beep: v })} label="Play a beep first" />
+            {t("Play a beep first")}
+            <Switch checked={s.beep !== false} onCheckedChange={(v) => setS({ beep: v })} label={t("Play a beep first")} />
           </label>
-          <p className="text-xs text-muted">The message is saved with the call. Listen to it under Calling, Calls.</p>
+          <p className="text-xs text-muted">{t("The message is saved with the call. Listen to it under Calling, Calls.")}</p>
         </>
       )}
 
@@ -228,17 +230,17 @@ export function VoiceFields({ flowId, kind, data, onChange }: { flowId: string; 
               ))}
             </Select>
           </Field>
-          <p className="text-xs text-muted">The flow ends here. The voice bot greets the caller and holds the rest of the call.</p>
+          <p className="text-xs text-muted">{t("The flow ends here. The voice bot greets the caller and holds the rest of the call.")}</p>
         </>
       )}
 
       {kind === "voice_hours" && (
         <p className="text-sm text-muted">
-          Follows the open or the closed path by your{" "}
+          <T>Follows the open or the closed path by your</T>{" "}
           <Link href="/settings/business-hours" className="font-medium text-primary underline">
-            business hours
+            <T>business hours</T>
           </Link>
-          . Without business hours switched on, you count as open.
+          <T>. Without business hours switched on, you count as open.</T>
         </p>
       )}
     </>

@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/shared/page-header"
 import { ConnectorsNav, StatusCode } from "@/components/connectors/connectors-nav"
 import { connectorApiApi, type ApiLog } from "@/api/connectors.api"
 import { useList } from "@/hooks/use-list"
+import { T, useT } from "@/lib/i18n"
 import { formatDate } from "@/lib/utils"
 
 const pretty = (v: unknown) => (v == null || v === "" ? "" : typeof v === "string" ? v : JSON.stringify(v, null, 2))
@@ -18,20 +19,21 @@ const pretty = (v: unknown) => (v == null || v === "" ? "" : typeof v === "strin
 function LogDetails({ log }: { log: ApiLog }) {
   const body = pretty(log.request_body)
   const response = pretty(log.response_summary)
+  const t = useT()
   return (
     <div className="space-y-4 text-sm">
       <dl className="grid grid-cols-[110px_1fr] gap-y-2">
-        <dt className="text-muted">Status</dt>
+        <dt className="text-muted"><T>Status</T></dt>
         <dd>
           <StatusCode code={log.status_code} />
         </dd>
-        <dt className="text-muted">Token</dt>
+        <dt className="text-muted"><T>Token</T></dt>
         <dd>{log.token_name ?? "—"}</dd>
-        <dt className="text-muted">Time taken</dt>
+        <dt className="text-muted"><T>Time taken</T></dt>
         <dd>{log.response_time_ms != null ? `${log.response_time_ms} ms` : "—"}</dd>
-        <dt className="text-muted">IP address</dt>
+        <dt className="text-muted"><T>IP address</T></dt>
         <dd className="font-mono text-xs">{log.ip_address ?? "—"}</dd>
-        <dt className="text-muted">Client</dt>
+        <dt className="text-muted"><T>Client</T></dt>
         <dd className="break-words">{log.user_agent ?? "—"}</dd>
       </dl>
       {log.error_message && <p className="rounded-lg bg-danger-soft px-3 py-2 text-danger">{log.error_message}</p>}
@@ -40,8 +42,8 @@ function LogDetails({ log }: { log: ApiLog }) {
         ["Response", response],
       ].map(([title, text]) => (
         <div key={title}>
-          <p className="mb-1.5 text-[13px] font-medium">{title}</p>
-          <pre className="scrollbar-thin max-h-60 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-3 font-mono text-xs">{text || "Nothing was recorded."}</pre>
+          <p className="mb-1.5 text-[13px] font-medium">{t(title)}</p>
+          <pre className="scrollbar-thin max-h-60 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-3 font-mono text-xs">{text || t("Nothing was recorded.")}</pre>
         </div>
       ))}
     </div>
@@ -49,6 +51,7 @@ function LogDetails({ log }: { log: ApiLog }) {
 }
 
 export function ApiLogsView() {
+  const t = useT()
   const [status, setStatus] = useState("")
   const [tokenId, setTokenId] = useState("")
   const [open, setOpen] = useState<ApiLog | null>(null)
@@ -95,15 +98,15 @@ export function ApiLogsView() {
         onRowClick={setOpen}
         toolbar={
           <div className="flex flex-wrap gap-2">
-            <Select aria-label="API token" value={tokenId} onChange={(e) => setTokenId(e.target.value)} className="h-9 w-48">
+            <Select aria-label={t("API token")} value={tokenId} onChange={(e) => setTokenId(e.target.value)} className="h-9 w-48">
               <option value="">All tokens</option>
-              {(tokens.data?.items ?? []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
+              {(tokens.data?.items ?? []).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
                 </option>
               ))}
             </Select>
-            <Select aria-label="Result" value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-36">
+            <Select aria-label={t("Result")} value={status} onChange={(e) => { setStatus(e.target.value); list.setPage(1) }} className="h-9 w-36">
               <option value="">All results</option>
               <option value="success">Successful</option>
               <option value="error">Failed</option>

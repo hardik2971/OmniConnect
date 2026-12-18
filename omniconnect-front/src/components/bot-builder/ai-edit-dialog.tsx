@@ -9,11 +9,13 @@ import { Dialog } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/input"
 import { AI_NOT_CONFIGURED, isAiUnavailable } from "@/hooks/use-ai-status"
 import { errorMessage } from "@/lib/http"
+import { useT } from "@/lib/i18n"
 
 const IDEAS = ["Ask for the email address before ending", "Add an option to talk to a person", "Make every message shorter and friendlier"]
 
 /** Describe a change; the AI returns the whole chatbot with it. The caller puts it on the canvas as one undoable step. */
 export function AiEditDialog({ open, onClose, graph, onChanged }: { open: boolean; onClose: () => void; graph: () => BotGraph; onChanged: (flow: GeneratedFlow) => void }) {
+  const t = useT()
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const run = async () => {
@@ -51,11 +53,11 @@ export function AiEditDialog({ open, onClose, graph, onChanged }: { open: boolea
       }
     >
       <div className="space-y-3">
-        <Textarea value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} className="min-h-[110px]" aria-label="What to change" placeholder="After the customer picks Support, ask for the order number and mark the chat pending." data-autofocus />
+        <Textarea value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} className="min-h-[110px]" aria-label={t("What to change")} placeholder="After the customer picks Support, ask for the order number and mark the chat pending." data-autofocus />
         <div className="flex flex-wrap gap-1.5">
           {IDEAS.map((s) => (
-            <button key={s} type="button" onClick={() => setText(s)} className="rounded-full border border-border px-3 py-1 text-[13px] text-muted hover:border-primary/40 hover:text-fg">
-              {s}
+            <button key={s} type="button" onClick={() => setText(t(s))} className="rounded-full border border-border px-3 py-1 text-[13px] text-muted hover:border-primary/40 hover:text-fg">
+              {t(s)}
             </button>
           ))}
         </div>

@@ -15,10 +15,12 @@ import { ApiError, errorMessage } from "@/lib/http"
 import { browserTimezone, timezoneOptions } from "@/lib/timezones"
 import { cn } from "@/lib/utils"
 import { addDays, addMonths, dateIn, formatDay, formatTimeIn, monthGrid } from "@/lib/zoned"
+import { T, useT } from "@/lib/i18n"
 
 /** Public booking page (`/book?l=<slug>`): pick a day, a time, then leave your details. */
 export function PublicBookingView() {
   const slug = useSearchParams().get("l") ?? ""
+  const tr = useT()
   const [zone, setZone] = useState(browserTimezone)
   const today = dateIn(new Date(), zone)
   const [month, setMonth] = useState(today)
@@ -58,7 +60,7 @@ export function PublicBookingView() {
         </div>
         <h1 className="mt-3 text-2xl font-semibold">{info.name}</h1>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-muted">
-          <Clock className="size-4" /> {info.duration_minutes} minutes
+          <Clock className="size-4" /> {tr("{n} minutes", { n: info.duration_minutes })}
         </p>
         {info.description && <p className="mt-2 max-w-2xl whitespace-pre-line text-sm">{info.description}</p>}
       </header>
@@ -68,12 +70,12 @@ export function PublicBookingView() {
           <span className="flex size-14 items-center justify-center rounded-2xl bg-success-soft text-success">
             <CalendarCheck className="size-7" />
           </span>
-          <h2 className="text-xl font-semibold">You&apos;re booked</h2>
+          <h2 className="text-xl font-semibold">{tr("You're booked")}</h2>
           <p className="text-sm">
             {formatDay(dateIn(done.starts_at, zone), { weekday: "long", month: "long", day: "numeric", year: "numeric" })}, {formatTimeIn(done.starts_at, zone)} ({zone.replace(/_/g, " ")})
-            {done.staff_name ? ` with ${done.staff_name}` : ""}
+            {done.staff_name ? ` ${tr("with {name}", { name: done.staff_name })}` : ""}
           </p>
-          <p className="max-w-sm text-sm text-muted">Keep a note of the time. To change it, contact {info.business_name}.</p>
+          <p className="max-w-sm text-sm text-muted">{tr("Keep a note of the time. To change it, contact {business}.", { business: info.business_name })}</p>
         </div>
       ) : slot ? (
         <DetailsForm
@@ -115,7 +117,7 @@ export function PublicBookingView() {
                         type="button"
                         disabled={!open}
                         aria-pressed={d === day}
-                        aria-label={`${formatDay(d, { weekday: "long", month: "long", day: "numeric" })}${open ? "" : ", no free times"}`}
+                        aria-label={`${formatDay(d, { weekday: "long", month: "long", day: "numeric" })}${open ? "" : `, ${tr("no free times")}`}`}
                         onClick={() => setDay(d)}
                         className={cn(
                           "aspect-square w-full max-w-12 rounded-full text-sm tabular-nums transition-colors",
@@ -131,7 +133,7 @@ export function PublicBookingView() {
             </div>
             <label className="mt-5 flex items-center gap-2 text-sm text-muted">
               <Globe className="size-4 shrink-0" />
-              <span className="sr-only">Timezone</span>
+              <span className="sr-only">{tr("Timezone")}</span>
               <Select
                 value={zone}
                 onChange={(e) => {
@@ -167,7 +169,7 @@ export function PublicBookingView() {
                 </ul>
               </>
             ) : (
-              <p className="py-8 text-center text-sm text-muted">No free times this month. Try the next one.</p>
+              <p className="py-8 text-center text-sm text-muted">{tr("No free times this month. Try the next one.")}</p>
             )}
           </div>
         </div>
@@ -194,6 +196,7 @@ function DetailsForm({
   const [form, setForm] = useState({ name: "", country_code: "", phone: "", email: "", notes: "" })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const t = useT()
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
   const submit = async (e: React.FormEvent) => {
@@ -226,14 +229,14 @@ function DetailsForm({
   return (
     <form onSubmit={submit} noValidate className="mx-auto max-w-xl space-y-4 p-5 sm:p-6">
       <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" /> Choose another time
+        <ArrowLeft className="size-4" /> <T>Choose another time</T>
       </button>
       <p className="rounded-xl bg-primary-soft px-4 py-3 text-sm font-medium text-primary-strong">
         {formatDay(dateIn(slot, zone), { weekday: "long", month: "long", day: "numeric" })}, {formatTimeIn(slot, zone)}
       </p>
       {errors.starts_at && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-          <span className="flex-1">{errors.starts_at}</span>
+          <span className="flex-1">{t(errors.starts_at)}</span>
           <Button size="sm" variant="outline" onClick={onTaken}>
             See free times
           </Button>
@@ -241,7 +244,7 @@ function DetailsForm({
       )}
       {errors.form && (
         <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-          {errors.form}
+          {t(errors.form)}
         </p>
       )}
       <Field label="Your name" required htmlFor="bk-name" error={errors.name}>
