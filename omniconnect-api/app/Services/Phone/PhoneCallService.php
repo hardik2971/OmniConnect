@@ -20,7 +20,7 @@ class PhoneCallService
 {
     private const MAX_SILENCES = 2;
 
-    public function __construct(private PhoneAgent $agent, private VoiceCampaignService $campaigns) {}
+    public function __construct(private PhoneAgent $agent, private VoiceCampaignService $campaigns, private VoiceFlowRunner $flows) {}
 
     /** Somebody calls the number. */
     public function incoming(PhoneLine $line, array $p): string
@@ -30,6 +30,16 @@ class PhoneCallService
         $contact = strlen($digits) >= 8 ? Contact::where('wa_id', $digits)->first() : null;
         if ($contact?->is_blocked) {
             return self::xml('<Reject/>');
+        }
+        // A line linked to a live voice flow is answered by the flow; every other line as before.
+        $flow = $line->bot_flow_id ? $line->flow : null;
+        if ($flow?->is_active && $flow->isVoice()) {
+            $call = PhoneCall::firstOrCreate(['external_id' => (string) ($p['CallSid'] ?? '')], [
+                'phone_line_id' => $line->id, 'bot_flow_id' => $flow->id, 'contact_id' => $contact?->id, 'direction' => 'inbound',
+                'from_number' => mb_substr($from !== '' ? $from : 'unknown', 0, 24), 'to_number' => $line->number, 'status' => 'in_progress', 'answered_at' => now(),
+            ]);
+
+            return $this->flows->start($line, $call, $flow, $this->record($line, $call));
         }
         $bot = $line->bot;
         // Twilio can ask twice about the same call.
@@ -66,6 +76,23 @@ class PhoneCallService
         $call->update(['status' => 'in_progress', 'answered_at' => $call->answered_at ?? now()]);
 
         return $this->open($line, $call, $campaign?->opening ?: $call->bot->greeting);
+    }
+
+    /** A voice flow hands the call to a voice bot: it greets the caller and holds the rest of the call. Returns TwiML without <Response>. */
+    public function handOver(PhoneLine $line, PhoneCall $call, VoiceBot $bot): string
+    {
+        $call->update(['voice_bot_id' => $bot->id, 'silences' => 0]);
+        $call->setRelation('bot', $bot);
+        $text = $this->words($bot->greeting, $call);
+        $this->write($call, 'bot', $text);
+
+        return self::inner($this->listen($line, $call, $text));
+    }
+
+    /** The TwiML inside <Response>. */
+    private static function inner(string $xml): string
+    {
+        return (string) preg_replace(['#^<\?xml[^>]*\?><Response>#', '#</Response>$#'], '', $xml);
     }
 
     private function open(PhoneLine $line, PhoneCall $call, string $greeting): string

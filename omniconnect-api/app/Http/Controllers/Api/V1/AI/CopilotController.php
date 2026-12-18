@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Api\V1\AI;
 use App\Exceptions\AiProviderKeyException;
 use App\Exceptions\ServiceUnavailableException;
 use App\Http\Controllers\Controller;
+use App\Models\CopilotAction;
 use App\Models\CopilotThread;
 use App\Services\AI\AiAgentException;
 use App\Services\AI\ClaudeClient;
+use App\Services\AI\Copilot\CopilotActionException;
+use App\Services\AI\Copilot\CopilotActionRunner;
 use App\Services\AI\CopilotService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -26,7 +29,7 @@ class CopilotController extends Controller
 
     public function show(Request $request, string $id): JsonResponse
     {
-        return ApiResponse::success($this->format($this->mine($request)->with('messages')->findOrFail($id)));
+        return ApiResponse::success($this->format($this->mine($request)->with('messages.actions')->findOrFail($id)));
     }
 
     public function ask(Request $request, CopilotService $copilot, ClaudeClient $claude): JsonResponse
@@ -54,9 +57,36 @@ class CopilotController extends Controller
         return ApiResponse::success($this->format($thread), 'Answered');
     }
 
+    /** Carries out a suggested change. Pressing it again gives back the first result. */
+    public function confirm(Request $request, CopilotActionRunner $runner, string $id): JsonResponse
+    {
+        try {
+            $action = $runner->confirm($this->myAction($request, $id), $request->user(), (array) $request->attributes->get('roles', []));
+        } catch (CopilotActionException $e) {
+            return ApiResponse::error($e->getMessage(), $e->status);
+        }
+
+        return ApiResponse::success(CopilotActionRunner::format($action), $action->status === CopilotAction::CONFIRMED ? 'Done' : ($action->error ?? 'Not done'));
+    }
+
+    public function cancel(Request $request, CopilotActionRunner $runner, string $id): JsonResponse
+    {
+        return ApiResponse::success(CopilotActionRunner::format($runner->cancel($this->myAction($request, $id))), 'Cancelled');
+    }
+
+    /** Only the person the change was suggested to can answer it (their chats are private). */
+    private function myAction(Request $request, string $id): CopilotAction
+    {
+        return CopilotAction::query()->where('user_id', $request->user()->id)->findOrFail($id);
+    }
+
     public function destroy(Request $request, string $id): JsonResponse
     {
-        $this->mine($request)->findOrFail($id)->delete();
+        $thread = $this->mine($request)->findOrFail($id);
+        // The record of what was done stays; what was only suggested can no longer be confirmed.
+        CopilotAction::query()->where('copilot_thread_id', $thread->id)->where('status', CopilotAction::PROPOSED)
+            ->update(['status' => CopilotAction::CANCELLED, 'decided_at' => now()]);
+        $thread->delete();
 
         return ApiResponse::success(null, 'Chat deleted');
     }
@@ -79,6 +109,7 @@ class CopilotController extends Controller
             'content' => $m->content,
             'links' => $m->data['links'] ?? [],
             'chatbot' => $m->data['chatbot'] ?? null,
+            'actions' => $m->relationLoaded('actions') ? $m->actions->map(fn (CopilotAction $a) => CopilotActionRunner::format($a))->all() : [],
             'created_at' => $m->created_at?->toIso8601String(),
         ])->all()];
     }

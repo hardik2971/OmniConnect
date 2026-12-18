@@ -2,11 +2,27 @@
 
 namespace App\Models;
 
-/** A saved reply. With auto_reply on, a customer message matching its keywords is answered with it. */
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * A saved reply. With auto_reply on, a customer message matching its keywords is answered with it.
+ * It may carry one file (media_id: image, video or document) that is sent with the text.
+ */
 class CannedResponse extends TenantModel
 {
     /** Placeholders a saved reply may use; the platform composer fills the same ones. */
     public const VARIABLES = ['name', 'first_name', 'phone', 'email', 'business_name'];
+
+    /** Kinds of file a reply may carry (MediaUpload::media_type). */
+    public const MEDIA_TYPES = ['image', 'video', 'document'];
+
+    /** Longest text WhatsApp shows as a file's caption; longer text goes in its own message after the file. */
+    public const CAPTION_LIMIT = 1024;
+
+    public function media(): BelongsTo
+    {
+        return $this->belongsTo(MediaUpload::class, 'media_id');
+    }
 
     protected $attributes = ['match_type' => 'contains', 'auto_reply' => false, 'is_active' => true, 'usage_count' => 0];
 

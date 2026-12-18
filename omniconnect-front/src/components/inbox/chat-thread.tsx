@@ -29,7 +29,7 @@ import { cn, downloadBlob, uid } from "@/lib/utils"
 import { onRealtime } from "@/providers/realtime"
 import { useAuthStore } from "@/store/auth-store"
 import type { Paginated } from "@/types/api"
-import type { Conversation, Message } from "@/types/models"
+import type { Conversation, Message, UploadedMedia } from "@/types/models"
 
 type Pages = InfiniteData<Paginated<Message>, number>
 
@@ -181,6 +181,25 @@ export function ChatThread({
     } catch (e) {
       toast.error(errorMessage(e))
     }
+  }
+
+  /** A file already stored (a canned response's), with an optional caption. */
+  const sendMedia = (media: UploadedMedia, caption?: string, extra?: { subject?: string }) => {
+    const kind = media.media_type === "image" || media.media_type === "video" || media.media_type === "audio" ? media.media_type : "document"
+    const file = { url: media.url, mime_type: media.mime_type ?? undefined, file_name: media.file_name ?? undefined }
+    const m = { ...base(kind, caption ?? null), media: { ...file, caption: caption ?? null } }
+    stickToBottom.current = true
+    void sendBody(
+      {
+        type: kind,
+        media: { id: media.id, ...file, ...(caption ? { caption } : {}) },
+        reply_to_id: replyTo?.id ?? null,
+        client_message_id: m.client_message_id!,
+        ...(extra?.subject ? { subject: extra.subject } : {}),
+      },
+      m,
+    )
+    setReplyTo(null)
   }
 
   const retry = async (m: Message) => {
@@ -435,6 +454,7 @@ export function ChatThread({
         onCancelReply={() => setReplyTo(null)}
         onSendText={sendText}
         onSendFile={sendFile}
+        onSendMedia={sendMedia}
         onOpenTemplates={() => setTemplatesOpen(true)}
         onShare={setSharing}
         insert={insert}

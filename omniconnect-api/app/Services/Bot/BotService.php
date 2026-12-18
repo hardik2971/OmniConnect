@@ -9,6 +9,8 @@ use App\Models\BotMedia;
 use App\Models\BotNode;
 use App\Models\Conversation;
 use App\Models\ConversationBotSession;
+use App\Models\PhoneLine;
+use App\Services\Phone\VoiceFlow;
 use App\Support\Tenant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -161,6 +163,7 @@ class BotService
             'trigger_type' => $data['trigger_type'] ?? 'keyword',
             'trigger_keywords' => $this->cleanKeywords($data['trigger_keywords'] ?? null),
             'trigger_match' => $data['trigger_match'] ?? 'exact',
+            'voice' => $data['voice'] ?? null,
             'is_active' => false,
             'created_by' => $userId,
         ]);
@@ -174,7 +177,7 @@ class BotService
         if (isset($data['name'])) {
             $data['name'] = trim($data['name']);
         }
-        $flow->fill(array_intersect_key($data, array_flip(['name', 'description', 'trigger_type', 'trigger_keywords', 'trigger_match', 'is_active'])))->save();
+        $flow->fill(array_intersect_key($data, array_flip(['name', 'description', 'trigger_type', 'trigger_keywords', 'trigger_match', 'voice', 'is_active'])))->save();
 
         return $flow;
     }
@@ -187,7 +190,8 @@ class BotService
      */
     public function liveProblems(BotFlow $flow): array
     {
-        return $this->graphProblems($flow, BotNode::where('flow_id', $flow->id)->orderBy('created_at')->get());
+        return $this->graphProblems($flow, BotNode::where('flow_id', $flow->id)->orderBy('created_at')->get(),
+            BotEdge::where('flow_id', $flow->id)->get(['source_node_id', 'condition_value'])->map(fn (BotEdge $e) => $e->only(['source_node_id', 'condition_value'])));
     }
 
     /**
@@ -207,14 +211,23 @@ class BotService
 
     /**
      * @param  Collection<int, BotNode>  $nodes
+     * @param  Collection<int, array{source_node_id: string, condition_value: ?string}>|null  $edges  needed for the branch checks of voice steps
      * @return list<string>
      */
-    public function graphProblems(BotFlow $flow, Collection $nodes): array
+    public function graphProblems(BotFlow $flow, Collection $nodes, ?Collection $edges = null): array
     {
         if ($nodes->isEmpty()) {
             return ['Add at least one step and connect it to Start.'];
         }
         $problems = [];
+        foreach ($nodes->reject(fn (BotNode $n) => VoiceFlow::fits((string) $n->node_type, $flow->isVoice()))->unique('node_type') as $n) {
+            $problems[] = $flow->isVoice()
+                ? 'The "'.(trim((string) $n->label) ?: VoiceFlow::label((string) $n->node_type)).'" step can\'t be used on a phone call.'
+                : 'The "'.(trim((string) $n->label) ?: VoiceFlow::label((string) $n->node_type)).'" step works only in voice flows.';
+        }
+        if ($flow->isVoice()) {
+            array_push($problems, ...VoiceFlow::problems($nodes, collect($edges ?? [])));
+        }
         if (! $nodes->contains(fn (BotNode $n) => $n->is_start_node)) {
             $problems[] = 'Connect a step to Start.';
         } elseif ($flow->trigger_type === 'checkout_abandoned' && $nodes->first(fn (BotNode $n) => $n->is_start_node)->node_type !== 'template') {
@@ -257,6 +270,25 @@ class BotService
         }
 
         return $problems;
+    }
+
+    /**
+     * The phone lines a voice flow answers. Lines added here stop using their voice bot; lines taken off
+     * are answered by nobody until someone picks a voice bot or a flow for them again.
+     *
+     * @param  list<string>  $lineIds
+     */
+    public function linkPhoneLines(BotFlow $flow, array $lineIds): array
+    {
+        if (! $flow->isVoice()) {
+            throw new \DomainException('Only a voice flow can answer phone lines.');
+        }
+        DB::transaction(function () use ($flow, $lineIds) {
+            PhoneLine::where('bot_flow_id', $flow->id)->whereNotIn('id', $lineIds)->update(['bot_flow_id' => null]);
+            PhoneLine::whereIn('id', $lineIds)->where('status', PhoneLine::CONNECTED)->update(['bot_flow_id' => $flow->id, 'voice_bot_id' => null]);
+        });
+
+        return $this->find($flow->id);
     }
 
     /** Deletes the flow; sessions, nodes, edges and media rows cascade. Media files are removed too. */
@@ -400,6 +432,7 @@ class BotService
                     'trigger_type' => $source->trigger_type,
                     'trigger_keywords' => null, // keywords stay with the original so both don't fire
                     'trigger_match' => $source->trigger_match,
+                    'voice' => $source->voice,
                     'is_active' => false, // a copy is a draft until someone turns it on
                     'created_by' => $userId ?? $source->created_by,
                 ]);
@@ -481,6 +514,9 @@ class BotService
     /** Start the flow on a conversation (restarting any current session). */
     public function triggerForConversation(BotFlow $flow, Conversation $conversation): array
     {
+        if ($flow->isVoice()) {
+            throw new \DomainException('This is a voice flow. It answers phone calls and can\'t run on a chat.');
+        }
         if (! BotNode::where('flow_id', $flow->id)->exists()) {
             throw new \DomainException('This flow has no nodes. Add a start node in the bot builder.');
         }
@@ -494,8 +530,12 @@ class BotService
 
     public function transform(BotFlow $flow): array
     {
-        $data = $flow->only(['id', 'business_id', 'created_by', 'name', 'description', 'trigger_type', 'trigger_keywords', 'trigger_match', 'is_active', 'created_at', 'updated_at']);
+        $data = $flow->only(['id', 'business_id', 'created_by', 'name', 'description', 'trigger_type', 'trigger_keywords', 'trigger_match', 'voice', 'is_active', 'created_at', 'updated_at']);
         $data['has_draft'] = $flow->draft_updated_at !== null;
+        if ($flow->isVoice()) {
+            $data['phone_lines'] = PhoneLine::where('bot_flow_id', $flow->id)->where('status', PhoneLine::CONNECTED)->orderBy('created_at')->get(['id', 'name', 'number'])
+                ->map(fn (PhoneLine $l) => $l->only(['id', 'name', 'number']))->all();
+        }
         if ($flow->relationLoaded('nodes')) {
             $data['nodes'] = $flow->nodes->map(function (BotNode $node) {
                 $row = ['id' => $node->id] + $node->only(BotNode::ATTRIBUTES);

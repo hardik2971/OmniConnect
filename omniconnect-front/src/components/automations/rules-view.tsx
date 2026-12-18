@@ -396,7 +396,7 @@ function ActionEditor({ action, config, set, open, trigger }: { action: string; 
       return (
         <Select aria-label="Chatbot" value={str(config.flow_id)} onChange={(e) => set({ flow_id: e.target.value })}>
           <option value="">Choose a chatbot</option>
-          {opts(bots.data?.items)}
+          {opts(bots.data?.items.filter((b) => b.trigger_type !== "phone_call"))}
         </Select>
       )
     case "start-ai-agent":

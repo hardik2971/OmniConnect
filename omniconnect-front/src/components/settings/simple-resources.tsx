@@ -8,7 +8,8 @@ import { PageHeader } from "@/components/shared/page-header"
 import { cannedResponsesApi } from "@/api/inbox.api"
 import { contactSourcesApi, tagsApi } from "@/api/contacts.api"
 import { formatDate, formatNumber, hueFor } from "@/lib/utils"
-import type { CannedResponse, Tag } from "@/types/models"
+import { AttachmentChip } from "@/components/shared/media-field"
+import type { CannedResponse, Tag, UploadedMedia } from "@/types/models"
 
 export function CannedResponsesView() {
   const [status, setStatus] = useState("")
@@ -29,10 +30,13 @@ export function CannedResponsesView() {
           </Select>
         }
         formSize="lg"
+        toForm={(r) => ({ ...r, media_id: r.media ?? null })}
+        toBody={(v) => ({ ...v, media_id: (v.media_id as UploadedMedia | null)?.id ?? null })}
         fields={[
           { name: "title", label: "Title", required: true },
           { name: "shortcut", label: "Shortcut", placeholder: "thanks", hint: "Letters, numbers and dashes." },
           { name: "body", label: "Message", type: "textarea", required: true, hint: "Fill in details with {{name}}, {{first_name}}, {{phone}}, {{email}} or {{business_name}}." },
+          { name: "media_id", label: "File", type: "file", folder: "canned", full: true, hint: "Optional. Sent with the message: an image (JPG or PNG, up to 5 MB), a video (MP4, up to 16 MB) or a document such as a PDF." },
           { name: "is_active", label: "Active", type: "switch", defaultValue: true },
           { name: "auto_reply", label: "Reply automatically", type: "switch", hint: "Only when no person, chatbot, AI agent or rule is handling the chat." },
           { name: "trigger_keywords", label: "Words that trigger it", type: "chips", placeholder: "opening hours, timings", showWhen: (v) => !!v.auto_reply },
@@ -54,7 +58,17 @@ export function CannedResponsesView() {
         columns={[
           { key: "title", header: "Title", sortable: true, cell: (r) => <span className="font-medium">{r.title}</span> },
           { key: "shortcut", header: "Shortcut", cell: (r) => (r.shortcut ? <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs">/{r.shortcut}</code> : <span className="text-muted">—</span>) },
-          { key: "body", header: "Message", hideOnMobile: true, cell: (r) => <p className="line-clamp-2 max-w-md text-muted">{r.body}</p> },
+          {
+            key: "body",
+            header: "Message",
+            hideOnMobile: true,
+            cell: (r) => (
+              <div className="max-w-md space-y-1">
+                <p className="line-clamp-2 text-muted">{r.body}</p>
+                {r.media && <AttachmentChip media={r.media} />}
+              </div>
+            ),
+          },
           {
             key: "auto_reply",
             header: "Automatic reply",

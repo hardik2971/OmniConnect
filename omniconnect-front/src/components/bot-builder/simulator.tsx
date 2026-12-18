@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { GitBranch, Info, Play, RotateCcw, Send, Zap } from "lucide-react"
+import { GitBranch, Info, Phone, Play, RotateCcw, Send, Zap } from "lucide-react"
 import { toast } from "sonner"
 import { botApi, type BotGraph, type Simulation, type SimulationStep } from "@/api/automations.api"
 import { ContactPicker } from "@/components/crm/crm-shared"
@@ -14,9 +14,10 @@ type Line = { from: "customer"; text: string } | ({ from: "bot" } & SimulationSt
 
 const ICONS = { action: Zap, branch: GitBranch, note: Info }
 const ENDINGS = { completed: "The chatbot ends here.", handed_off: "The AI agent takes over here." }
+const CALL_ENDINGS = { completed: "The call ends here.", handed_off: "The voice bot takes over the call here." }
 
-/** Walk through the chatbot as it is on the canvas. Nothing is sent or saved. */
-export function Simulator({ flowId, graph, onVisited }: { flowId: string; graph: () => BotGraph; onVisited: (ids: string[]) => void }) {
+/** Walk through the chatbot as it is on the canvas. Nothing is sent or saved. A voice flow shows what would be said and takes typed keys. */
+export function Simulator({ flowId, graph, onVisited, voice = false }: { flowId: string; graph: () => BotGraph; onVisited: (ids: string[]) => void; voice?: boolean }) {
   const [contact, setContact] = useState<{ id: string; name: string } | null>(null)
   const [message, setMessage] = useState("")
   const [lines, setLines] = useState<Line[]>([])
@@ -52,7 +53,8 @@ export function Simulator({ flowId, graph, onVisited }: { flowId: string; graph:
   }
 
   const waiting = run?.waiting ?? null
-  const canType = !run || waiting?.kind === "reply"
+  const canType = voice ? waiting?.kind === "reply" || waiting?.kind === "keys" : !run || waiting?.kind === "reply"
+  const keys = waiting?.kind === "keys"
   const variables = Object.entries(run?.variables ?? {})
 
   return (
@@ -60,7 +62,7 @@ export function Simulator({ flowId, graph, onVisited }: { flowId: string; graph:
       <div className="flex items-start gap-2">
         <div className="flex-1">
           <p className="font-display text-lg font-semibold">Dry run</p>
-          <p className="text-[13px] text-muted">Answer as a customer would. Nothing is sent, saved or paid.</p>
+          <p className="text-[13px] text-muted">{voice ? "Call in as a caller would: read what is said and type the keys. Nothing is dialled or saved." : "Answer as a customer would. Nothing is sent, saved or paid."}</p>
         </div>
         {run && (
           <Button variant="ghost" size="sm" onClick={restart}>
@@ -74,12 +76,20 @@ export function Simulator({ flowId, graph, onVisited }: { flowId: string; graph:
         </Field>
       )}
       <div className="chat-wall scrollbar-thin flex min-h-[220px] flex-1 flex-col gap-2 overflow-y-auto rounded-xl p-3" aria-live="polite">
-        {lines.length === 0 && (
-          <p className="m-auto flex flex-col items-center gap-2 text-center text-sm text-muted">
-            <Play className="size-6 text-accent" />
-            Write the first message to begin.
-          </p>
-        )}
+        {lines.length === 0 &&
+          (voice ? (
+            <div className="m-auto flex flex-col items-center gap-2 text-center text-sm text-muted">
+              <Phone className="size-6 text-accent" />
+              <Button size="sm" loading={busy} onClick={() => void send({})}>
+                Start the call
+              </Button>
+            </div>
+          ) : (
+            <p className="m-auto flex flex-col items-center gap-2 text-center text-sm text-muted">
+              <Play className="size-6 text-accent" />
+              Write the first message to begin.
+            </p>
+          ))}
         {lines.map((l, i) => {
           if (l.from === "customer")
             return (
@@ -104,7 +114,7 @@ export function Simulator({ flowId, graph, onVisited }: { flowId: string; graph:
         })}
         {run && !waiting && (
           <p className={cn("self-center text-center text-xs", run.status === "error" ? "text-danger" : "text-muted")}>
-            {run.error ?? ENDINGS[run.status as keyof typeof ENDINGS]}
+            {run.error ?? (voice ? CALL_ENDINGS : ENDINGS)[run.status as keyof typeof ENDINGS]}
           </p>
         )}
         <div ref={end} />
@@ -112,6 +122,7 @@ export function Simulator({ flowId, graph, onVisited }: { flowId: string; graph:
       {waiting && waiting.options.length > 0 && (
         <div className="space-y-1.5">
           {waiting.kind === "outcome" && <p className="text-xs text-muted">What happens next?</p>}
+          {keys && <p className="text-xs text-muted">Press a key</p>}
           <div className="flex flex-wrap gap-1.5">
             {waiting.options.map((o) => (
               <button
@@ -135,7 +146,14 @@ export function Simulator({ flowId, graph, onVisited }: { flowId: string; graph:
             if (message.trim() && !busy) void send({ message: message.trim() })
           }}
         >
-          <Input value={message} maxLength={1000} onChange={(e) => setMessage(e.target.value)} placeholder={run ? "Reply as the customer" : "Hi, what does it cost?"} aria-label="Customer message" />
+          <Input
+            value={message}
+            maxLength={1000}
+            inputMode={keys ? "tel" : undefined}
+            onChange={(e) => setMessage(keys ? e.target.value.replace(/[^0-9*#]/g, "") : e.target.value)}
+            placeholder={keys ? "Keys, e.g. 1 or 1234#" : voice ? "What the caller says" : run ? "Reply as the customer" : "Hi, what does it cost?"}
+            aria-label={voice ? "Caller input" : "Customer message"}
+          />
           <Button type="submit" size="icon" aria-label="Send" loading={busy} disabled={!message.trim()}>
             <Send />
           </Button>

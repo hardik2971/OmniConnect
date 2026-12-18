@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1\Inbox;
 
 use App\Http\Controllers\Api\V1\Materials\MaterialCrudController;
 use App\Models\CannedResponse;
+use App\Models\MediaUpload;
+use App\Services\Inbox\UploadService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
 use Illuminate\Database\Eloquent\Model;
@@ -25,6 +27,10 @@ class CannedResponseController extends MaterialCrudController
 
     protected array $sortable = ['created_at', 'updated_at', 'title', 'shortcut', 'usage_count'];
 
+    protected array $with = ['media'];
+
+    public function __construct(private UploadService $uploads) {}
+
     /** Counts a use (inserted in the composer or sent), for the "Most used" list. */
     public function used(string $id): JsonResponse
     {
@@ -45,11 +51,27 @@ class CannedResponseController extends MaterialCrudController
             'match_type' => ['sometimes', Rule::in(['contains', 'exact', 'fuzzy'])],
             'auto_reply' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
+            // One file from POST /uploads; null removes it, leaving it out keeps it.
+            'media_id' => ['nullable', 'uuid', Rule::exists('media_uploads', 'id')->where('business_id', Tenant::id())],
         ];
+    }
+
+    protected function transform(Model $record): mixed
+    {
+        /** @var CannedResponse $record */
+        $media = $record->media_id ? $record->media : null;
+
+        return $record->attributesToArray() + ['media' => $media ? $this->uploads->format($media) : null];
     }
 
     protected function beforeSave(Request $request, Model $record, array $data): array
     {
+        if (! empty($data['media_id'])) {
+            $media = MediaUpload::query()->find($data['media_id']);
+            if (! $media || ! in_array($media->media_type, CannedResponse::MEDIA_TYPES, true) || $media->publicUrl() === null) {
+                throw ValidationException::withMessages(['media_id' => 'Attach an image (JPG or PNG), a video (MP4) or a document such as a PDF.']);
+            }
+        }
         if (isset($data['shortcut'])) {
             $data['shortcut'] = strtolower(ltrim($data['shortcut'], '/'));
         }

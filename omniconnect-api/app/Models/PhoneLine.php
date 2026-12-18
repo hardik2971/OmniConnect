@@ -23,6 +23,12 @@ class PhoneLine extends TenantModel
         return $this->belongsTo(VoiceBot::class, 'voice_bot_id');
     }
 
+    /** A voice flow answering the line instead of a voice bot. */
+    public function flow(): BelongsTo
+    {
+        return $this->belongsTo(BotFlow::class, 'bot_flow_id');
+    }
+
     public function secret(string $key): string
     {
         return (string) ($this->credentials[$key] ?? '');

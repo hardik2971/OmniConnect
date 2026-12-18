@@ -14,8 +14,12 @@ Route::prefix('connectors/creem')->group(function () {
 
 Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('connectors/creem')->group(function () {
     Route::get('status', [CreemConnectorController::class, 'status']);
-    Route::get('setup', [CreemConnectorController::class, 'setup']);
-    Route::post('connect', [CreemConnectorController::class, 'connect']);
-    Route::post('recheck', [CreemConnectorController::class, 'recheck']);
-    Route::post('disconnect', [CreemConnectorController::class, 'disconnect']);
+    // Status is also shown on Connectors → Integrations (developers). Signing in with the merchant's keys happens
+    // on Commerce → Payments: automation managers (owner/administrator always pass).
+    Route::middleware('role:automation_manager')->group(function () {
+        Route::get('setup', [CreemConnectorController::class, 'setup']);
+        Route::post('connect', [CreemConnectorController::class, 'connect']);
+        Route::post('recheck', [CreemConnectorController::class, 'recheck']);
+        Route::post('disconnect', [CreemConnectorController::class, 'disconnect']);
+    });
 });

@@ -30,7 +30,7 @@ class SubscriptionController extends Controller
 
     private function fail(BillingException $e): JsonResponse
     {
-        return ApiResponse::error($e->getMessage(), $e->status);
+        return ApiResponse::error($e->getMessage(), $e->status, $e->data !== null ? ['data' => $e->data] : []);
     }
 
     // ── Public ────────────────────────────────────────────────────────────────
@@ -103,6 +103,20 @@ class SubscriptionController extends Controller
     public function entitlements(): JsonResponse
     {
         return ApiResponse::success($this->entitlements->resolve(Tenant::idOrFail()), 'Entitlements retrieved.');
+    }
+
+    /** GET /subscriptions/tiers — the plans page: tiers, limits, features, prices, what can be bought. */
+    public function tiers(): JsonResponse
+    {
+        return ApiResponse::success($this->subscriptions->tiers(Tenant::idOrFail()), 'Plans retrieved.');
+    }
+
+    /** GET /subscriptions/change-preview?plan_name=&billing_cycle= — what a switch would do. */
+    public function changePreview(Request $request): JsonResponse
+    {
+        $data = $request->validate(array_intersect_key($this->planRules($request), array_flip(['plan_name', 'billing_cycle'])));
+
+        return ApiResponse::success($this->subscriptions->changePreview(Tenant::idOrFail(), $data['plan_name'], $data['billing_cycle']), 'Preview ready.');
     }
 
     // ── Billing managers ─────────────────────────────────────────────────────

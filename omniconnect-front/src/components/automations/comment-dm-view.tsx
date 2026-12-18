@@ -18,6 +18,7 @@ import { MetaAccountCard } from "@/components/connectors/meta-account"
 import { confirm } from "@/components/shared/confirm"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
+import { PlanLock } from "@/components/billing/plan-lock"
 import { StatCard } from "@/components/shared/stat-card"
 import { useDebounce } from "@/hooks/use-debounce"
 import { useList } from "@/hooks/use-list"
@@ -367,6 +368,7 @@ export function CommentDmView() {
       />
       <AutomationsNav />
       <div className="mt-6" />
+      <PlanLock feature="comment_to_dm" title="Your plan doesn't include Comment to DM" description="Your rules are kept, but new ones and changes need a plan with Comment to DM." />
       <MetaAccountCard why="Needed to read and answer comments on your Pages and Instagram accounts." />
       {d && <ChannelsCard channels={d.channels} />}
       <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">

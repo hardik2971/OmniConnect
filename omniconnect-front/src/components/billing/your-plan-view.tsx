@@ -83,7 +83,8 @@ function PlanHero() {
               {sub.cancel_at_cycle_end && <Badge tone="warning">Ends {formatDate(sub.current_end)}</Badge>}
               {scheduled && (
                 <Badge tone="accent">
-                  Switching to {cycleLabel(scheduled.billing_cycle)} on {formatDate(scheduled.starts_at)}
+                  Switching to {scheduled.plan_name && scheduled.plan_name !== sub.plan_name ? `${planTitle(scheduled.plan_name)} ` : ""}
+                  {cycleLabel(scheduled.billing_cycle)} on {formatDate(scheduled.starts_at)}
                 </Badge>
               )}
             </div>

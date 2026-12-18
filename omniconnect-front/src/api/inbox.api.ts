@@ -2,7 +2,7 @@ import { http } from "@/lib/http"
 import { crud } from "@/api/crud"
 import type { ListParams } from "@/types/api"
 import type { Channel } from "@/lib/channels"
-import type { CannedResponse, Conversation, ConversationNote, InboxSummary, Message } from "@/types/models"
+import type { CannedResponse, Conversation, ConversationNote, InboxSummary, Message, UploadedMedia } from "@/types/models"
 
 /** GET/POST /conversations/:id/ai-summary(/regenerate) */
 export interface ConversationAiSummary {
@@ -24,7 +24,15 @@ export interface ConversationListParams extends ListParams {
 export type SendMessageBody =
   | { type: "text"; text: string; reply_to_id?: string | null; client_message_id: string; /** Email chats: starts a new thread with this subject. */ subject?: string }
   | { type: "template"; template: { name: string; language: string; variables?: Record<string, unknown> }; client_message_id: string }
-  | { type: "image" | "video" | "audio" | "document"; media: { url: string; mime_type?: string; file_name?: string; caption?: string }; client_message_id: string }
+  | {
+      type: "image" | "video" | "audio" | "document"
+      /** id: a stored upload (e.g. a quick reply's file); url otherwise. */
+      media: { id?: string; url: string; mime_type?: string; file_name?: string; caption?: string }
+      client_message_id: string
+      reply_to_id?: string | null
+      /** Email chats: starts a new thread with this subject. */
+      subject?: string
+    }
 
 export type StartConversationBody = (
   | { contact_id: string }
@@ -138,7 +146,7 @@ export const uploadsApi = {
     const form = new FormData()
     form.append("file", file)
     if (folder) form.append("folder", folder)
-    return http.upload<{ url: string; mime_type?: string; file_name?: string; size?: number; id?: string }>("/uploads", form)
+    return http.upload<{ url: string; mime_type?: string; file_name?: string; size?: number; id?: string; media_type?: UploadedMedia["media_type"] }>("/uploads", form)
   },
   batch: (files: File[]) => {
     const form = new FormData()

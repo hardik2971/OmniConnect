@@ -18,7 +18,8 @@ use Illuminate\Support\Str;
 
 /**
  * What the assistant may look at: only figures from the areas the person's role opens
- * (the same areas as the front's rbac.ts). It reads; it never changes anything.
+ * (the same areas as the front's rbac.ts). It only reads: changes are suggested through CopilotActions and run
+ * when the person presses Confirm.
  */
 class CopilotContext
 {
@@ -111,7 +112,9 @@ class CopilotContext
             'not_assigned_to_anyone' => $unresolved()->whereNull('assignee_id')->count(),
             'chats_listed_below' => $chats->count(),
             'chats' => $chats->map(fn (Conversation $c) => [
-                'customer' => self::name($c->contact?->name),
+                'id' => $c->id,
+                'contact_id' => $c->contact_id,
+                'customer' => self::displayName($c->contact?->name),
                 'status' => $c->status,
                 'assigned_to' => $c->assignee?->name,
                 'unread_messages' => $c->unread_count,
@@ -141,6 +144,7 @@ class CopilotContext
         return [
             'total' => Campaign::query()->count(),
             'latest' => $latest->map(fn (Campaign $c) => [
+                'id' => $c->id,
                 'name' => $c->name,
                 'status' => $c->status,
                 'sent' => (int) ($metrics[$c->id]['sent_count'] ?? $c->sent_count),
@@ -192,7 +196,7 @@ class CopilotContext
     }
 
     /** People saved without a name show their number as the name: that stays here. */
-    private static function name(?string $name): string
+    public static function displayName(?string $name): string
     {
         $name = trim((string) $name);
 

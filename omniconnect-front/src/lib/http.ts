@@ -8,11 +8,14 @@ import type { ApiEnvelope, ListParams, Paginated } from "@/types/api"
 export class ApiError extends Error {
   status: number
   errors?: Record<string, string[]>
-  constructor(message: string, status: number, errors?: Record<string, string[]>) {
+  /** The envelope's `data` on an error (e.g. plan gates: { code, feature, required_plan }). */
+  data?: unknown
+  constructor(message: string, status: number, errors?: Record<string, string[]>, data?: unknown) {
     super(message)
     this.name = "ApiError"
     this.status = status
     this.errors = errors
+    this.data = data
   }
 }
 
@@ -54,7 +57,8 @@ client.interceptors.response.use(
     const message =
       (body && typeof body === "object" && "message" in body && body.message) ||
       (status === 0 ? "Can't reach the OmniConnect API. Check your connection and try again." : error.message)
-    return Promise.reject(new ApiError(String(message), status, body?.errors))
+    const data = body && typeof body === "object" && "data" in body ? (body as { data?: unknown }).data : undefined
+    return Promise.reject(new ApiError(String(message), status, body?.errors, data))
   },
 )
 

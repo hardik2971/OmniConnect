@@ -36,6 +36,39 @@ const ENDINGS: Record<string, string> = {
   opted_out: "Asked not to be called again",
   trouble: "The bot couldn't answer",
   ended_here: "Ended from the live calls page",
+  flow_loop: "The voice flow went round in circles",
+}
+
+const VOICEMAIL_STATES: Record<string, string> = {
+  recording: "Recording. You can play it once the call has ended.",
+  absent: "No message was left.",
+  failed: "Twilio couldn't record the message.",
+  deleted: "The voicemail was deleted.",
+}
+
+/** The steps of the voice flow the call went through, with the keys pressed and the words heard. */
+function FlowPath({ call }: { call: PhoneCall }) {
+  const t = useT()
+  if (!call.path?.length) return null
+  return (
+    <section>
+      <h3 className="mb-2 font-sans text-sm font-semibold">
+        <T>Path through the voice flow</T>
+        {call.digits ? <span className="ml-2 font-normal text-muted">{t("Keys pressed")}: <span className="tabular-nums">{call.digits}</span></span> : null}
+      </h3>
+      <ol className="space-y-1.5 border-l border-border pl-4 text-sm">
+        {call.path.map((p, i) => (
+          <li key={i} className="relative">
+            <span className="absolute -left-[21px] top-1.5 size-2.5 rounded-full bg-primary" aria-hidden />
+            <span className="font-medium">{p.label}</span>
+            {p.input !== null && <span className="ml-2 rounded bg-surface-2 px-1.5 py-0.5 text-xs tabular-nums">{p.type === "voice_speech" ? `“${p.input}”` : p.input}</span>}
+            {p.result && <span className="ml-2 text-xs text-muted">{t(humanize(p.result))}</span>}
+            {p.at && <span className="ml-2 text-xs text-muted">{formatTime(p.at)}</span>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
 }
 
 const RECORDING_STATES: Record<string, string> = {
@@ -45,23 +78,27 @@ const RECORDING_STATES: Record<string, string> = {
   deleted: "The recording was deleted.",
 }
 
-/** Plays the call's recording. The sound comes through our API; Twilio's address is never shown. */
-function CallRecording({ call }: { call: PhoneCall }) {
+/** Plays the call's recording (or the voicemail left in a voice flow). The sound comes through our API; Twilio's address is never shown. */
+function CallRecording({ call, voicemail = false }: { call: PhoneCall; voicemail?: boolean }) {
   const t = useT()
   const roles = useAuthStore((s) => s.roles)
   const isAdmin = roles.includes("owner") || roles.includes("administrator")
   const [audio, setAudio] = useState<{ blob: Blob; url: string } | null>(null)
   const [loading, setLoading] = useState(false)
   useEffect(() => () => { if (audio) URL.revokeObjectURL(audio.url) }, [audio])
-  const remove = useMutate(() => phoneCallsApi.deleteRecording(call.id), { success: "Recording deleted", invalidate: [["phone", "call", call.id], ["phone", "calls"]], onSuccess: () => setAudio(null) })
-  const rec = call.recording
+  const remove = useMutate(() => (voicemail ? phoneCallsApi.deleteVoicemail(call.id) : phoneCallsApi.deleteRecording(call.id)), {
+    success: voicemail ? "Voicemail deleted" : "Recording deleted",
+    invalidate: [["phone", "call", call.id], ["phone", "calls"]],
+    onSuccess: () => setAudio(null),
+  })
+  const rec = voicemail ? call.voicemail : call.recording
   if (!rec) return null
 
   const load = async (): Promise<Blob | null> => {
     if (audio) return audio.blob
     setLoading(true)
     try {
-      const blob = await phoneCallsApi.recording(call.id)
+      const blob = await (voicemail ? phoneCallsApi.voicemail(call.id) : phoneCallsApi.recording(call.id))
       setAudio({ blob, url: URL.createObjectURL(blob) })
       return blob
     } catch (e) {
@@ -71,24 +108,24 @@ function CallRecording({ call }: { call: PhoneCall }) {
       setLoading(false)
     }
   }
-  const file = `call-${call.created_at.slice(0, 10)}.mp3`
+  const file = `${voicemail ? "voicemail" : "call"}-${call.created_at.slice(0, 10)}.mp3`
 
   return (
     <section>
       <h3 className="mb-2 flex items-center gap-1.5 font-sans text-sm font-semibold">
         <Mic className="size-4 text-muted" aria-hidden />
-        <T>Recording</T>
+        <T>{voicemail ? "Voicemail" : "Recording"}</T>
         {rec.status === "completed" && rec.seconds ? <span className="font-normal tabular-nums text-muted">{formatDuration(rec.seconds)}</span> : null}
       </h3>
       {rec.status !== "completed" ? (
-        <p className="text-sm text-muted">{t(RECORDING_STATES[rec.status] ?? humanize(rec.status))}</p>
+        <p className="text-sm text-muted">{t((voicemail ? VOICEMAIL_STATES : RECORDING_STATES)[rec.status] ?? humanize(rec.status))}</p>
       ) : (
         <div className="space-y-2.5">
           {audio ? (
-            <audio controls autoPlay src={audio.url} className="w-full" aria-label={t("Recording")} />
+            <audio controls autoPlay src={audio.url} className="w-full" aria-label={t(voicemail ? "Voicemail" : "Recording")} />
           ) : (
             <Button variant="outline" size="sm" loading={loading} onClick={() => void load()}>
-              {!loading && <Play />} Play recording
+              {!loading && <Play />} {voicemail ? "Play voicemail" : "Play recording"}
             </Button>
           )}
           <div className="flex flex-wrap gap-2">
@@ -101,10 +138,10 @@ function CallRecording({ call }: { call: PhoneCall }) {
                 size="sm"
                 loading={remove.isPending}
                 onClick={async () => {
-                  if (await confirm({ title: t("Delete this recording?"), description: "It is deleted here and in your Twilio account. This can't be undone.", danger: true, confirmLabel: "Delete" })) remove.mutate()
+                  if (await confirm({ title: t(voicemail ? "Delete this voicemail?" : "Delete this recording?"), description: "It is deleted here and in your Twilio account. This can't be undone.", danger: true, confirmLabel: "Delete" })) remove.mutate()
                 }}
               >
-                {!remove.isPending && <Trash2 />} Delete recording
+                {!remove.isPending && <Trash2 />} {voicemail ? "Delete voicemail" : "Delete recording"}
               </Button>
             )}
           </div>
@@ -121,6 +158,7 @@ export function PhoneCallDialog({ id, onClose }: { id: string; onClose: () => vo
     ? [
         ["Direction", <T key="d">{c.direction === "inbound" ? "Incoming" : "Outgoing"}</T>],
         ["Status", <StatusBadge key="s" status={c.status} />],
+        ...(c.flow ? [["Voice flow", c.flow.name] as [string, React.ReactNode]] : []),
         ["Voice bot", c.voice_bot?.name ?? "—"],
         ...(c.campaign ? [["Voice campaign", c.campaign.name] as [string, React.ReactNode]] : []),
         ["Your number", c.line ? `${c.line.name} (${c.line.number})` : "—"],
@@ -149,6 +187,8 @@ export function PhoneCallDialog({ id, onClose }: { id: string; onClose: () => vo
           </dl>
           {c.error && <p className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{t(c.error)}</p>}
           <CallRecording call={c} />
+          <CallRecording call={c} voicemail />
+          <FlowPath call={c} />
           {(c.answered_at || !!c.transcript?.length) && (
             <section>
               <h3 className="mb-2 font-sans text-sm font-semibold">

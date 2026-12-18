@@ -7,12 +7,15 @@ use App\Models\BotFlow;
 use App\Models\BotNode;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\PhoneLine;
 use App\Services\Bot\BotFlowSimulator;
 use App\Services\Bot\BotService;
 use App\Services\Bot\ChatbotSettingsService;
 use App\Services\Bot\WebhookNodeService;
 use App\Services\Bot\WebhookRequestBuilder;
 use App\Services\Bot\WebhookRequestException;
+use App\Services\Phone\VoiceFlow;
+use App\Services\Phone\Voices;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +29,8 @@ class BotController extends Controller
         'image' => ['jpg', 'jpeg', 'png', 'webp', 'gif'],
         'video' => ['mp4', '3gp'],
         'document' => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv'],
+        // Played on phone calls by voice flows (formats Twilio can play).
+        'audio' => ['mp3', 'wav'],
     ];
 
     public function __construct(private BotService $bots) {}
@@ -80,6 +85,9 @@ class BotController extends Controller
             return ApiResponse::error('Bot flow not found', 404);
         }
         $data = $request->validate($this->flowRules(false));
+        if (isset($data['trigger_type']) && ($data['trigger_type'] === BotFlow::PHONE_CALL) !== $flow->isVoice()) {
+            return ApiResponse::error($flow->isVoice() ? 'A voice flow stays a voice flow. Create a chatbot for chats.' : 'A chatbot can\'t become a voice flow. Create a voice flow instead.', 422);
+        }
         if (isset($data['name']) && $this->bots->nameExists($data['name'], $flow->id)) {
             return ApiResponse::error('A chatbot with this name already exists.', 400);
         }
@@ -130,7 +138,7 @@ class BotController extends Controller
         $request->validate($this->graphRules());
         // validated() drops nested keys without their own rule; the service whitelists node columns itself.
         $data = $request->only(['nodes', 'edges']);
-        if ($blocked = $this->blockedNodeTypes($data['nodes'])) {
+        if ($blocked = $this->blockedNodeTypes($data['nodes']) ?? $this->misplacedSteps($flow, $data['nodes'])) {
             return $blocked;
         }
 
@@ -148,6 +156,7 @@ class BotController extends Controller
         $request->validate($this->graphRules());
 
         return $this->blockedNodeTypes($request->input('nodes', []))
+            ?? $this->misplacedSteps($flow, $request->input('nodes', []))
             ?? ApiResponse::success($this->bots->saveDraft($flow, $request->input('nodes', []), $request->input('edges', [])), 'Draft saved');
     }
 
@@ -162,10 +171,11 @@ class BotController extends Controller
         $flow = BotFlow::findOrFail($flowId);
         $request->validate($this->graphRules());
         $nodes = $request->input('nodes', []);
-        if ($blocked = $this->blockedNodeTypes($nodes)) {
+        if ($blocked = $this->blockedNodeTypes($nodes) ?? $this->misplacedSteps($flow, $nodes)) {
             return $blocked;
         }
-        if ($problems = $this->bots->graphProblems($flow, BotService::unsavedNodes($nodes))) {
+        $edges = collect($request->input('edges', []))->map(fn ($e) => ['source_node_id' => (string) ($e['source_node_id'] ?? ''), 'condition_value' => $e['condition_value'] ?? null]);
+        if ($problems = $this->bots->graphProblems($flow, BotService::unsavedNodes($nodes), $edges)) {
             return $this->notReady($problems);
         }
         try {
@@ -207,7 +217,7 @@ class BotController extends Controller
         if ($limited = $this->chatbotLimit()) {
             return $limited;
         }
-        if ($blocked = $this->blockedNodeTypes($data['nodes'])) {
+        if ($blocked = $this->blockedNodeTypes($data['nodes']) ?? $this->misplacedSteps(new BotFlow(['trigger_type' => $data['trigger_type'] ?? 'keyword']), $data['nodes'])) {
             return $blocked;
         }
         if ($this->bots->nameExists($data['name'])) {
@@ -232,7 +242,12 @@ class BotController extends Controller
         $request->validate(['file' => 'required|file|max:15360']);
         $file = $request->file('file');
         $mime = strtolower((string) $file->getMimeType());
-        $type = str_starts_with($mime, 'image/') ? 'image' : (str_starts_with($mime, 'video/') ? 'video' : 'document');
+        $type = match (true) {
+            str_starts_with($mime, 'image/') => 'image',
+            str_starts_with($mime, 'video/') => 'video',
+            str_starts_with($mime, 'audio/') => 'audio',
+            default => 'document',
+        };
         $ext = strtolower($file->getClientOriginalExtension());
         if (! in_array($ext, self::MEDIA_EXTENSIONS[$type], true)) {
             return ApiResponse::error('Invalid file type. Allowed: '.strtoupper(implode(', ', self::MEDIA_EXTENSIONS[$type])), 400);
@@ -257,6 +272,22 @@ class BotController extends Controller
             return ApiResponse::success($this->bots->triggerForConversation($flow, $conversation), 'Bot flow triggered successfully');
         } catch (\DomainException $e) {
             return ApiResponse::error($e->getMessage(), 400);
+        }
+    }
+
+    /** PUT /bot/flows/{id}/phone-lines — the phone lines a voice flow answers (administrators). */
+    public function phoneLines(Request $request, string $flowId): JsonResponse
+    {
+        $flow = BotFlow::findOrFail($flowId);
+        $data = $request->validate([
+            'phone_line_ids' => 'present|array|max:100',
+            'phone_line_ids.*' => ['uuid', Rule::exists('phone_lines', 'id')->where('business_id', Tenant::idOrFail())->where('status', PhoneLine::CONNECTED)],
+        ]);
+
+        try {
+            return ApiResponse::success($this->bots->linkPhoneLines($flow, array_values(array_unique($data['phone_line_ids']))), 'Phone numbers saved');
+        } catch (\DomainException $e) {
+            return ApiResponse::error($e->getMessage(), 422);
         }
     }
 
@@ -329,6 +360,7 @@ class BotController extends Controller
             'trigger_keywords' => 'sometimes|nullable|array|max:50',
             'trigger_keywords.*' => 'string|max:100',
             'trigger_match' => 'sometimes|in:exact,contains',
+            'voice' => ['sometimes', 'nullable', Rule::in(array_keys(Voices::ALL))],
             'is_active' => 'sometimes|boolean',
         ];
     }
@@ -432,7 +464,20 @@ class BotController extends Controller
             'edges.*.condition_value' => 'nullable|string|max:255',
             'edges.*.label' => 'nullable|string|max:255',
             'edges.*.sort_order' => 'nullable|integer',
-        ] + $kv('nodes.*.webhook_headers') + $kv('nodes.*.webhook_body_params') + $kv('nodes.*.webhook_query_params');
+        ] + $kv('nodes.*.webhook_headers') + $kv('nodes.*.webhook_body_params') + $kv('nodes.*.webhook_query_params') + VoiceFlow::rules();
+    }
+
+    /** 422 when a voice step is posted to a chat flow, or a chat-only step to a voice flow. */
+    private function misplacedSteps(BotFlow $flow, array $nodes): ?JsonResponse
+    {
+        $wrong = array_values(array_unique(array_filter(array_column($nodes, 'node_type'), fn ($t) => is_string($t) && ! VoiceFlow::fits($t, $flow->isVoice()))));
+        if (! $wrong) {
+            return null;
+        }
+        $names = implode(', ', array_map(fn ($t) => VoiceFlow::label($t), $wrong));
+
+        return ApiResponse::error(($flow->isVoice() ? 'These steps can\'t be used on a phone call: ' : 'These steps work only in voice flows: ').$names.'.', 422,
+            ['data' => ['code' => 'WRONG_FLOW_KIND', 'nodes' => $wrong]]);
     }
 
     /** Plan cap on chatbots (subscriptions half). Null when allowed. */
@@ -463,7 +508,8 @@ class BotController extends Controller
             return null;
         }
         $blocked = [];
-        foreach (array_unique(array_column($nodes, 'node_type')) as $type) {
+        // Voice steps need a connected phone line of the workspace's own; plans don't list them.
+        foreach (array_diff(array_unique(array_column($nodes, 'node_type')), BotNode::VOICE_TYPES) as $type) {
             try {
                 $check = app($service)->check(Tenant::idOrFail(), 'chatbot_node:'.$type);
             } catch (\Throwable) {

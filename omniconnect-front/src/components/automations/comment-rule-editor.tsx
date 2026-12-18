@@ -313,7 +313,7 @@ function Form({ rule, overview }: { rule: CommentRule | null; overview: CommentO
                 <Field label="Chatbot flow" htmlFor="cr-flow" error={err("bot_flow_id")}>
                   <Select id="cr-flow" value={f.bot_flow_id ?? ""} onChange={(e) => set({ bot_flow_id: e.target.value || null })}>
                     <option value="">{t(flows.isLoading ? "Loading…" : "Choose a flow")}</option>
-                    {flows.data?.items.map((x) => (
+                    {flows.data?.items.filter((x) => x.trigger_type !== "phone_call").map((x) => (
                       <option key={x.id} value={x.id}>
                         {x.name}
                       </option>

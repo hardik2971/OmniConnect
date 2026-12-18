@@ -4,7 +4,8 @@ use App\Http\Controllers\Api\V1\Commerce\CreemPaymentController;
 use Illuminate\Support\Facades\Route;
 
 // Commerce → Payments (creem, merchant-owned). Transaction {id} is the provider's payment id, not a UUID.
-Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('payments/creem')->group(function () {
+// Payment links, refunds and the payment log are the Commerce pages: automation managers (owner/administrator always pass).
+Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:automation_manager'])->prefix('payments/creem')->group(function () {
     Route::get('summary', [CreemPaymentController::class, 'summary']);
     Route::get('requests', [CreemPaymentController::class, 'index']);
     Route::post('requests', [CreemPaymentController::class, 'store']);

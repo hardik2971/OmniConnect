@@ -55,6 +55,7 @@ class ConnectorApiController extends Controller
             'expires_at' => ['nullable', 'date', 'after:now'],
         ] + self::allowedIpRules());
         $this->assertAllowListInPlan($data['allowed_ips'] ?? []);
+        $this->assertKeyInPlan();
 
         $created = $this->tokens->create($data['name'], $data['scopes'], $data['expires_at'] ?? null, $request->user()?->id, $data['allowed_ips'] ?? []);
 
@@ -86,6 +87,21 @@ class ConnectorApiController extends Controller
                 }
             }],
         ];
+    }
+
+    /**
+     * A new key needs the plan's developer API and a free key slot. A lapsed account is not refused
+     * here: its keys are refused when used (SUBSCRIPTION_INACTIVE).
+     */
+    private function assertKeyInPlan(): void
+    {
+        $entitlements = app(EntitlementService::class);
+        $businessId = Tenant::idOrFail();
+        if (! $entitlements->hasLiveAccess($businessId)) {
+            return;
+        }
+        $entitlements->enforceFeature($businessId, 'developer_api');
+        $entitlements->enforceLimit($businessId, 'api_keys_max', 1, "You've reached your plan's limit of {limit} API keys. Revoke one or upgrade.");
     }
 
     /** Removing restrictions is always possible; adding them needs the plan feature. */

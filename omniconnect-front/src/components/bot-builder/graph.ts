@@ -1,7 +1,9 @@
 import { MarkerType, type Edge, type Node } from "@xyflow/react"
 import type { BotGraphEdge, BotGraphNode, ChatbotTemplate, GeneratedFlow } from "@/api/automations.api"
 import type { BotFlow, BotTrigger } from "@/types/models"
-import { NODE_SPECS, START_ID, isNodeKind, missingConfig, outputsFor, rows, strings, text, type BotNodeKind, type Condition } from "@/components/bot-builder/node-types"
+import {
+  NODE_SPECS, START_ID, fitsFlow, isNodeKind, menuOptions, missingConfig, outputsFor, rows, strings, text, voiceSettings, type BotNodeKind, type Condition,
+} from "@/components/bot-builder/node-types"
 
 export type FlowNode = Node<Record<string, unknown>, BotNodeKind>
 
@@ -20,7 +22,7 @@ const COLUMNS = [
   "notify_template_id", "notify_template_variables", "notify_material_id", "notify_fallback_template_id",
   "notify_fallback_template_variables", "payment_kind", "payment_amount_mode", "payment_amount", "payment_amount_variable",
   "payment_description", "payment_expiry_minutes", "payment_source", "payment_request_id", "ai_chatbot_id", "wait_minutes",
-  "search_source", "search_variable", "search_limit", "deal_pipeline_id", "deal_stage_id", "deal_title", "deal_value",
+  "search_source", "search_variable", "search_limit", "deal_pipeline_id", "deal_stage_id", "deal_title", "deal_value", "voice_settings",
 ] as const
 
 const UUID_COLUMNS = new Set([
@@ -87,6 +89,18 @@ function columnsOf(kind: BotNodeKind, data: Record<string, unknown>): Record<str
     if (col in out) out[col] = out[col] === null || out[col] === "" || Number.isNaN(Number(out[col])) ? null : Math.round(Number(out[col]))
   if ("payment_amount" in out) out.payment_amount = Number(out.payment_amount) > 0 ? Number(out.payment_amount) : null
   if (kind === "google_sheet") out.data_action = "append"
+  if ("voice_settings" in out) out.voice_settings = cleanVoiceSettings(out)
+  return out
+}
+
+/** Voice step settings in the shape the API accepts (empty strings dropped, menu keys unique). */
+function cleanVoiceSettings(d: Record<string, unknown>): Record<string, unknown> | null {
+  if (!d.voice_settings) return null
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(voiceSettings(d))) if (v !== "" && v !== null && v !== undefined) out[k] = v
+  if ("options" in out) out.options = menuOptions(d).map((o) => ({ key: o.key, label: text(o.label).slice(0, 60) }))
+  for (const k of ["timeout", "retries", "max_digits", "dial_timeout", "max_length"]) if (k in out) out[k] = Number.isNaN(Number(out[k])) ? undefined : Math.round(Number(out[k]))
+  if (typeof out.number === "string") out.number = out.number.trim()
   return out
 }
 
@@ -230,9 +244,20 @@ export function flowProblems(nodes: FlowNode[], edges: Edge[], trigger: BotTrigg
     const loose = real.filter((n) => !reached.has(n.id))
     if (loose.length) problems.push(`${loose.length === 1 ? "This step isn't" : "These steps aren't"} connected to the flow: ${loose.map(stepName).join(", ")}.`)
   }
+  const voice = trigger === "phone_call"
   for (const n of real) {
+    if (!fitsFlow(n.type as BotNodeKind, voice)) {
+      problems.push(voice ? `The “${stepName(n)}” step can't be used on a phone call.` : `The “${stepName(n)}” step works only in voice flows.`)
+      continue
+    }
     const missing = missingConfig(n.type as BotNodeKind, n.data)
     if (missing) problems.push(`The “${stepName(n)}” step needs ${missing}.`)
+    const wired = (handle: string) => edges.some((e) => e.source === n.id && e.sourceHandle === handle)
+    if (n.type === "voice_menu") {
+      const open = menuOptions(n.data).map((o) => o.key).filter((k) => !wired(k))
+      if (open.length) problems.push(`Connect ${open.length === 1 ? `option ${open[0]}` : `options ${open.join(", ")}`} of the “${stepName(n)}” step.`)
+    }
+    if (n.type === "voice_hours" && (!wired("open") || !wired("closed"))) problems.push(`Connect both the open and the closed paths of the “${stepName(n)}” step.`)
     if (n.type === "condition") {
       const open = rows<Condition>(n.data.conditions)
         .map((_, i) => i)

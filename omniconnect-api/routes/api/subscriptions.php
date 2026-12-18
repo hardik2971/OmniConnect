@@ -13,6 +13,7 @@ Route::prefix('subscriptions')->group(function () {
         // Any member: drives UI gating.
         Route::get('access', [C::class, 'access']);
         Route::get('entitlements', [C::class, 'entitlements']);
+        Route::get('tiers', [C::class, 'tiers']);
 
         Route::middleware('role:billing_manager')->group(function () {
             Route::get('current', [C::class, 'current']);
@@ -24,6 +25,7 @@ Route::prefix('subscriptions')->group(function () {
             Route::post('payments/{paymentId}/invoice/email', [C::class, 'emailInvoice'])->middleware('throttle:10,1');
             Route::get('creem-portal', [C::class, 'creemPortal']);
             Route::post('/', [C::class, 'store']);
+            Route::get('change-preview', [C::class, 'changePreview']);
             Route::post('change', [C::class, 'change']);
             Route::post('change/cancel', [C::class, 'cancelPendingChange']);
             Route::post('cancel', [C::class, 'cancel']);

@@ -14,11 +14,11 @@ Route::prefix('connectors/hubspot')->group(function () {
     Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(function () {
         Route::get('status', [HubspotController::class, 'status']);
         Route::middleware('role:administrator')->group(function () {
-            Route::get('connect', [HubspotController::class, 'connect'])->middleware(EnsureEntitlement::class.':integration:hubspot');
+            Route::get('connect', [HubspotController::class, 'connect'])->middleware([EnsureEntitlement::class.':crm_integrations', EnsureEntitlement::class.':integration:hubspot']);
             Route::post('disconnect', [HubspotController::class, 'disconnect']);
             Route::post('sync', [HubspotController::class, 'sync']);
             Route::get('field-mapping', [CrmFieldMappingController::class, 'show'])->defaults('provider', 'hubspot')->middleware('throttle:30,1');
-            Route::put('field-mapping', [CrmFieldMappingController::class, 'update'])->defaults('provider', 'hubspot')->middleware('throttle:30,1');
+            Route::put('field-mapping', [CrmFieldMappingController::class, 'update'])->defaults('provider', 'hubspot')->middleware(['throttle:30,1', EnsureEntitlement::class.':crm_integrations']);
         });
     });
 });

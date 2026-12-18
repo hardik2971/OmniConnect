@@ -19,7 +19,8 @@ import { cn } from "@/lib/utils"
 import { AI_NOT_CONFIGURED, isAiUnavailable } from "@/hooks/use-ai-status"
 import { useAiEnabled } from "@/hooks/use-ai-enabled"
 import { fillCannedText, type CannedVariable } from "@/lib/canned-text"
-import type { CannedResponse, Message } from "@/types/models"
+import { AttachmentChip } from "@/components/shared/media-field"
+import type { CannedResponse, Message, UploadedMedia } from "@/types/models"
 
 const TONES: { value: RewriteTone; label: string }[] = [
   { value: "professional", label: "More professional" },
@@ -27,6 +28,9 @@ const TONES: { value: RewriteTone; label: string }[] = [
   { value: "concise", label: "Shorter" },
   { value: "empathetic", label: "More understanding" },
 ]
+
+/** Longest text WhatsApp shows under a file; longer text is sent after the file (matches CannedResponse::CAPTION_LIMIT). */
+const CAPTION_LIMIT = 1024
 
 const EMOJI = "😀 😂 😊 😍 🙏 👍 👏 🙌 🎉 🔥 ❤️ 💚 ✅ ❌ ⭐ 📦 🚚 💳 📞 📍 ⏰ 🛒 🎁 😉 🤝 👋 😅 🤔 😢 😎".split(" ")
 
@@ -41,6 +45,7 @@ export function Composer({
   onCancelReply,
   onSendText,
   onSendFile,
+  onSendMedia,
   onOpenTemplates,
   onShare,
   insert,
@@ -57,6 +62,8 @@ export function Composer({
   /** extra.subject: email chats, a new thread with this subject. */
   onSendText: (text: string, extra?: { subject?: string }) => void
   onSendFile: (file: File) => Promise<void>
+  /** A stored file (a canned response's) with an optional caption. */
+  onSendMedia?: (media: UploadedMedia, caption?: string, extra?: { subject?: string }) => void
   onOpenTemplates: () => void
   onShare: (what: ShareKind) => void
   /** Text to add to the reply; a new object adds it again. */
@@ -76,6 +83,8 @@ export function Composer({
     setInserted(insert)
     setText((t) => (t.trim() ? `${t.trimEnd()}\n${insert.text}` : insert.text))
   }
+  // A canned response's file, waiting to be sent with the reply.
+  const [staged, setStaged] = useState<UploadedMedia | null>(null)
   const [emoji, setEmoji] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
@@ -120,10 +129,23 @@ export function Composer({
     setQuickSearch("")
   }
 
+  /** The file first, with the text as its caption when it fits; otherwise the text follows on its own. */
+  const sendWithMedia = (media: UploadedMedia, body: string, extra?: { subject?: string }) => {
+    if (!onSendMedia) return
+    const t = body.trim()
+    if (t.length <= CAPTION_LIMIT) {
+      onSendMedia(media, t || undefined, extra)
+    } else {
+      onSendMedia(media, undefined, extra)
+      onSendText(t)
+    }
+  }
+
   const insertCanned = (c: CannedResponse) => {
     const body = fillName(c)
     // From the button the reply joins what's already typed; from "/" it replaces the shortcut.
     setText((t) => (quick && t.trim() ? `${t.trimEnd()}\n${body}` : body))
+    if (c.media && onSendMedia) setStaged(c.media)
     closeQuick()
     requestAnimationFrame(resize)
     area.current?.focus()
@@ -132,7 +154,8 @@ export function Composer({
 
   /** Sends the response straight away; a "/" shortcut typed in the box is cleared, other draft text is kept. */
   const sendCanned = (c: CannedResponse) => {
-    onSendText(fillName(c))
+    if (c.media && onSendMedia) sendWithMedia(c.media, fillName(c))
+    else onSendText(fillName(c))
     if (slash !== null) setText("")
     closeQuick()
     requestAnimationFrame(resize)
@@ -178,8 +201,11 @@ export function Composer({
 
   const send = () => {
     const t = text.trim()
-    if (!t) return
-    onSendText(t, isEmail && subject?.trim() ? { subject: subject.trim() } : undefined)
+    if (!t && !staged) return
+    const extra = isEmail && subject?.trim() ? { subject: subject.trim() } : undefined
+    if (staged) sendWithMedia(staged, t, extra)
+    else onSendText(t, extra)
+    setStaged(null)
     setText("")
     setSubject(null)
     requestAnimationFrame(resize)
@@ -320,7 +346,10 @@ export function Composer({
                         {c.title} {c.shortcut && <span className="text-xs text-muted">/{c.shortcut}</span>}
                         {quickTab === "frequent" && !!c.usage_count && <span className="ml-1.5 text-xs font-normal text-muted">used {c.usage_count}×</span>}
                       </span>
-                      <span className="block truncate text-xs text-muted">{c.body}</span>
+                      <span className="flex items-center gap-1 text-xs text-muted">
+                        {c.media && <Paperclip className="size-3 shrink-0" aria-label="Has a file" />}
+                        <span className="truncate">{c.body}</span>
+                      </span>
                     </span>
                   </button>
                   <Button
@@ -374,6 +403,12 @@ export function Composer({
           <Button variant="ghost" size="icon-sm" aria-label="Answer in the thread instead" onClick={() => setSubject(null)}>
             <X />
           </Button>
+        </div>
+      )}
+      {staged && (
+        <div className="mb-2 flex items-center gap-2">
+          <AttachmentChip media={staged} onRemove={() => setStaged(null)} />
+          <span className="text-xs text-muted">Sent with your reply</span>
         </div>
       )}
       {pickEmailTemplate && <EmailTemplatePicker conversationId={conversationId} onClose={() => setPickEmailTemplate(false)} />}
@@ -473,7 +508,7 @@ export function Composer({
           </Button>
         )}
         <motion.div whileTap={{ scale: 0.9 }}>
-          {text.trim() ? (
+          {text.trim() || staged ? (
             <Button size="icon-sm" aria-label="Send" onClick={send} className="rounded-xl shadow-lift">
               <SendHorizonal />
             </Button>

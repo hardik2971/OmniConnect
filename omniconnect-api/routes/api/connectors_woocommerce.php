@@ -10,7 +10,7 @@ Route::prefix('connectors/woocommerce')->group(function () {
 
     Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(function () {
         Route::get('status', [WooCommerceController::class, 'status']);
-        Route::get('orders', [WooCommerceController::class, 'orders']);
+        Route::get('orders', [WooCommerceController::class, 'orders'])->middleware('role:automation_manager'); // store orders: Commerce
         Route::middleware('role:administrator')->group(function () {
             Route::post('connect', [WooCommerceController::class, 'connect'])->middleware(['throttle:10,1', EnsureEntitlement::class.':integration:woocommerce']);
             Route::put('settings', [WooCommerceController::class, 'settings']);

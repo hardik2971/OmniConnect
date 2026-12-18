@@ -8,6 +8,7 @@ use App\Models\ChannelConnection;
 use App\Models\ChatWidget;
 use App\Models\Conversation;
 use App\Models\User;
+use App\Services\Subscriptions\EntitlementService;
 use App\Support\Tenant;
 use Illuminate\Support\Facades\Log;
 
@@ -24,6 +25,11 @@ class ChannelConnectionService
             throw new WhatsAppException('This account is already connected to another workspace. Disconnect it there first.', null, 409);
         }
         $c = ChannelConnection::firstOrNew(['type' => $type, 'external_id' => $found['external_id']]);
+        if ($c->status !== ChannelConnection::CONNECTED) {
+            // A new connection takes a channel slot of the plan; reconnecting one already connected doesn't.
+            app(EntitlementService::class)->enforceLimit(Tenant::idOrFail(), 'channels_max', 1,
+                "You've reached your plan's limit of {limit} connected channels. Disconnect one or upgrade.");
+        }
         $c->fill([
             'name' => mb_substr(trim((string) ($input['name'] ?? '')) ?: ($c->exists ? $c->name : $found['name']), 0, 100),
             'credentials' => $found['credentials'], 'details' => array_filter($found['details']), 'status' => ChannelConnection::DISCONNECTED,

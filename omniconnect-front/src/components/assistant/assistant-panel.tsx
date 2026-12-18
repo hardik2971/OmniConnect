@@ -8,7 +8,8 @@ import { ArrowRight, ArrowUp, Bot, History, MessageSquarePlus, Sparkles, Trash2 
 import { toast } from "sonner"
 import { create } from "zustand"
 import { aiApi } from "@/api/automations.api"
-import { copilotApi, type CopilotChat, type CopilotMessage } from "@/api/copilot.api"
+import { copilotApi, type CopilotAction, type CopilotChat, type CopilotMessage } from "@/api/copilot.api"
+import { CopilotActionCard } from "@/components/assistant/copilot-action-card"
 import { generatedGraph } from "@/components/bot-builder/graph"
 import { importDraft } from "@/components/bot-builder/import-draft"
 import { confirm } from "@/components/shared/confirm"
@@ -31,6 +32,7 @@ const STARTERS: { text: string; module: AppModule }[] = [
   { text: "How are we doing this month?", module: "dashboard" },
   { text: "Which campaign got the most replies?", module: "campaigns" },
   { text: "How much are my open deals worth?", module: "crm" },
+  { text: "Assign the unassigned chats to me", module: "inbox" },
   { text: "Make a chatbot that asks customers for feedback", module: "automation" },
   { text: "Make a sales chatbot for my online store", module: "automation" },
 ]
@@ -135,7 +137,7 @@ function AssistantChat({ question, onLeave }: { question?: string; onLeave: () =
                     {t(hello)}
                     {userName ? `, ${userName.split(" ")[0]}` : ""}
                   </p>
-                  <p className="mt-1 text-sm text-muted">{t("Ask about your chats, campaigns and sales, or have a chatbot drafted for you.")}</p>
+                  <p className="mt-1 text-sm text-muted">{t("Ask about your chats, campaigns and sales, have a chatbot drafted, or ask for changes you then confirm.")}</p>
                 </div>
                 <ul className="space-y-2">
                   {starters.map((s) => (
@@ -152,7 +154,18 @@ function AssistantChat({ question, onLeave }: { question?: string; onLeave: () =
                 </ul>
               </div>
             )}
-            {chat?.messages.map((m) => <Message key={m.id} message={m} onLeave={onLeave} />)}
+            {chat?.messages.map((m) => (
+              <Message
+                key={m.id}
+                message={m}
+                onLeave={onLeave}
+                onAction={(a) => {
+                  const current = useOpenChat.getState().chat
+                  if (current?.id !== chat.id) return
+                  setChat({ ...current, messages: current.messages.map((x) => (x.id === m.id ? { ...x, actions: x.actions.map((y) => (y.id === a.id ? a : y)) } : x)) })
+                }}
+              />
+            ))}
             {asked && (
               <>
                 <UserBubble>{asked}</UserBubble>
@@ -195,7 +208,7 @@ function AssistantChat({ question, onLeave }: { question?: string; onLeave: () =
                 {!asked && <ArrowUp />}
               </Button>
             </div>
-            <p className="mt-1.5 text-xs text-muted">{t("AI can make mistakes. It sees what your role can see and can't change anything by itself.")}</p>
+            <p className="mt-1.5 text-xs text-muted">{t("AI can make mistakes. It sees what your role can see and changes nothing until you press Confirm.")}</p>
           </form>
         </>
       )}
@@ -208,13 +221,16 @@ function UserBubble({ children }: { children: string }) {
   return <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm text-primary-fg">{children}</p>
 }
 
-function Message({ message, onLeave }: { message: CopilotMessage; onLeave: () => void }) {
+function Message({ message, onLeave, onAction }: { message: CopilotMessage; onLeave: () => void; onAction: (a: CopilotAction) => void }) {
   const t = useT()
   if (message.role === "user") return <UserBubble>{message.content}</UserBubble>
   return (
     <div className="max-w-[92%] space-y-2.5">
       <p className="w-fit whitespace-pre-wrap break-words rounded-2xl rounded-bl-md bg-surface-2 px-3.5 py-2 text-sm">{message.content}</p>
       {message.chatbot && <ChatbotDraft goal={message.chatbot.goal} onLeave={onLeave} />}
+      {(message.actions ?? []).map((a) => (
+        <CopilotActionCard key={a.id} action={a} onChange={onAction} />
+      ))}
       {message.links.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {message.links.map((l) => (

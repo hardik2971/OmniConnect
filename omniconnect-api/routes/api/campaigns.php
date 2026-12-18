@@ -7,10 +7,11 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('ca
     Route::get('overview/limits', [CampaignController::class, 'limits']);
     Route::get('channels', [CampaignController::class, 'channels']);
     Route::get('overview/stats', [CampaignController::class, 'stats']);
-    Route::get('export', [CampaignController::class, 'export']);
     Route::get('/', [CampaignController::class, 'index']);
     Route::get('{id}', [CampaignController::class, 'show'])->whereUuid('id');
-    Route::get('{id}/recipients', [CampaignController::class, 'recipients'])->whereUuid('id');
+    // Recipient phone numbers: only the Campaigns pages (broadcast managers; owner/administrator always pass).
+    Route::get('export', [CampaignController::class, 'export'])->middleware('role:broadcast_manager');
+    Route::get('{id}/recipients', [CampaignController::class, 'recipients'])->whereUuid('id')->middleware('role:broadcast_manager');
 
     Route::middleware('role:broadcast_manager')->group(function () {
         Route::post('/', [CampaignController::class, 'store']);

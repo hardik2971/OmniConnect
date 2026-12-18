@@ -9,7 +9,10 @@ export interface PhoneLine {
   name: string
   voice_bot_id: string | null
   voice_bot_name: string | null
-  /** False while nobody picks up: no bot, or the bot is switched off. */
+  /** A voice flow answering the number instead of a voice bot. */
+  bot_flow_id: string | null
+  bot_flow_name: string | null
+  /** False while nobody picks up: no bot or flow, or it is switched off. */
   is_answering: boolean
   /** Calls on this number are recorded at Twilio. */
   record_calls: boolean
@@ -58,6 +61,10 @@ export interface PhoneCall {
   contact: { id: string; name: string } | null
   voice_bot: { id: string; name: string } | null
   campaign: { id: string; name: string } | null
+  /** The voice flow that answered the call. */
+  flow: { id: string; name: string } | null
+  /** A voicemail left in a voice flow. */
+  voicemail: { status: "recording" | "completed" | "absent" | "failed" | "deleted"; seconds: number | null } | null
   is_test: boolean
   /** Null when the call isn't recorded. `completed` can be played; `recording` while the call goes on. */
   recording: { status: "recording" | "completed" | "absent" | "failed" | "deleted"; seconds: number | null } | null
@@ -67,6 +74,9 @@ export interface PhoneCall {
   created_at: string
   /** Only on a single call. */
   transcript?: { speaker: "caller" | "bot"; text: string; at: string }[]
+  /** Only on a single call a voice flow answered: the steps it went through, and the keys pressed. */
+  path?: { node_id: string; type: string; label: string; input: string | null; result: string | null; at: string | null }[]
+  digits?: string
 }
 
 /** Call minutes this month; every call is rounded up to the full minute, like Twilio bills it. */
@@ -129,7 +139,7 @@ export type VoiceCampaignBody = AudienceSpec &
 export const phoneLinesApi = {
   list: () => http.get<PhoneLine[]>("/phone/lines"),
   connect: (body: { account_sid: string; auth_token: string; number: string; name?: string; voice_bot_id?: string | null; record_calls?: boolean }) => http.post<PhoneLine>("/phone/lines", body),
-  update: (id: string, body: { name?: string; voice_bot_id?: string | null; record_calls?: boolean }) => http.patch<PhoneLine>(`/phone/lines/${id}`, body),
+  update: (id: string, body: { name?: string; voice_bot_id?: string | null; bot_flow_id?: string | null; record_calls?: boolean }) => http.patch<PhoneLine>(`/phone/lines/${id}`, body),
   disconnect: (id: string) => http.delete(`/phone/lines/${id}`),
 }
 
@@ -153,6 +163,9 @@ export const phoneCallsApi = {
   /** The recording as an MP3, passed on from Twilio by the API. */
   recording: (id: string, download = false) => http.blob(`/phone/calls/${id}/recording`, download ? { download: 1 } : undefined),
   deleteRecording: (id: string) => http.delete(`/phone/calls/${id}/recording`),
+  /** The voicemail left in a voice flow, as an MP3. */
+  voicemail: (id: string, download = false) => http.blob(`/phone/calls/${id}/voicemail`, download ? { download: 1 } : undefined),
+  deleteVoicemail: (id: string) => http.delete(`/phone/calls/${id}/voicemail`),
   usage: () => http.get<PhoneUsage>("/phone/usage"),
   /** The bot calls this number now. */
   test: (body: { phone_line_id: string; voice_bot_id: string; to: string }) => http.post<PhoneCall>("/phone/calls", body),

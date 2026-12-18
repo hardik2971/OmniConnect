@@ -92,6 +92,10 @@ class AdsController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        // A whole campaign (any goal, several ad sets and ads) is sent as JSON with ad_sets; the first form of a new ad has none.
+        if ($request->has('ad_sets')) {
+            return app(AdBuilderController::class)->store($request);
+        }
         $data = $request->validate([
             'account_id' => 'required|uuid', 'name' => 'required|string|max:200', 'page_id' => 'required|string|max:40',
             'daily_budget' => 'required|numeric|min:0.5|max:1000000', 'ends_at' => 'nullable|date|after:+1 day',

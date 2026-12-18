@@ -23,7 +23,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** /phone/calls — ordinary phone calls held by voice bots. */
 class PhoneCallController extends Controller
 {
-    private const WITH = ['contact:id,name', 'bot:id,name', 'campaign:id,name', 'line:id,name,number'];
+    private const WITH = ['contact:id,name', 'bot:id,name', 'campaign:id,name', 'line:id,name,number', 'flow:id,name'];
 
     public function index(Request $request): JsonResponse
     {
@@ -75,7 +75,8 @@ class PhoneCallController extends Controller
         $c = PhoneCall::with([...self::WITH, 'turns'])->findOrFail($id);
 
         return ApiResponse::success($this->format($c, app(ConversationService::class)->shouldMaskPhones($request->user()))
-            + ['transcript' => $c->turns->map(fn ($t) => ['speaker' => $t->speaker, 'text' => $t->text, 'at' => $t->created_at?->toIso8601String()])->all()]);
+            + ['transcript' => $c->turns->map(fn ($t) => ['speaker' => $t->speaker, 'text' => $t->text, 'at' => $t->created_at?->toIso8601String()])->all()]
+            + $this->flowPath($c));
     }
 
     /** Calls going on right now in the whole workspace, oldest first. */
@@ -107,6 +108,19 @@ class PhoneCallController extends Controller
     public function recording(Request $request, string $id, PhoneCallControlService $control): StreamedResponse
     {
         return $control->recording(PhoneCall::findOrFail($id), $request->boolean('download'));
+    }
+
+    /** Plays (or downloads) the voicemail the caller left in a voice flow. */
+    public function voicemail(Request $request, string $id, PhoneCallControlService $control): StreamedResponse
+    {
+        return $control->recording(PhoneCall::findOrFail($id), $request->boolean('download'), true);
+    }
+
+    public function deleteVoicemail(string $id, PhoneCallControlService $control): JsonResponse
+    {
+        $control->deleteRecording(PhoneCall::findOrFail($id), true);
+
+        return ApiResponse::success(null, 'Voicemail deleted');
     }
 
     public function deleteRecording(string $id, PhoneCallControlService $control): JsonResponse
@@ -142,6 +156,20 @@ class PhoneCallController extends Controller
             'contact' => $c->contact ? ['id' => $c->contact->id, 'name' => $c->contact->name] : null, 'voice_bot' => $c->bot ? ['id' => $c->bot->id, 'name' => $c->bot->name] : null,
             'campaign' => $c->campaign ? ['id' => $c->campaign->id, 'name' => $c->campaign->name] : null, 'is_test' => (bool) $c->user_id,
             'recording' => $c->recording_status ? ['status' => $c->recording_status, 'seconds' => $c->recording_seconds] : null,
+            'flow' => $c->flow ? ['id' => $c->flow->id, 'name' => $c->flow->name] : null,
+            'voicemail' => $c->voicemail_status ? ['status' => $c->voicemail_status, 'seconds' => $c->voicemail_seconds] : null,
             'duration_seconds' => $c->duration_seconds, 'answered_at' => $c->answered_at?->toIso8601String(), 'ended_at' => $c->ended_at?->toIso8601String(), 'created_at' => $c->created_at?->toIso8601String()];
+    }
+
+    /** The steps of the voice flow the call went through, and the keys pressed. Only for calls a flow answered. */
+    private function flowPath(PhoneCall $c): array
+    {
+        if (! is_array($c->flow_state)) {
+            return [];
+        }
+
+        return ['path' => array_values(array_map(fn ($h) => ['node_id' => (string) ($h['node_id'] ?? ''), 'type' => (string) ($h['type'] ?? ''), 'label' => (string) ($h['label'] ?? ''),
+            'input' => isset($h['input']) ? (string) $h['input'] : null, 'result' => isset($h['result']) ? (string) $h['result'] : null, 'at' => $h['at'] ?? null],
+            (array) ($c->flow_state['history'] ?? []))), 'digits' => (string) ($c->flow_state['digits'] ?? '')];
     }
 }

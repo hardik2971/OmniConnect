@@ -24,6 +24,8 @@ Schedule::command('campaigns:continue-fallbacks')->everyMinute()->withoutOverlap
 Schedule::command('campaigns:reap-stuck')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('drips:reconcile')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('social:publish-scheduled')->everyMinute()->withoutOverlapping();
+// Meta Instant Form leads (backstop for the leadgen webhook)
+Schedule::command('ads:sync-leads')->everyThirtyMinutes()->withoutOverlapping();
 Schedule::command('voice:run-campaigns')->everyMinute()->withoutOverlapping();
 // Chatbot runtime (delayed jobs are primary; these are durable backstops + inactivity timers)
 Schedule::command('bot:process-delays')->everyFifteenSeconds()->withoutOverlapping();

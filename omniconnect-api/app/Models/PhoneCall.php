@@ -14,7 +14,8 @@ class PhoneCall extends TenantModel
 
     protected function casts(): array
     {
-        return ['answered_at' => 'datetime', 'ended_at' => 'datetime', 'duration_seconds' => 'integer', 'silences' => 'integer', 'recording_seconds' => 'integer'];
+        return ['answered_at' => 'datetime', 'ended_at' => 'datetime', 'duration_seconds' => 'integer', 'silences' => 'integer', 'recording_seconds' => 'integer',
+            'flow_state' => 'array', 'voicemail_seconds' => 'integer'];
     }
 
     /** A recording that can be played: Twilio finished it and nobody deleted it. */
@@ -31,6 +32,17 @@ class PhoneCall extends TenantModel
     public function bot(): BelongsTo
     {
         return $this->belongsTo(VoiceBot::class, 'voice_bot_id');
+    }
+
+    /** The voice flow that answered the call. */
+    public function flow(): BelongsTo
+    {
+        return $this->belongsTo(BotFlow::class, 'bot_flow_id');
+    }
+
+    public function hasVoicemail(): bool
+    {
+        return $this->voicemail_status === 'completed' && (string) $this->voicemail_sid !== '';
     }
 
     public function campaign(): BelongsTo

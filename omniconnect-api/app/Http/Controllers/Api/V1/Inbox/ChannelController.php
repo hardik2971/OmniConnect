@@ -9,7 +9,9 @@ use App\Services\Channels\Channels;
 use App\Services\Connectors\ConnectorException;
 use App\Services\Connectors\MetaPagesService;
 use App\Services\Email\EmailAccount;
+use App\Services\Subscriptions\EntitlementService;
 use App\Support\ApiResponse;
+use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -26,6 +28,11 @@ class ChannelController extends Controller
 
     public function store(Request $request, MetaPagesService $pages): JsonResponse
     {
+        // The plan decides which kinds of channel can be connected (and how many: see connect()).
+        $type = $request->input('type');
+        if (is_string($type) && array_key_exists($type, Channels::DRIVERS)) {
+            app(EntitlementService::class)->enforceFeature(Tenant::idOrFail(), 'channel:'.$type);
+        }
         $data = $request->validate([
             'type' => ['required', Rule::in(array_keys(Channels::DRIVERS))],
             'name' => 'nullable|string|max:100',

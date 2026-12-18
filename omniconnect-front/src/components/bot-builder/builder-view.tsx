@@ -27,7 +27,7 @@ import { Inspector } from "@/components/bot-builder/inspector"
 import { Simulator } from "@/components/bot-builder/simulator"
 import { useHistory } from "@/components/bot-builder/use-history"
 import { useAiEnabled } from "@/hooks/use-ai-enabled"
-import { NODE_SPECS, PALETTE_GROUPS, outputsFor, rows, text, type BotNodeKind } from "@/components/bot-builder/node-types"
+import { NODE_SPECS, PALETTE_GROUPS, fitsFlow, outputsFor, rows, text, type BotNodeKind } from "@/components/bot-builder/node-types"
 import { arrange, editedCanvas, edgeDefaults, flowProblems, toCanvas, toGraph, type FlowNode } from "@/components/bot-builder/graph"
 import { errorMessage } from "@/lib/http"
 import { cn, downloadBlob, uid } from "@/lib/utils"
@@ -47,15 +47,16 @@ function useIsDesktop() {
   )
 }
 
-function StepPalette({ onAdd }: { onAdd: (kind: BotNodeKind) => void }) {
+/** Voice flows offer voice steps (and the few chat steps that work on a call); chatbots never offer voice steps. */
+function StepPalette({ onAdd, voice }: { onAdd: (kind: BotNodeKind) => void; voice: boolean }) {
   return (
     <>
       <p className="mb-2 px-1 text-[13px] text-muted">Click a step to add it after the selected one, or drag it onto the canvas.</p>
-      {PALETTE_GROUPS.map((g) => (
+      {PALETTE_GROUPS.filter((g) => Object.values(NODE_SPECS).some((s) => s.group === g && fitsFlow(s.kind, voice))).map((g) => (
         <div key={g} className="mb-3">
           <p className="px-1 pb-1 text-xs font-medium text-muted">{g}</p>
           {Object.values(NODE_SPECS)
-            .filter((s) => s.group === g && s.kind !== "start")
+            .filter((s) => s.group === g && fitsFlow(s.kind, voice))
             .map((s) => (
               <button
                 key={s.kind}
@@ -120,6 +121,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
   const [hasDraft, setHasDraft] = useState(!!initialFlow.draft)
   const problems = useMemo(() => flowProblems(nodes, edges, flow.trigger_type), [nodes, edges, flow.trigger_type])
   const starts = startsWith(flow)
+  const voice = flow.trigger_type === "phone_call"
   const builder = useMemo(() => ({ visited: new Set(dryRun ? visited : []), startsWith: starts }), [dryRun, visited, starts])
   const show = useCallback(
     (s: { nodes: FlowNode[]; edges: Edge[] }) => {
@@ -332,7 +334,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
     />
   ) : null
 
-  const simulator = <Simulator flowId={flow.id} graph={() => toGraph(nodes, edges)} onVisited={setVisited} />
+  const simulator = <Simulator flowId={flow.id} voice={voice} graph={() => toGraph(nodes, edges)} onVisited={setVisited} />
 
   return (
     <div className="flex h-[calc(100dvh-4rem)] min-h-0 flex-col">
@@ -358,7 +360,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
         <Button variant="outline" size="sm" className="md:hidden" onClick={() => setPaletteOpen(true)}>
           <Plus /> Add step
         </Button>
-        {aiEnabled && (
+        {aiEnabled && !voice && (
           <Button variant="ghost" size="sm" onClick={() => setAiOpen(true)}>
             <Sparkles className="text-accent" /> Change with AI
           </Button>
@@ -427,7 +429,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
       </AnimatePresence>
       <div className="flex min-h-0 flex-1">
         <aside className="scrollbar-thin hidden w-60 shrink-0 overflow-y-auto border-r border-border bg-surface p-3 md:block" aria-label="Steps">
-          <StepPalette onAdd={(k) => addNode(k)} />
+          <StepPalette voice={voice} onAdd={(k) => addNode(k)} />
         </aside>
         <div
           className="chat-wall relative min-w-0 flex-1"
@@ -438,7 +440,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
           onDrop={(e) => {
             e.preventDefault()
             const kind = e.dataTransfer.getData("application/oc-node")
-            if (kind in NODE_SPECS && kind !== "start") addNode(kind as BotNodeKind, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
+            if (kind in NODE_SPECS && fitsFlow(kind as BotNodeKind, voice)) addNode(kind as BotNodeKind, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
           }}
         >
           <BuilderContext.Provider value={builder}>
@@ -518,6 +520,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
           <Sheet open={paletteOpen} onClose={() => setPaletteOpen(false)} side="left" title="Add a step" className="w-[min(320px,88vw)]">
             <div className="p-3">
               <StepPalette
+                voice={voice}
                 onAdd={(k) => {
                   addNode(k)
                   setPaletteOpen(false)
@@ -540,7 +543,7 @@ function Canvas({ flow: initialFlow }: { flow: BotFlow }) {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSaved={(f) => {
-          setFlow((cur) => ({ ...cur, trigger_type: f.trigger_type, trigger_keywords: f.trigger_keywords, trigger_match: f.trigger_match, description: f.description }))
+          setFlow((cur) => ({ ...cur, trigger_type: f.trigger_type, trigger_keywords: f.trigger_keywords, trigger_match: f.trigger_match, description: f.description, voice: f.voice, phone_lines: f.phone_lines }))
           qc.invalidateQueries({ queryKey: ["bot-flows"] })
         }}
       />

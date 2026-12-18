@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\Inbox\ProcessChannelEvent;
 use App\Models\ChannelConnection;
 use App\Models\Conversation;
+use App\Services\Ads\MetaLeadFormService;
 use App\Services\Channels\ChannelDriver;
 use App\Services\Channels\SmsDriver;
 use App\Services\Social\Comments\CommentAutomationService;
@@ -59,6 +60,9 @@ class ChannelWebhookController extends Controller
         foreach ($type ? ($payload['entry'] ?? []) : [] as $entry) {
             if (! empty($entry['changes']) && is_array($entry['changes'])) {
                 CommentAutomationService::route($type, $entry); // comments on posts: Comment to DM
+                if ($type === Conversation::MESSENGER) {
+                    MetaLeadFormService::route($entry); // Instant Form leads of lead ads
+                }
             }
             $c = empty($entry['messaging']) ? null : ChannelConnection::withoutGlobalScopes()->where('type', $type)
                 ->where('external_id', (string) ($entry['id'] ?? ''))->where('status', ChannelConnection::CONNECTED)->first();

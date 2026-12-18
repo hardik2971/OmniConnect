@@ -72,6 +72,7 @@ export interface BotFlowFields {
   trigger_keywords?: string[] | null
   trigger_match?: "exact" | "contains"
   trigger_type?: BotTrigger
+  voice?: string | null
   is_active?: boolean
 }
 export interface BotGraph {
@@ -90,8 +91,11 @@ export interface Simulation {
   steps: SimulationStep[]
   status: "waiting" | "completed" | "handed_off" | "error"
   error: string | null
-  /** `reply`: the customer writes (or picks an option); `outcome`: pick what happens, send its id back. */
-  waiting: { kind: "reply" | "outcome"; options: { id: string | null; label: string }[] } | null
+  /**
+   * `reply`: the customer writes (or picks an option); `outcome`: pick what happens, send its id back;
+   * `keys` (voice flows): the caller presses keys, typed or picked (the id is sent back as the outcome).
+   */
+  waiting: { kind: "reply" | "outcome" | "keys"; options: { id: string | null; label: string }[] } | null
   /** Pass back unchanged to continue. */
   state: Record<string, unknown> | null
   variables: Record<string, string>
@@ -122,7 +126,7 @@ export interface BotMediaUpload {
   url: string
   sys_filename: string
   filename: string
-  media_type: "image" | "video" | "document"
+  media_type: "image" | "video" | "document" | "audio"
 }
 export interface WebhookTestResult {
   status: number
@@ -155,6 +159,8 @@ export const botApi = {
     form.append("file", file)
     return http.upload<BotMediaUpload>(`/bot/flows/${id}/upload-media`, form)
   },
+  /** The phone numbers a voice flow answers (administrators). */
+  phoneLines: (id: string, phoneLineIds: string[]) => http.put<BotFlow>(`/bot/flows/${id}/phone-lines`, { phone_line_ids: phoneLineIds }),
   triggerConversation: (id: string, body: { conversation_id: string }) => http.post(`/bot/flows/${id}/trigger-conversation`, body),
   import: (body: BotFlowFields & { nodes: BotGraphNode[]; edges: BotGraphEdge[] }) => http.post<BotFlow>("/bot/flows/import", body),
   testWebhook: (body: {

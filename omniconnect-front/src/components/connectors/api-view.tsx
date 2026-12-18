@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { CopyButton } from "@/components/shared/copy-button"
 import { DataTable } from "@/components/shared/data-table"
 import { PageHeader } from "@/components/shared/page-header"
+import { PlanLock } from "@/components/billing/plan-lock"
 import { StatCard } from "@/components/shared/stat-card"
 import { confirm } from "@/components/shared/confirm"
 import { ConnectorsNav } from "@/components/connectors/connectors-nav"
@@ -265,6 +266,7 @@ export function ApiAccessView() {
         }
       />
       <ConnectorsNav />
+      <PlanLock feature="developer_api" title="Your plan doesn't include the developer API" description="New API keys need a plan with the developer API." />
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Requests this month"

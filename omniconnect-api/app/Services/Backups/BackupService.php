@@ -275,6 +275,10 @@ class BackupService
             if (! empty($data['created_by']) && ! DB::table('users')->where('id', $data['created_by'])->exists()) {
                 $data['created_by'] = null;
             }
+            // A quick reply's file is not in the backup: keep the link only when the file is in this workspace.
+            if (! empty($data['media_id']) && ! DB::table('media_uploads')->where('id', $data['media_id'])->where('business_id', $businessId)->exists()) {
+                $data['media_id'] = null;
+            }
             $existing = DB::table($table)->where('business_id', $businessId)
                 ->where(fn ($q) => $q->where('id', $data['id'])->orWhere($key, $data[$key]))->first(['id']);
             $row = $this->row($table, $data, $businessId);

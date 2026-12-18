@@ -18,7 +18,8 @@ import { Switch } from "@/components/ui/switch"
 import { ChipInput } from "@/components/shared/chip-input"
 import { errorMessage, http } from "@/lib/http"
 import { pipelinesApi } from "@/api/crm.api"
-import { CONDITION_OPERATORS, NODE_SPECS, TAG_OPERATORS, formatDelay, missingConfig, rows, strings, text, type Condition } from "@/components/bot-builder/node-types"
+import { CONDITION_OPERATORS, NODE_SPECS, TAG_OPERATORS, formatDelay, isVoiceKind, missingConfig, rows, strings, text, type Condition } from "@/components/bot-builder/node-types"
+import { VoiceFields } from "@/components/bot-builder/voice-inspector"
 import { spreadsheetIdOf, type FlowNode } from "@/components/bot-builder/graph"
 
 type Data = Record<string, unknown>
@@ -245,6 +246,8 @@ export function Inspector({
           <Input maxLength={255} value={text(d.label)} onChange={(e) => set({ label: e.target.value })} placeholder={spec.label} />
         </Field>
       )}
+
+      {isVoiceKind(kind) && <VoiceFields flowId={flowId} kind={kind} data={d} onChange={set} />}
 
       {kind === "start" && (
         <>
@@ -516,7 +519,7 @@ export function Inspector({
           <Select value={text(d.trigger_flow_id)} onChange={(e) => set({ trigger_flow_id: e.target.value })}>
             <option value="">Choose a chatbot</option>
             {(flows.data?.items ?? [])
-              .filter((f) => f.id !== flowId)
+              .filter((f) => f.id !== flowId && f.trigger_type !== "phone_call")
               .map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}

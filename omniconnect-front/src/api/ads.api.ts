@@ -84,8 +84,12 @@ export interface AdDraftData {
 export interface AdDraft {
   id: string
   name: string | null
-  data: AdDraftData
+  /** The first form (one ad) has flat fields; a whole campaign has version 2. */
+  data: AdDraftData | AdDraftPlan
   media: { id: string; url: string; file_name: string | null } | null
+  /** Pictures and videos of a whole-campaign draft, by id. */
+  files: Record<string, { id: string; url: string | null; file_name: string | null; media_type: string }>
+  objective: AdGoal
   created_by: string | null
   created_at: string
   updated_at: string
@@ -94,7 +98,7 @@ export interface AdDraft {
 export interface AdDraftBody {
   name: string | null
   media_id: string | null
-  data: AdDraftData
+  data: AdDraftData | AdDraftPlan
 }
 
 export interface AdCampaignDetail extends AdObject {
@@ -141,6 +145,114 @@ export const adDraftsApi = {
   create: (body: AdDraftBody) => http.post<AdDraft>("/ads/drafts", body),
   update: (id: string, body: AdDraftBody) => http.patch<AdDraft>(`/ads/drafts/${id}`, body),
   remove: (id: string) => http.delete(`/ads/drafts/${id}`),
+}
+
+/** What a new campaign is for. Each maps to a Meta objective on the server. */
+export type AdGoal = "whatsapp" | "messenger" | "instagram" | "traffic" | "leads" | "sales" | "awareness"
+
+export interface AdBudget {
+  level: "campaign" | "ad_set"
+  type: "daily" | "lifetime"
+  /** With level campaign. */
+  amount?: number
+  bid_strategy: "lowest_cost" | "cost_cap"
+  /** With cost_cap: the average cost per result to aim for. */
+  bid_amount?: number
+}
+
+/** POST /ads/campaigns with ad_sets: a whole campaign, created switched off. */
+export interface AdCampaignBody {
+  account_id: string
+  name: string
+  objective: AdGoal
+  page_id: string
+  special_ad_category: string | null
+  budget: AdBudget
+  starts_at?: string | null
+  ends_at?: string | null
+  pixel_id?: string
+  conversion_event?: string
+  lead_form_id?: string
+  draft_id?: string
+  ad_sets: {
+    name: string
+    countries: string[]
+    age_min: number
+    age_max: number
+    gender: "all" | "men" | "women"
+    /** With budget level ad_set. */
+    budget?: number
+    ads: { name?: string; media_id: string; cover_media_id?: string | null; text: string; headline: string; description?: string; cta?: string; link?: string; url_tags?: string }[]
+  }[]
+}
+
+export interface AdEstimate {
+  available: boolean
+  reason: string | null
+  audience?: { lower: number; upper: number } | null
+  daily?: { reach: number; impressions: number; results: number } | null
+}
+
+export interface LeadForm {
+  id: string
+  name: string
+  status: string
+  leads_count: number | null
+  created_at: string | null
+  /** Its leads come into the leads list here. */
+  tracked: boolean
+  webhook: boolean
+}
+
+export interface LeadFormBody {
+  page_id: string
+  name: string
+  questions: string[]
+  privacy_url: string
+  privacy_text?: string
+  website_url?: string
+}
+
+export interface AdPermissions {
+  connected: boolean
+  /** False when the permissions could not be read. */
+  checked: boolean
+  goals: Record<AdGoal, { missing: string[] | null }>
+}
+
+/** A whole campaign, kept with the ad builder's own answers (strings while being typed). */
+export interface AdDraftPlan {
+  version: 2
+  objective?: AdGoal
+  account_id?: string
+  page_id?: string
+  special?: string
+  budget?: { level?: AdBudget["level"]; type?: AdBudget["type"]; amount?: string; bid_strategy?: AdBudget["bid_strategy"]; bid_amount?: string }
+  starts_at?: string
+  ends_at?: string
+  pixel_id?: string
+  conversion_event?: string
+  lead_form_id?: string
+  ad_sets?: {
+    name?: string
+    countries?: string[]
+    age_min?: string
+    age_max?: string
+    gender?: "all" | "men" | "women"
+    budget?: string
+    ads?: { name?: string; media_id?: string | null; cover_media_id?: string | null; text?: string; headline?: string; description?: string; cta?: string; link?: string; url_tags?: string }[]
+  }[]
+}
+
+export const adBuilderApi = {
+  create: (body: AdCampaignBody) => http.post<{ id: string; ad_sets: { id: string; ads: string[] }[] }>("/ads/campaigns", body),
+  estimate: (body: { account_id: string; objective: AdGoal; page_id?: string; pixel_id?: string; conversion_event?: string; countries: string[]; age_min: number; age_max: number; gender: string; daily_budget?: number }) =>
+    http.post<AdEstimate>("/ads/estimate", body),
+  pixels: (account_id: string) => http.get<{ id: string; name: string }[]>("/ads/pixels", { account_id }),
+  permissions: () => http.get<AdPermissions>("/ads/permissions"),
+  leadForms: (page_id: string) => http.get<LeadForm[]>("/ads/lead-forms", { page_id }),
+  createLeadForm: (body: LeadFormBody) => http.post<LeadForm>("/ads/lead-forms", body),
+  syncLeadForm: (formId: string) => http.post<{ new: number; synced_at: string | null }>(`/ads/lead-forms/${formId}/sync`),
 }
 
 export interface SocialTarget {

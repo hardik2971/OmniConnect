@@ -22,14 +22,18 @@ class PhoneCallControlService
     /** Calls still "going on" after this long lost their last report from Twilio and are not shown as live. */
     public const LIVE_HOURS = 3;
 
-    /** The recording as an MP3, fetched from Twilio with the number's own keys and passed on as it arrives. */
-    public function recording(PhoneCall $call, bool $download): StreamedResponse
+    /**
+     * The recording as an MP3, fetched from Twilio with the number's own keys and passed on as it arrives.
+     * $voicemail: the voicemail left in a voice flow instead of the recording of the whole call.
+     */
+    public function recording(PhoneCall $call, bool $download, bool $voicemail = false): StreamedResponse
     {
-        $line = $this->lineWithKeys($call, 'play');
+        $line = $this->lineWithKeys($call, 'play', $voicemail);
+        $sid = $voicemail ? $call->voicemail_sid : $call->recording_sid;
         $res = $this->send(fn (PendingRequest $h) => $h->withOptions(['stream' => true])->timeout(60)
-            ->get(self::API.$line->secret('account_sid').'/Recordings/'.$call->recording_sid.'.mp3'), $line);
+            ->get(self::API.$line->secret('account_sid').'/Recordings/'.$sid.'.mp3'), $line);
         if ($res->status() === 404) {
-            $call->update(['recording_status' => 'deleted', 'recording_sid' => null]);
+            $call->update($voicemail ? ['voicemail_status' => 'deleted', 'voicemail_sid' => null] : ['recording_status' => 'deleted', 'recording_sid' => null]);
             throw new WhatsAppException('The recording is no longer in your Twilio account.', null, 404);
         }
         if (! $res->successful()) {
@@ -37,7 +41,7 @@ class PhoneCallControlService
         }
         $body = $res->toPsrResponse()->getBody();
         $headers = ['Content-Type' => 'audio/mpeg', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
-            'Content-Disposition' => ($download ? 'attachment' : 'inline').'; filename="call-'.$call->created_at?->format('Y-m-d-His').'.mp3"'];
+            'Content-Disposition' => ($download ? 'attachment' : 'inline').'; filename="'.($voicemail ? 'voicemail-' : 'call-').$call->created_at?->format('Y-m-d-His').'.mp3"'];
         if ($length = $res->header('Content-Length')) {
             $headers['Content-Length'] = $length;
         }
@@ -50,16 +54,18 @@ class PhoneCallControlService
         }, 200, $headers);
     }
 
-    /** Deletes the recording at Twilio and here. */
-    public function deleteRecording(PhoneCall $call): void
+    /** Deletes the recording (or the voicemail) at Twilio and here. */
+    public function deleteRecording(PhoneCall $call, bool $voicemail = false): void
     {
-        $line = $this->lineWithKeys($call, 'delete');
-        $res = $this->send(fn (PendingRequest $h) => $h->timeout(20)->delete(self::API.$line->secret('account_sid').'/Recordings/'.$call->recording_sid.'.json'), $line);
+        $line = $this->lineWithKeys($call, 'delete', $voicemail);
+        $sid = $voicemail ? $call->voicemail_sid : $call->recording_sid;
+        $res = $this->send(fn (PendingRequest $h) => $h->timeout(20)->delete(self::API.$line->secret('account_sid').'/Recordings/'.$sid.'.json'), $line);
         // 404: somebody already deleted it in the Twilio console.
         if (! $res->successful() && $res->status() !== 404) {
             throw new WhatsAppException('Twilio: '.($res->json('message') ?: 'the recording could not be deleted.'), null, 502);
         }
-        $call->update(['recording_status' => 'deleted', 'recording_sid' => null, 'recording_seconds' => null]);
+        $call->update($voicemail ? ['voicemail_status' => 'deleted', 'voicemail_sid' => null, 'voicemail_seconds' => null]
+            : ['recording_status' => 'deleted', 'recording_sid' => null, 'recording_seconds' => null]);
     }
 
     /** Hangs up a call that is going on. Twilio then reports the end as usual. */
@@ -116,10 +122,10 @@ class PhoneCallControlService
                 ->sortByDesc('minutes')->values()->all()];
     }
 
-    private function lineWithKeys(PhoneCall $call, string $doing): PhoneLine
+    private function lineWithKeys(PhoneCall $call, string $doing, bool $voicemail = false): PhoneLine
     {
-        if (! $call->hasRecording()) {
-            throw new WhatsAppException('This call has no recording.', null, 404);
+        if (! ($voicemail ? $call->hasVoicemail() : $call->hasRecording())) {
+            throw new WhatsAppException($voicemail ? 'This call has no voicemail.' : 'This call has no recording.', null, 404);
         }
         $line = $call->line;
         if (! $line || $line->secret('account_sid') === '') {

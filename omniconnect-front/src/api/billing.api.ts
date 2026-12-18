@@ -114,7 +114,8 @@ export interface CurrentSubscription {
   created_at: string
   payments: SubscriptionPaymentRow[]
   pending_change: { id: string; plan_name: string; billing_cycle: BillingCycle; provider: BillingProvider; short_url: string | null; created_at: string | null } | null
-  scheduled_change: { id: string; billing_cycle: BillingCycle; starts_at: string | null } | null
+  /** plan_name differs from the current one when the switch moves to another tier. */
+  scheduled_change: { id: string; plan_name?: string; billing_cycle: BillingCycle; starts_at: string | null } | null
 }
 
 export interface AccessStatus {
@@ -126,12 +127,66 @@ export interface AccessStatus {
   has_active_subscription: boolean
   plan_name: string | null
   plan_display_name: string | null
+  /** The tier whose limits apply now (a trial gets Pro's); null when lapsed. */
+  tier?: string | null
+  tier_name?: string | null
 }
 
 export interface Entitlements {
   limits: Record<string, number | null>
   features: Record<string, boolean>
+  channel_types?: string[]
   chatbot_node_types?: string[]
+  /** The tier in force ("pro" during a trial); null when the account has no access. */
+  plan?: string | null
+  is_trial?: boolean
+}
+
+export type TierCurrency = "INR" | "USD" | "EUR"
+
+/** GET /subscriptions/tiers row. Prices in minor units; null amount = not on sale in that currency. */
+export interface PlanTier {
+  plan_name: string
+  name: string
+  description: string
+  rank: number
+  /** No price anywhere yet: shown as "Contact us". */
+  contact_only: boolean
+  prices: Record<BillingCycle, Record<TierCurrency, { amount: number | null; purchasable: boolean }>>
+  limits: Record<string, number | null>
+  features: Record<string, boolean>
+  channel_types: string[]
+  highlights: { label: string; description?: string | null }[]
+}
+
+export interface TiersResponse {
+  tiers: PlanTier[]
+  current_plan: string | null
+  contact_url: string | null
+  labels: { limits: Record<string, string>; features: Record<string, string>; channels: Record<string, string> }
+}
+
+export interface LimitOverage {
+  key: string
+  label: string
+  used: number
+  limit: number
+}
+
+/** GET /subscriptions/change-preview. */
+export interface ChangePreview {
+  from_plan: string | null
+  to_plan: string
+  billing_cycle: BillingCycle
+  direction: "upgrade" | "downgrade" | "same" | "new"
+  effective: "now" | "next_cycle"
+  starts_at: string | null
+  prorated: boolean
+  purchasable: boolean | null
+  over_limits: LimitOverage[]
+  lost_features: { key: string; label: string }[]
+  /** A downgrade over the target's limits is refused until usage is lowered. */
+  blocked: boolean
 }
 
 export interface PaymentMethod {
@@ -154,6 +209,9 @@ export interface CheckoutResult {
   subscription: { id: string; razorpay_subscription_id?: string | null; provider?: BillingProvider; status?: string }
   short_url: string | null
   razorpay_key_id?: string | null
+  /** Plan changes: "now" (Creem upgrade, prorated) or "next_cycle". */
+  effective?: "now" | "next_cycle"
+  starts_at?: string | null
 }
 
 export const billingApi = {
@@ -166,6 +224,8 @@ export const subscriptionsApi = {
   plans: () => http.get<SubscriptionPlan[]>("/subscriptions/plans"),
   access: () => http.get<AccessStatus>("/subscriptions/access"),
   entitlements: () => http.get<Entitlements>("/subscriptions/entitlements"),
+  tiers: () => http.get<TiersResponse>("/subscriptions/tiers"),
+  changePreview: (params: { plan_name: string; billing_cycle: BillingCycle }) => http.get<ChangePreview>("/subscriptions/change-preview", params),
   current: () => http.get<CurrentSubscription | null>("/subscriptions/current"),
   usage: () => http.get<Record<string, { used: number; limit: number | null }>>("/subscriptions/usage"),
   paymentMethod: () => http.get<PaymentMethod | null>("/subscriptions/payment-method"),

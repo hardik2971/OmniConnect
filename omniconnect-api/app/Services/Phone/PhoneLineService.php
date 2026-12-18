@@ -46,6 +46,7 @@ class PhoneLineService
                 'old_voice_url' => $ours ? $line->secret('old_voice_url') : (string) ($found['voice_url'] ?? ''),
                 'old_status_url' => $ours ? $line->secret('old_status_url') : (string) ($found['status_callback'] ?? '')],
             'voice_bot_id' => array_key_exists('voice_bot_id', $input) ? $input['voice_bot_id'] : $line->voice_bot_id,
+            'bot_flow_id' => ! empty($input['voice_bot_id']) ? null : $line->bot_flow_id,
             'record_calls' => (bool) ($input['record_calls'] ?? $line->record_calls),
             'status' => PhoneLine::DISCONNECTED, 'created_by' => $user->id,
         ])->save();
@@ -97,6 +98,8 @@ class PhoneLineService
     public function format(PhoneLine $l): array
     {
         return ['id' => $l->id, 'number' => $l->number, 'name' => $l->name, 'voice_bot_id' => $l->voice_bot_id, 'voice_bot_name' => $l->bot?->name,
-            'is_answering' => (bool) $l->bot?->is_active, 'record_calls' => (bool) $l->record_calls, 'created_at' => $l->created_at?->toIso8601String()];
+            'bot_flow_id' => $l->bot_flow_id, 'bot_flow_name' => $l->bot_flow_id ? $l->flow?->name : null,
+            'is_answering' => $l->bot_flow_id ? (bool) $l->flow?->is_active : (bool) $l->bot?->is_active,
+            'record_calls' => (bool) $l->record_calls, 'created_at' => $l->created_at?->toIso8601String()];
     }
 }

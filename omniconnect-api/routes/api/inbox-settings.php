@@ -24,7 +24,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required'])->group(func
         Route::get('{id}/entries', [Kb::class, 'entries'])->whereUuid('id');
         // Writes need the plan's knowledge_base feature (reference kbWrite); reads stay open.
         Route::middleware(['role:operator,automation_manager', EnsureEntitlement::class.':knowledge_base'])->group(function () {
-            Route::post('/', [Kb::class, 'store']);
+            Route::post('/', [Kb::class, 'store'])->middleware(EnsureEntitlement::class.':knowledge_bases_max');
             Route::delete('categories/{categoryId}', [Kb::class, 'removeCategory'])->whereUuid('categoryId');
             Route::patch('entries/{entryId}', [Kb::class, 'updateEntry'])->whereUuid('entryId');
             Route::delete('entries/{entryId}', [Kb::class, 'removeEntry'])->whereUuid('entryId');

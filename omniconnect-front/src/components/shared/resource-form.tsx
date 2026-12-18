@@ -9,6 +9,8 @@ import { Dialog } from "@/components/ui/dialog"
 import { Field, Input, Select, Textarea } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { ChipInput } from "@/components/shared/chip-input"
+import { AttachmentField } from "@/components/shared/media-field"
+import type { UploadedMedia } from "@/types/models"
 import { toast } from "sonner"
 import { ApiError, errorMessage } from "@/lib/http"
 import { useT } from "@/lib/i18n"
@@ -17,6 +19,8 @@ import { cn } from "@/lib/utils"
 export type FieldType =
   | "text" | "email" | "url" | "password" | "number" | "textarea" | "select"
   | "switch" | "chips" | "multiselect" | "date" | "datetime" | "color" | "tel" | "time"
+  /** One uploaded file (value: the stored file or null); `accept` limits what can be picked. */
+  | "file"
 
 export interface FieldDef {
   name: string
@@ -32,6 +36,10 @@ export interface FieldDef {
   min?: number
   max?: number
   defaultValue?: unknown
+  /** "file": accepted types for the file picker. */
+  accept?: string
+  /** "file": upload folder. */
+  folder?: string
   /** Render the field only while this returns true for the current form values. */
   showWhen?: (values: Record<string, unknown>) => boolean
 }
@@ -44,6 +52,7 @@ function buildSchema(fields: FieldDef[]) {
     const t = f.type ?? "text"
     let s: z.ZodType
     if (t === "switch") s = z.boolean()
+    else if (t === "file") s = f.required ? z.custom((v) => !!v, `${f.label} is required`) : z.unknown()
     else if (t === "chips" || t === "multiselect") {
       const arr = z.array(z.string())
       s = f.required ? arr.min(1, `Add at least one ${f.label.toLowerCase()}`) : arr
@@ -71,6 +80,7 @@ function defaultsFor(fields: FieldDef[], initial?: Values | null): Values {
     const t = f.type ?? "text"
     const v = initial?.[f.name] ?? f.defaultValue
     if (t === "switch") out[f.name] = Boolean(v ?? false)
+    else if (t === "file") out[f.name] = v ?? null
     else if (t === "chips" || t === "multiselect") out[f.name] = Array.isArray(v) ? v : []
     else if (t === "datetime" && typeof v === "string") out[f.name] = v.slice(0, 16)
     else if (t === "date" && typeof v === "string") out[f.name] = v.slice(0, 10)
@@ -120,6 +130,16 @@ export function ResourceFormFields({
                 <div className="flex h-10 items-center">
                   <Switch id={id} label={f.label} checked={Boolean(field.value)} onCheckedChange={field.onChange} />
                 </div>
+              )}
+            />
+          )
+        else if (t === "file")
+          control_ = (
+            <Controller
+              control={control}
+              name={f.name}
+              render={({ field }) => (
+                <AttachmentField label={f.label} accept={f.accept} folder={f.folder} value={(field.value as UploadedMedia | null) ?? null} onChange={field.onChange} />
               )}
             />
           )

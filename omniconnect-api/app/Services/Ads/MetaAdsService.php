@@ -6,14 +6,12 @@ use App\Exceptions\WhatsAppException;
 use App\Models\AdLead;
 use App\Models\MetaAdAccount;
 use App\Models\Order;
-use App\Services\Connectors\MetaPagesService;
 use App\Services\Connectors\OAuthAccountService;
 use App\Services\WhatsApp\WhatsAppCloudService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
 
-/** Meta ads that start WhatsApp chats: see results, switch on and off, and make a new one (always switched off at first). */
+/** Meta ads: see results, switch on and off, and make a new one (always switched off at first). */
 class MetaAdsService
 {
     private const CACHE_SECONDS = 300;
@@ -23,7 +21,7 @@ class MetaAdsService
     /** A chat counts once the person sent a first message. */
     private const CHAT_ACTIONS = ['onsite_conversion.messaging_conversation_started_7d', 'onsite_conversion.messaging_first_reply'];
 
-    public function __construct(private OAuthAccountService $accounts, private WhatsAppCloudService $graph, private MetaPagesService $pages) {}
+    public function __construct(private OAuthAccountService $accounts, private WhatsAppCloudService $graph, private MetaAdBuilder $builder) {}
 
     // ── Accounts ─────────────────────────────────────────────────────────────
 
@@ -188,44 +186,25 @@ class MetaAdsService
 
     /**
      * A campaign with one ad set and one ad that opens a WhatsApp chat. Everything is created switched off; if a step fails,
-     * the half-made campaign is removed again.
+     * the half-made campaign is removed again. The first form of a new ad; MetaAdBuilder makes every other kind.
      *
      * @param  array  $d  name, page_id, daily_budget, countries[], age_min, age_max, gender, special_ad_category, headline, text, image (bytes), ends_at
      * @return string campaign id
      */
     public function create(MetaAdAccount $a, array $d): string
     {
-        $act = $a->external_id;
-        $page = $this->pages->find($d['page_id']);
-        $image = $this->call('POST', $act.'/adimages', ['bytes' => base64_encode($d['image'])]);
-        $hash = collect($image['images'] ?? [])->first()['hash'] ?? throw new WhatsAppException('Facebook did not accept the picture.', null, 422);
-        $campaign = (string) $this->call('POST', $act.'/campaigns', [
-            'name' => $d['name'], 'objective' => 'OUTCOME_ENGAGEMENT', 'status' => 'PAUSED', 'is_adset_budget_sharing_enabled' => false,
-            'special_ad_categories' => empty($d['special_ad_category']) ? [] : [$d['special_ad_category']],
-            'special_ad_category_country' => empty($d['special_ad_category']) ? null : $d['countries'],
-        ])['id'];
-        try {
-            $set = $this->call('POST', $act.'/adsets', [
-                'name' => $d['name'], 'campaign_id' => $campaign, 'status' => 'PAUSED', 'daily_budget' => $a->toMinor((float) $d['daily_budget']),
-                'billing_event' => 'IMPRESSIONS', 'optimization_goal' => 'CONVERSATIONS', 'bid_strategy' => 'LOWEST_COST_WITHOUT_CAP',
-                'destination_type' => 'WHATSAPP', 'promoted_object' => ['page_id' => $page['id']], 'end_time' => $d['ends_at'] ?? null,
-                'targeting' => array_filter([
-                    'geo_locations' => ['countries' => $d['countries']], 'age_min' => (int) $d['age_min'], 'age_max' => (int) $d['age_max'],
-                    'genders' => ['men' => [1], 'women' => [2]][$d['gender'] ?? ''] ?? null, 'targeting_automation' => ['advantage_audience' => 0],
-                ], fn ($v) => $v !== null),
-            ])['id'];
-            $creative = $this->call('POST', $act.'/adcreatives', ['name' => $d['name'], 'object_story_spec' => ['page_id' => $page['id'], 'link_data' => [
-                'link' => 'https://api.whatsapp.com/send', 'message' => $d['text'], 'name' => $d['headline'], 'image_hash' => $hash,
-                'call_to_action' => ['type' => 'WHATSAPP_MESSAGE', 'value' => ['app_destination' => 'WHATSAPP']],
-            ]]])['id'];
-            $this->call('POST', $act.'/ads', ['name' => $d['name'], 'adset_id' => $set, 'creative' => ['creative_id' => $creative], 'status' => 'PAUSED']);
-        } catch (WhatsAppException $e) {
-            rescue(fn () => $this->call('DELETE', $campaign), fn () => Log::warning('[ads] half-made campaign not removed', ['campaign' => $campaign]), false);
-            throw $e;
-        }
+        $made = $this->builder->build($a, [
+            'name' => $d['name'], 'objective' => 'whatsapp', 'page_id' => $d['page_id'], 'special_ad_category' => $d['special_ad_category'] ?? null,
+            'budget' => ['level' => 'ad_set', 'type' => 'daily', 'bid_strategy' => 'lowest_cost'], 'ends_at' => $d['ends_at'] ?? null,
+            'ad_sets' => [[
+                'name' => $d['name'], 'countries' => $d['countries'], 'age_min' => $d['age_min'], 'age_max' => $d['age_max'], 'gender' => $d['gender'] ?? null,
+                'budget' => $d['daily_budget'],
+                'ads' => [['name' => $d['name'], 'media' => ['key' => 'image', 'type' => 'image', 'name' => null, 'read' => fn () => $d['image']], 'text' => $d['text'], 'headline' => $d['headline']]],
+            ]],
+        ]);
         $this->forget($a);
 
-        return $campaign;
+        return $made['campaign_id'];
     }
 
     // ── internals ────────────────────────────────────────────────────────────
@@ -275,7 +254,8 @@ class MetaAdsService
         return Cache::remember($key, self::CACHE_SECONDS, $read);
     }
 
-    private function forget(MetaAdAccount $a): void
+    /** Lists are read again from Meta after a change. */
+    public function forget(MetaAdAccount $a): void
     {
         Cache::put('meta-ads-v:'.$a->id, now()->getTimestampMs(), 3600);
     }

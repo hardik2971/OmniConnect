@@ -4,7 +4,8 @@ use App\Http\Controllers\Api\V1\Commerce\RazorpayPaymentController;
 use Illuminate\Support\Facades\Route;
 
 // Commerce → Payments (razorpay, merchant-owned). Transaction {id} is the provider's payment id, not a UUID.
-Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('payments/razorpay')->group(function () {
+// Payment links, refunds and the payment log are the Commerce pages: automation managers (owner/administrator always pass).
+Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:automation_manager'])->prefix('payments/razorpay')->group(function () {
     Route::get('summary', [RazorpayPaymentController::class, 'summary']);
     Route::get('requests', [RazorpayPaymentController::class, 'index']);
     Route::post('requests', [RazorpayPaymentController::class, 'store']);

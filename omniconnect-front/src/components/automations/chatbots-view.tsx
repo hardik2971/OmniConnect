@@ -84,6 +84,8 @@ export function ChatbotsView() {
   const [match, setMatch] = useState<"exact" | "contains">("exact")
   const [templateId, setTemplateId] = useState("")
   const [goal, setGoal] = useState("")
+  /** `voice`: a voice flow answering phone calls instead of a chatbot. */
+  const [kind, setKind] = useState<"chat" | "voice">("chat")
   const [aiBusy, setAiBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const templates = useQuery({ queryKey: ["chatbot-templates"], queryFn: chatbotTemplatesApi.list, enabled: creating })
@@ -96,6 +98,7 @@ export function ChatbotsView() {
   const inv = [["bot-flows"]]
   const create = useMutate(
     async () => {
+      if (kind === "voice") return botApi.create({ name: name.trim(), trigger_type: "phone_call", is_active: false })
       const fields: BotFlowFields = { name: name.trim(), trigger_keywords: keywords.length ? keywords : null, trigger_match: match, is_active: false }
       const template = (templates.data ?? []).find((t) => t.id === templateId)
       if (!template) return botApi.create(fields)
@@ -109,6 +112,7 @@ export function ChatbotsView() {
         setName("")
         setKeywords([])
         setTemplateId("")
+        setKind("chat")
         open(f)
       },
     },
@@ -347,8 +351,16 @@ export function ChatbotsView() {
       >
         <div className="space-y-4">
           <Field label="Name" required>
-            <Input value={name} maxLength={255} onChange={(e) => setName(e.target.value)} placeholder="Order tracking bot" data-autofocus />
+            <Input value={name} maxLength={255} onChange={(e) => setName(e.target.value)} placeholder={kind === "voice" ? "Main phone menu" : "Order tracking bot"} data-autofocus />
           </Field>
+          <Field label="Answers" hint={kind === "voice" ? "Calls to the phone numbers you choose, step by step: say, keypad menus, transfers and voicemail." : undefined}>
+            <Select aria-label="Answers" value={kind} onChange={(e) => setKind(e.target.value as "chat" | "voice")}>
+              <option value="chat">Chats</option>
+              <option value="voice">Phone calls (voice flow)</option>
+            </Select>
+          </Field>
+          {kind === "chat" && (
+          <>
           <Field label="Start keywords" hint="When the chatbot is live, a message matching one of these starts it. Leave empty to start it only from a rule or an agent.">
             <ChipInput value={keywords} onChange={setKeywords} placeholder="track, order status" />
           </Field>
@@ -386,6 +398,8 @@ export function ChatbotsView() {
             )}
           </Field>
           {chosen && <p className="text-xs text-muted">“{chosen.name}” adds {chosen.flow?.nodes?.length ?? 0} ready-made steps you can edit.</p>}
+          </>
+          )}
         </div>
       </Dialog>
 

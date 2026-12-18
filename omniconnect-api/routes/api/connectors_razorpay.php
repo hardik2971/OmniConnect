@@ -12,8 +12,12 @@ Route::get('connectors/razorpay/requests/{id}/public-status', [RazorpayConnector
 
 Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('connectors/razorpay')->group(function () {
     Route::get('status', [RazorpayConnectorController::class, 'status']);
-    Route::get('setup', [RazorpayConnectorController::class, 'setup']);
-    Route::post('connect', [RazorpayConnectorController::class, 'connect']);
-    Route::post('recheck', [RazorpayConnectorController::class, 'recheck']);
-    Route::post('disconnect', [RazorpayConnectorController::class, 'disconnect']);
+    // Status is also shown on Connectors → Integrations (developers). Signing in with the merchant's keys happens
+    // on Commerce → Payments: automation managers (owner/administrator always pass).
+    Route::middleware('role:automation_manager')->group(function () {
+        Route::get('setup', [RazorpayConnectorController::class, 'setup']);
+        Route::post('connect', [RazorpayConnectorController::class, 'connect']);
+        Route::post('recheck', [RazorpayConnectorController::class, 'recheck']);
+        Route::post('disconnect', [RazorpayConnectorController::class, 'disconnect']);
+    });
 });

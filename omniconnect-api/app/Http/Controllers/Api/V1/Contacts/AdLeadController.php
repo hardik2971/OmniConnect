@@ -15,7 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 
-/** /leads — people who wrote after tapping a click-to-WhatsApp ad or post. */
+/** /leads — people who wrote after tapping a click-to-WhatsApp ad or post, or filled in an Instant Form of a lead ad. */
 class AdLeadController extends Controller
 {
     private const EXPORT_LIMIT = 10000;
@@ -44,7 +44,7 @@ class AdLeadController extends Controller
     private function filters(Request $request): array
     {
         return $request->validate([
-            'search' => 'nullable|string|max:100', 'contact_id' => 'nullable|uuid',
+            'search' => 'nullable|string|max:100', 'contact_id' => 'nullable|uuid', 'source_type' => 'nullable|in:ad,post,form',
             'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d',
             'per_page' => 'nullable|integer|min:1|max:100', 'page' => 'nullable|integer|min:1',
         ]);
@@ -55,12 +55,13 @@ class AdLeadController extends Controller
         $tz = AnalyticsSupport::businessZone(Tenant::idOrFail());
         $q = AdLead::query()->with('contact:id,name,wa_id')
             ->when($f['contact_id'] ?? null, fn ($q, $id) => $q->where('contact_id', $id))
+            ->when($f['source_type'] ?? null, fn ($q, $t) => $q->where('source_type', $t))
             ->when($f['from'] ?? null, fn ($q, $d) => $q->where('referred_at', '>=', Carbon::parse($d, $tz)->startOfDay()->utc()))
             ->when($f['to'] ?? null, fn ($q, $d) => $q->where('referred_at', '<=', Carbon::parse($d, $tz)->endOfDay()->utc()));
         if ($search = trim((string) ($f['search'] ?? ''))) {
             $like = '%'.addcslashes($search, '%_\\').'%';
             $digits = preg_replace('/\D+/', '', $search);
-            $q->where(fn ($w) => $w->where('headline', 'like', $like)->orWhere('source_id', 'like', $like)
+            $q->where(fn ($w) => $w->where('headline', 'like', $like)->orWhere('source_id', 'like', $like)->orWhere('name', 'like', $like)->orWhere('email', 'like', $like)
                 ->orWhereHas('contact', fn ($c) => $c->where(fn ($x) => $x->where('name', 'like', $like)
                     ->when($digits !== '', fn ($x) => $x->orWhere('wa_id', 'like', "%{$digits}%")))));
         }
@@ -73,9 +74,11 @@ class AdLeadController extends Controller
         $phone = $l->contact?->plusNumber();
 
         return [
-            'id' => $l->id, 'contact_id' => $l->contact_id, 'contact_name' => $l->contact?->name, 'contact_phone' => $mask ? Phone::mask($phone) : $phone,
+            'id' => $l->id, 'contact_id' => $l->contact_id, 'contact_name' => $l->contact?->name ?? $l->name, 'contact_phone' => $mask ? Phone::mask($phone ?? $l->phone) : ($phone ?? $l->phone),
             'conversation_id' => $l->conversation_id, 'source_type' => $l->source_type, 'source_id' => $l->source_id, 'source_url' => $l->source_url,
             'headline' => $l->headline, 'body' => $l->body, 'referred_at' => $l->referred_at?->toISOString(),
+            // Instant Form leads: what the person filled in.
+            'form_id' => $l->form_id, 'email' => $mask ? null : $l->email, 'answers' => $mask ? null : $l->answers,
         ];
     }
 

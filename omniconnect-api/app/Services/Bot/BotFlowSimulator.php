@@ -7,6 +7,8 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\MessageTemplate;
 use App\Services\Commerce\ProductSearch;
+use App\Services\Inbox\BusinessHoursService;
+use App\Services\Phone\VoiceFlow;
 use App\Support\Tenant;
 use Illuminate\Support\Collection;
 
@@ -63,6 +65,9 @@ class BotFlowSimulator
 
     private function resume($node, ?string $message, ?string $outcome): array
     {
+        if (VoiceFlow::isVoiceStep((string) $node->node_type)) {
+            return $this->resumeVoice($node, $message, $outcome);
+        }
         if ($outcome !== null) {
             return $this->follow($node, $outcome === 'next' ? null : $outcome);
         }
@@ -243,6 +248,61 @@ class BotFlowSimulator
 
                 return $note('Would save '.implode(', ', $done));
 
+            case 'voice_say':
+                $this->step($node, 'message', $this->text($node->content_text));
+
+                return '';
+
+            case 'voice_play':
+                return $note('Plays '.(VoiceFlow::audio($node)['filename'] ?? 'the audio file'));
+
+            case 'voice_menu':
+                $options = VoiceFlow::options($node);
+                $this->step($node, 'message', $this->text($node->content_text), array_map(fn ($o) => 'Press '.$o['key'].($o['label'] !== '' ? ': '.$o['label'] : ''), $options));
+
+                return $this->finish('waiting', null, ['kind' => 'keys', 'options' => [
+                    ...array_map(fn ($o) => ['id' => $o['key'], 'label' => $o['key'].($o['label'] !== '' ? ' · '.$o['label'] : '')], $options),
+                    ['id' => VoiceFlow::NO_INPUT, 'label' => 'No key pressed'],
+                ]], $node->id);
+
+            case 'voice_digits':
+            case 'voice_speech':
+                $this->step($node, 'message', $this->text($node->content_text));
+
+                return $this->finish('waiting', null, ['kind' => $node->node_type === 'voice_digits' ? 'keys' : 'reply', 'options' => [
+                    ['id' => VoiceFlow::NO_INPUT, 'label' => $node->node_type === 'voice_digits' ? 'No keys pressed' : 'The caller says nothing'],
+                ]], $node->id);
+
+            case 'voice_transfer':
+                return $outcome('Transfers the call to '.(VoiceFlow::number((string) VoiceFlow::settings($node)['number']) ?? 'a number'),
+                    ['answered' => 'Somebody answers', VoiceFlow::NO_ANSWER => 'Nobody answers']);
+
+            case 'voice_record':
+                if (($prompt = $this->text($node->content_text)) !== '') {
+                    $this->step($node, 'message', $prompt);
+                }
+
+                return $outcome('Records a voicemail of up to '.$this->seconds((int) VoiceFlow::settings($node)['max_length']), ['next' => 'The caller leaves a message']);
+
+            case 'voice_hours':
+                $hours = app(BusinessHoursService::class);
+                $open = $hours->isWithinWorkingHours($hours->get(Tenant::idOrFail()));
+                $this->step($node, 'branch', $open ? 'You are open now' : 'You are closed now');
+
+                return $open ? VoiceFlow::OPEN : VoiceFlow::CLOSED;
+
+            case 'voice_bot':
+                $note('Hands the call to the voice bot');
+
+                return $this->finish('handed_off');
+
+            case 'voice_hangup':
+                if (($text = $this->text($node->content_text)) !== '') {
+                    $this->step($node, 'message', $text);
+                }
+
+                return $this->finish('completed');
+
             case 'trigger_chatbot':
                 $note('Would start the other chatbot');
 
@@ -264,6 +324,61 @@ class BotFlowSimulator
                     'google_sheet' => 'Would add a row to '.($node->spreadsheet_name ?: 'the spreadsheet'),
                     default => 'Would run this step',
                 });
+        }
+    }
+
+    /** What the caller did at a waiting voice step: a key, digits or words typed, or a picked outcome. */
+    private function resumeVoice($node, ?string $message, ?string $outcome): array
+    {
+        $input = trim((string) ($outcome ?? $message));
+        $strict = function (string $branch, string $otherwise) use ($node): array {
+            $edge = $this->outgoing($node->id)->first(fn ($e) => (string) ($e['condition_value'] ?? '') === $branch);
+            if ($edge) {
+                return $this->walk($edge['target_node_id']);
+            }
+            $this->step($node, 'note', $otherwise);
+
+            return $this->finish('completed');
+        };
+        $silent = $input === '' || $input === VoiceFlow::NO_INPUT;
+
+        switch ($node->node_type) {
+            case 'voice_menu':
+                if ($silent) {
+                    return $strict(VoiceFlow::NO_INPUT, 'Nobody pressed a key. After asking again, the call ends.');
+                }
+                $key = mb_substr($input, 0, 1);
+                if (in_array($key, array_column(VoiceFlow::options($node), 'key'), true)) {
+                    return $strict($key, 'Option '.$key.' is not connected, so the call ends.');
+                }
+                if ($this->outgoing($node->id)->contains(fn ($e) => ($e['condition_value'] ?? '') === VoiceFlow::INVALID)) {
+                    return $strict(VoiceFlow::INVALID, '');
+                }
+                $this->step($node, 'note', "$key is not one of the options, so the menu is read again.");
+
+                return $this->visit($node);
+
+            case 'voice_digits':
+            case 'voice_speech':
+                $value = $node->node_type === 'voice_digits' ? (string) preg_replace('/[^0-9*#]/', '', $input) : $input;
+                if ($silent || $value === '') {
+                    return $strict(VoiceFlow::NO_INPUT, 'Nothing came in. After asking again, the call ends.');
+                }
+                $this->remember(trim((string) $node->save_variable), mb_substr($value, 0, $node->node_type === 'voice_digits' ? 20 : 1000));
+
+                return $strict('', 'The flow ends here, so the call ends.');
+
+            case 'voice_transfer':
+                if ($outcome === 'answered') {
+                    $this->step($node, 'note', 'The caller talks with your colleague, then the call ends.');
+
+                    return $this->finish('completed');
+                }
+
+                return $strict(VoiceFlow::NO_ANSWER, 'Nobody answered, so the caller hears an apology and the call ends.');
+
+            default:
+                return $strict('', 'The flow ends here, so the call ends.');
         }
     }
 

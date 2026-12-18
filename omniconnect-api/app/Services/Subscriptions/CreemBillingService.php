@@ -6,8 +6,10 @@ use App\Models\Subscription;
 use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPlan;
 use App\Models\SubscriptionWebhookEvent;
+use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Billing our own customers through Creem (port of creem-billing.service + creem-billing-webhook.service).
@@ -31,9 +33,10 @@ class CreemBillingService
             : ['product_id' => $plan->creem_product_id_usd, 'amount' => $plan->amount_usd_cents];
     }
 
+    /** The product a held switch moves to: its scheduled tier (or the same tier) in `$cycle`. */
     private function cycleProduct(Subscription $subscription, string $cycle): ?array
     {
-        $plan = SubscriptionPlan::findFor($subscription->plan_name, $cycle);
+        $plan = SubscriptionPlan::findFor($subscription->scheduled_plan_name ?: $subscription->plan_name, $cycle);
         $productId = $plan ? $this->productFor($plan, $subscription->currency)['product_id'] : null;
 
         return $plan && $productId ? ['plan' => $plan, 'product_id' => $productId] : null;
@@ -49,8 +52,8 @@ class CreemBillingService
         if (! $plan || ! $plan->is_active) {
             throw new BillingException("No active plan configured for {$planName} {$cycle}.");
         }
-        $productId = $this->productFor($plan, $currency)['product_id'];
-        if (! $productId) {
+        ['product_id' => $productId, 'amount' => $price] = $this->productFor($plan, $currency);
+        if (! $productId || ! $price) {
             throw new BillingException('This plan is not available in '.strtoupper($currency).' yet.');
         }
 
@@ -114,7 +117,35 @@ class CreemBillingService
             return [];
         }
 
-        return ['billing_cycle' => $target, 'total_count' => $product['plan']->total_count, 'scheduled_billing_cycle' => null];
+        return ['plan_name' => $product['plan']->plan_name, 'billing_cycle' => $target, 'total_count' => $product['plan']->total_count,
+            'scheduled_billing_cycle' => null, 'scheduled_plan_name' => null];
+    }
+
+    /**
+     * Move a paid Creem subscription to a higher tier now. Creem charges the prorated difference at
+     * once (proration-charge-immediately); the new limits apply from this moment.
+     */
+    public function upgradeNow(Subscription $subscription, string $planName, string $cycle): Subscription
+    {
+        if (! $this->creem->isConfigured()) {
+            throw new BillingException('Creem billing is not configured', 501);
+        }
+        if (! $subscription->creem_subscription_id) {
+            throw new BillingException("Creem hasn't confirmed your current subscription yet. Try again in a few minutes.", 409);
+        }
+        $plan = SubscriptionPlan::findFor($planName, $cycle);
+        ['product_id' => $productId, 'amount' => $price] = $plan ? $this->productFor($plan, $subscription->currency) : ['product_id' => null, 'amount' => null];
+        if (! $plan || ! $plan->is_active || ! $productId || ! $price) {
+            throw new BillingException('This plan is not available in '.strtoupper((string) $subscription->currency).' yet.', 422);
+        }
+        $entity = $this->creem->upgradeSubscription($subscription->creem_subscription_id, $productId, 'proration-charge-immediately');
+        $subscription->update([
+            'plan_name' => $planName, 'billing_cycle' => $cycle, 'total_count' => $plan->total_count,
+            'scheduled_billing_cycle' => null, 'scheduled_plan_name' => null,
+        ]);
+        $this->activate($subscription, $entity);
+
+        return $subscription->fresh();
     }
 
     /** Record a paid Creem subscription and activate our row (idempotent on transaction id). */
@@ -133,10 +164,10 @@ class CreemBillingService
             $fields['creem_customer_id'] = $customerId;
         }
         if (! empty($entity['current_period_start_date'])) {
-            $fields['current_start'] = \Carbon\Carbon::parse($entity['current_period_start_date']);
+            $fields['current_start'] = Carbon::parse($entity['current_period_start_date']);
         }
         if (! empty($entity['current_period_end_date'])) {
-            $fields['current_end'] = \Carbon\Carbon::parse($entity['current_period_end_date']);
+            $fields['current_end'] = Carbon::parse($entity['current_period_end_date']);
             $fields['charge_at'] = $fields['current_end'];
         }
         $subscription->update($fields);
@@ -176,7 +207,7 @@ class CreemBillingService
     {
         $metaId = $metadata[self::META_SUBSCRIPTION_ID] ?? null;
         $ourId = $requestId ?: (is_string($metaId) ? $metaId : null);
-        if ($ourId && \Illuminate\Support\Str::isUuid($ourId) && ($row = Subscription::system()->find($ourId))) {
+        if ($ourId && Str::isUuid($ourId) && ($row = Subscription::system()->find($ourId))) {
             return $row;
         }
         if ($subscriptionId && ($row = Subscription::system()->where('creem_subscription_id', $subscriptionId)->first())) {
@@ -225,7 +256,7 @@ class CreemBillingService
 
             return;
         }
-        $periodEnd = ! empty($live['current_period_end_date']) ? \Carbon\Carbon::parse($live['current_period_end_date']) : null;
+        $periodEnd = ! empty($live['current_period_end_date']) ? Carbon::parse($live['current_period_end_date']) : null;
         if (! $periodEnd) {
             return;
         }
@@ -244,7 +275,8 @@ class CreemBillingService
         try {
             $entity = $this->creem->upgradeSubscription($subscription->creem_subscription_id, $product['product_id'], 'proration-none');
             $subscription->refresh();
-            $subscription->update(['billing_cycle' => $target, 'total_count' => $product['plan']->total_count, 'scheduled_billing_cycle' => null]);
+            $subscription->update(['plan_name' => $product['plan']->plan_name, 'billing_cycle' => $target, 'total_count' => $product['plan']->total_count,
+                'scheduled_billing_cycle' => null, 'scheduled_plan_name' => null]);
             $recorded = true;
             $this->activate($subscription, $entity);
         } catch (\Throwable $e) {
@@ -328,10 +360,10 @@ class CreemBillingService
             case 'subscription.update':
                 $fields = [];
                 if (! empty($object['current_period_start_date'])) {
-                    $fields['current_start'] = \Carbon\Carbon::parse($object['current_period_start_date']);
+                    $fields['current_start'] = Carbon::parse($object['current_period_start_date']);
                 }
                 if (! empty($object['current_period_end_date'])) {
-                    $fields['current_end'] = $fields['charge_at'] = \Carbon\Carbon::parse($object['current_period_end_date']);
+                    $fields['current_end'] = $fields['charge_at'] = Carbon::parse($object['current_period_end_date']);
                 }
                 $fields && $subscription->update($fields);
                 break;

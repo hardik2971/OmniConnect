@@ -347,10 +347,14 @@ class CampaignService
             return $this->findOrFail($c->id);
         }
 
-        DB::transaction(function () use ($c) {
+        $wasDraft = $c->status === Campaign::STATUS_DRAFT;
+        DB::transaction(function () use ($c, $wasDraft) {
             $count = $this->syncRecipientsFromAudience($c);
             if (! $count) {
                 throw new CampaignException('No eligible contacts found for this campaign audience.');
+            }
+            if ($wasDraft) {
+                $this->assertMessageQuota($c, $count);
             }
             $now = now();
             $c->update(array_merge($this->zeroCounters(), [
@@ -392,6 +396,7 @@ class CampaignService
             if (! $count) {
                 throw new CampaignException('No eligible contacts found for this campaign audience.');
             }
+            $this->assertMessageQuota($c, $count);
             $c->update(array_merge($this->zeroCounters(), [
                 'schedule_type' => 'scheduled', 'scheduled_at' => $at, 'timezone' => $timezone ?: $c->timezone,
                 'status' => Campaign::STATUS_SCHEDULED, 'published_at' => now(), 'total_recipients' => $count,
@@ -727,8 +732,18 @@ class CampaignService
      */
     private function assertCampaignQuota(Campaign $c): void
     {
+        if ($c->isMultiChannel()) {
+            app(EntitlementService::class)->enforceFeature($c->business_id, 'multi_channel_campaigns');
+        }
         app(EntitlementService::class)->enforceLimit($c->business_id, 'campaigns_per_month', 1,
             "You've reached your plan's campaign limit ({limit} per 30 days). Upgrade to send more.");
+    }
+
+    /** Plan cap on campaign messages a month (`campaign_messages_per_month`); rolls the recipients back when over. */
+    private function assertMessageQuota(Campaign $c, int $recipients): void
+    {
+        app(EntitlementService::class)->enforceLimit($c->business_id, 'campaign_messages_per_month', $recipients,
+            "This campaign would go to {$recipients} people, more than your plan's {limit} campaign messages a month allow ({used} sent this month).");
     }
 
     /** A message written for this campaign, not a template or a drip. */

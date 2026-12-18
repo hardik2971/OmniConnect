@@ -7,42 +7,45 @@ use App\Services\Subscriptions\PlanCatalog;
 use Illuminate\Database\Seeder;
 
 /**
- * The plan catalogue: one plan ("pro"), monthly or yearly (port of subscription-plan.seeder).
+ * The plan catalogue: every tier of config/plans.php (starter, pro, enterprise), monthly and yearly.
  * Canonical values overwrite stored ones; retired (plan_name, cycle) rows are removed.
- * Gateway ids come from config — an unset id is stored as null (plan unsellable through that gateway).
+ * A price or gateway id that isn't set is stored as null: that tier can't be bought that way.
  */
 class SubscriptionPlanSeeder extends Seeder
 {
     public static function canonical(): array
     {
-        $plans = [
-            [
-                'plan_name' => 'pro', 'billing_cycle' => 'monthly', 'display_name' => 'Monthly',
-                'amount' => PlanCatalog::MONTHLY_AMOUNT_PAISE,
-                'amount_usd_cents' => PlanCatalog::MONTHLY_AMOUNT_USD_CENTS,
-                'amount_eur_cents' => PlanCatalog::MONTHLY_AMOUNT_EUR_CENTS,
-                'creem_product_id_usd' => config('services.creem.product_monthly_usd') ?: null,
-                'creem_product_id_eur' => config('services.creem.product_monthly_eur') ?: null,
-                'razorpay_plan_id' => config('services.razorpay.plan_monthly') ?: null,
-                'total_count' => PlanCatalog::MONTHLY_TOTAL_COUNT,
-            ],
-            [
-                'plan_name' => 'pro', 'billing_cycle' => 'annual', 'display_name' => 'Yearly',
-                'amount' => PlanCatalog::ANNUAL_AMOUNT_PAISE,
-                'amount_usd_cents' => PlanCatalog::ANNUAL_AMOUNT_USD_CENTS,
-                'amount_eur_cents' => PlanCatalog::ANNUAL_AMOUNT_EUR_CENTS,
-                'creem_product_id_usd' => config('services.creem.product_annual_usd') ?: null,
-                'creem_product_id_eur' => config('services.creem.product_annual_eur') ?: null,
-                'razorpay_plan_id' => config('services.razorpay.plan_annual') ?: null,
-                'total_count' => PlanCatalog::ANNUAL_TOTAL_COUNT,
-            ],
-        ];
+        $rows = [];
+        foreach (array_keys(PlanCatalog::tiers()) as $tier) {
+            foreach (PlanCatalog::BILLING_CYCLES as $cycle) {
+                $rows[] = [
+                    'plan_name' => $tier,
+                    'billing_cycle' => $cycle,
+                    'display_name' => $cycle === 'annual' ? 'Yearly' : 'Monthly',
+                    'amount' => PlanCatalog::price($tier, $cycle, 'INR'),
+                    'amount_usd_cents' => PlanCatalog::price($tier, $cycle, 'USD'),
+                    'amount_eur_cents' => PlanCatalog::price($tier, $cycle, 'EUR'),
+                    'creem_product_id_usd' => PlanCatalog::gatewayId($tier, $cycle, 'creem', 'USD'),
+                    'creem_product_id_eur' => PlanCatalog::gatewayId($tier, $cycle, 'creem', 'EUR'),
+                    'razorpay_plan_id' => PlanCatalog::gatewayId($tier, $cycle, 'razorpay'),
+                    'total_count' => $cycle === 'annual' ? PlanCatalog::ANNUAL_TOTAL_COUNT : PlanCatalog::MONTHLY_TOTAL_COUNT,
+                    'entitlements' => self::storedEntitlements($tier),
+                    'feature_highlights' => $tier === PlanCatalog::DEFAULT_TIER ? PlanCatalog::featureHighlights() : PlanCatalog::tierHighlights($tier),
+                    'is_active' => true,
+                ] + PlanCatalog::connectorLimits($tier);
+            }
+        }
 
-        return array_map(fn (array $p) => $p + PlanCatalog::CONNECTOR_LIMITS + [
-            'entitlements' => PlanCatalog::fullEntitlements(),
-            'feature_highlights' => PlanCatalog::featureHighlights(),
-            'is_active' => true,
-        ], $plans);
+        return $rows;
+    }
+
+    /** Limits, features and channel types (chatbot node types are always read from the catalogue). */
+    public static function storedEntitlements(string $tier): array
+    {
+        $e = PlanCatalog::tierEntitlements($tier);
+        unset($e['chatbot_node_types']);
+
+        return $e;
     }
 
     public function run(): void

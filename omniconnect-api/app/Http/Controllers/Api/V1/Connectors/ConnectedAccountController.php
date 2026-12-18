@@ -8,6 +8,7 @@ use App\Services\Connectors\ConnectorException;
 use App\Services\Connectors\Crm\CrmSyncService;
 use App\Services\Connectors\MetaPagesService;
 use App\Services\Connectors\OAuthAccountService;
+use App\Services\Subscriptions\EntitlementService;
 use App\Support\ApiResponse;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -28,6 +29,10 @@ class ConnectedAccountController extends Controller
 
     public function start(Request $request, string $provider): JsonResponse
     {
+        if (in_array($provider, [OAuthAccountService::SALESFORCE, OAuthAccountService::ZOHO], true)) {
+            app(EntitlementService::class)->enforceFeature(Tenant::idOrFail(), 'crm_integrations');
+        }
+
         return $this->run(fn () => ApiResponse::success(['url' => $this->accounts->authUrl($provider, $request->user())]));
     }
 

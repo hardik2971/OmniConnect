@@ -280,7 +280,20 @@ export interface CannedResponse {
   match_type?: "contains" | "exact" | "fuzzy"
   auto_reply?: boolean
   is_active?: boolean
+  /** One file sent with the text (POST /uploads id); null on update removes it. */
+  media_id?: string | null
+  media?: UploadedMedia | null
   created_at?: string
+}
+
+/** A file stored by POST /uploads. */
+export interface UploadedMedia {
+  id: string
+  url: string
+  mime_type?: string | null
+  file_name?: string | null
+  size?: number
+  media_type?: "image" | "video" | "audio" | "document" | "sticker"
 }
 
 // ─── Campaigns & templates ────────────────────────────────────────────────────
@@ -581,7 +594,7 @@ export interface Sequence {
 }
 
 /** GET /bot/flows(/:id). The list adds the run funnel (triggered / steps_finished / finished). */
-export type BotTrigger = "keyword" | "any_message" | "first_message" | "checkout_abandoned" | "manual"
+export type BotTrigger = "keyword" | "any_message" | "first_message" | "checkout_abandoned" | "manual" | "phone_call"
 
 export interface BotFlow {
   id: string
@@ -590,6 +603,10 @@ export interface BotFlow {
   trigger_keywords?: string[] | null
   trigger_match?: "exact" | "contains" | null
   trigger_type?: BotTrigger
+  /** Voice flows (trigger_type phone_call): the voice they speak with. */
+  voice?: string | null
+  /** Voice flows: the phone numbers they answer. */
+  phone_lines?: { id: string; name: string; number: string }[]
   is_active?: boolean
   nodes?: BotNode[]
   edges?: BotEdge[]
@@ -678,16 +695,21 @@ export interface FlowSubmission {
 /** `GET /leads` row: someone who wrote after tapping an ad or post. */
 export interface AdLead {
   id: string
-  contact_id: string
+  /** Null for a form lead without a phone number. */
+  contact_id: string | null
   contact_name?: string | null
   contact_phone?: string | null
   conversation_id?: string | null
-  source_type: "ad" | "post"
+  source_type: "ad" | "post" | "form"
   source_id?: string | null
   source_url?: string | null
   headline?: string | null
   body?: string | null
   referred_at: string | null
+  /** Instant Form leads: what the person filled in. */
+  form_id?: string | null
+  email?: string | null
+  answers?: { name: string; values: string[] }[] | null
 }
 
 /** `GET /bot/flows/{id}/runs` row. */

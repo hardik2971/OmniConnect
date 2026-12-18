@@ -32,6 +32,8 @@ final class Voices
             'closed' => 'Sorry, we can not take your call right now. Please call again later. Goodbye.',
             'trouble' => 'Sorry, I can not help you right now. Please call again later. Goodbye.',
             'opted_out' => 'Of course. We will not call you again. Goodbye.',
+            'invalid' => 'Sorry, that is not one of the options.',
+            'no_input' => 'Sorry, I did not get that.',
         ],
         'hi' => [
             'silence' => 'माफ़ कीजिए, मुझे सुनाई नहीं दिया। क्या आप दोबारा कह सकते हैं?',
@@ -43,6 +45,8 @@ final class Voices
             'closed' => 'माफ़ कीजिए, हम अभी आपका फ़ोन नहीं ले सकते। कृपया बाद में फ़ोन करें। नमस्ते।',
             'trouble' => 'माफ़ कीजिए, मैं अभी आपकी मदद नहीं कर सकती। कृपया बाद में फ़ोन करें। नमस्ते।',
             'opted_out' => 'ज़रूर। हम आपको दोबारा फ़ोन नहीं करेंगे। नमस्ते।',
+            'invalid' => 'माफ़ कीजिए, यह विकल्पों में से नहीं है।',
+            'no_input' => 'माफ़ कीजिए, मुझे कुछ सुनाई नहीं दिया।',
         ],
         'es' => [
             'silence' => 'Perdone, no le he oído. ¿Puede repetirlo?',
@@ -54,6 +58,8 @@ final class Voices
             'closed' => 'Lo siento, ahora no podemos atender su llamada. Llame más tarde, por favor. Adiós.',
             'trouble' => 'Lo siento, ahora no puedo ayudarle. Llame más tarde, por favor. Adiós.',
             'opted_out' => 'Por supuesto. No volveremos a llamarle. Adiós.',
+            'invalid' => 'Perdone, esa no es una de las opciones.',
+            'no_input' => 'Perdone, no le he entendido.',
         ],
     ];
 

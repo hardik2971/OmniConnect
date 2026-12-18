@@ -210,7 +210,8 @@ class BotEngine
     {
         return Tenant::run($conversation->business_id, function () use ($conversation, $flowId, $variables) {
             $flow = BotFlow::find($flowId);
-            if (! $flow) {
+            // A voice flow answers phone calls; it never runs on a chat.
+            if (! $flow || $flow->isVoice()) {
                 return false;
             }
             $startNode = BotNode::where('flow_id', $flowId)->where('is_start_node', true)->first()
@@ -951,7 +952,7 @@ class BotEngine
 
             case 'trigger_chatbot':
                 $target = $node->trigger_flow_id ? BotFlow::find($node->trigger_flow_id) : null;
-                if (! $target || $target->id === $node->flow_id) {
+                if (! $target || $target->id === $node->flow_id || $target->isVoice()) {
                     $next();
 
                     return;

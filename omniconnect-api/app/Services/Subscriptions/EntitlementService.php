@@ -42,6 +42,12 @@ class EntitlementService
         'contacts_max' => 'contacts',
         'segments_max' => 'segments',
         'integrations_max' => 'integrations',
+        'campaign_messages_per_month' => 'campaign_messages',
+        'channels_max' => 'channels',
+        'api_keys_max' => 'api_keys',
+        'knowledge_bases_max' => 'knowledge_bases',
+        'phone_lines_max' => 'phone_lines',
+        'voice_minutes_per_month' => 'voice_minutes',
     ];
 
     private static array $tableCache = [];
@@ -74,22 +80,45 @@ class EntitlementService
         return $endsAt !== null && $endsAt->isFuture();
     }
 
-    /** Effective entitlements: plan row for a subscriber, FULL for a trial, DENIED otherwise. */
+    /**
+     * Effective entitlements: the subscriber's tier (its plan row, keys missing there taken from
+     * config/plans.php), Pro for a trial, DENIED otherwise. `plan` names the tier (null when lapsed).
+     */
     public function resolve(string $businessId): array
     {
         if (! $this->hasLiveAccess($businessId)) {
-            return PlanCatalog::deniedEntitlements();
+            return PlanCatalog::deniedEntitlements() + ['plan' => null, 'is_trial' => false];
         }
         $sub = $this->activeSubscription($businessId);
         if (! $sub) {
-            return PlanCatalog::fullEntitlements();
+            return PlanCatalog::fullEntitlements() + ['plan' => PlanCatalog::DEFAULT_TIER, 'is_trial' => true];
         }
-        $plan = SubscriptionPlan::findFor($sub->plan_name, $sub->billing_cycle);
-        $entitlements = $plan?->entitlements;
+        $tier = PlanCatalog::isTier($sub->plan_name) ? $sub->plan_name : PlanCatalog::DEFAULT_TIER;
 
-        return is_array($entitlements) && isset($entitlements['limits'], $entitlements['features'])
-            ? $entitlements + ['chatbot_node_types' => PlanCatalog::CHATBOT_NODE_TYPES]
-            : PlanCatalog::fullEntitlements();
+        return $this->planEntitlements($tier, $sub->billing_cycle) + ['plan' => $tier, 'is_trial' => false];
+    }
+
+    /** A tier's entitlements: the stored plan row over the catalogue defaults. */
+    public function planEntitlements(string $tier, string $cycle = 'monthly'): array
+    {
+        $defaults = PlanCatalog::tierEntitlements($tier);
+        $stored = SubscriptionPlan::findFor($tier, $cycle)?->entitlements;
+        if (! is_array($stored) || ! isset($stored['limits'], $stored['features'])) {
+            return $defaults;
+        }
+
+        return [
+            'limits' => array_replace($defaults['limits'], (array) $stored['limits']),
+            'features' => array_replace($defaults['features'], (array) $stored['features']),
+            'channel_types' => isset($stored['channel_types']) && is_array($stored['channel_types']) ? array_values($stored['channel_types']) : $defaults['channel_types'],
+            'chatbot_node_types' => $defaults['chatbot_node_types'],
+        ];
+    }
+
+    /** The tier the business is on now (trial = Pro), or null when it has no access. */
+    public function currentTier(string $businessId): ?string
+    {
+        return $this->resolve($businessId)['plan'] ?? null;
     }
 
     // ── Interface used by other modules ──────────────────────────────────────
@@ -173,6 +202,8 @@ class EntitlementService
     {
         $result = $this->checkLimit($businessId, $limitKey, $adding);
         if (! $result['allowed']) {
+            $result['plan'] ??= $this->currentTier($businessId);
+            $result['needed'] = (int) ($result['used'] ?? 0) + max(1, $adding);
             throw PlanLimitException::fromCheck($result, $limitKey, $message);
         }
     }
@@ -185,6 +216,7 @@ class EntitlementService
     {
         $result = $this->gate($businessId, $feature);
         if (! $result['allowed']) {
+            $result['plan'] ??= $this->currentTier($businessId);
             throw PlanLimitException::fromCheck($result, $feature, null, $message);
         }
     }
@@ -196,6 +228,7 @@ class EntitlementService
      *  - a limit key (PlanCatalog::LIMIT_KEYS, e.g. 'contacts_max') → one more unit allowed?
      *  - 'integration:<razorpay|creem|google|hubspot|shopify>' → a connection slot (reconnect always allowed)
      *  - 'chatbot_node:<type>'           → node type allowed in the builder
+     *  - 'channel:<type>'                → channel type (telegram, email…) can be connected
      * Returns ['allowed' => bool, 'reason' => ?string, ...] with reason one of
      * subscription_required | plan_upgrade_required | plan_limit_reached.
      */
@@ -229,6 +262,12 @@ class EntitlementService
         if (str_starts_with($feature, 'chatbot_node:')) {
             $type = substr($feature, strlen('chatbot_node:'));
             $allowed = in_array($type, $entitlements['chatbot_node_types'] ?? [], true);
+
+            return ['allowed' => $allowed, 'reason' => $allowed ? null : 'plan_upgrade_required', 'feature' => $feature];
+        }
+
+        if (str_starts_with($feature, 'channel:')) {
+            $allowed = in_array(substr($feature, strlen('channel:')), $entitlements['channel_types'] ?? PlanCatalog::CHANNEL_TYPES, true);
 
             return ['allowed' => $allowed, 'reason' => $allowed ? null : 'plan_upgrade_required', 'feature' => $feature];
         }
@@ -280,6 +319,12 @@ class EntitlementService
             'segments' => $result['segments'],
             'webhooks' => $result['webhooks'],
             'integrations' => $result['integrations'],
+            'campaign_messages' => $result['campaign_messages'],
+            'channels' => $result['channels'],
+            'api_keys' => $result['api_keys'],
+            'knowledge_bases' => $result['knowledge_bases'],
+            'phone_lines' => $result['phone_lines'],
+            'voice_minutes' => $result['voice_minutes'],
         ];
     }
 
@@ -305,6 +350,13 @@ class EntitlementService
             'contacts_max' => $this->count('contacts', $businessId),
             'segments_max' => $this->count('segments', $businessId),
             'integrations_max' => $this->countIntegrations($businessId),
+            'campaign_messages_per_month' => $this->sumWhere('campaigns', 'total_recipients', $businessId, fn ($q) => $q->where('published_at', '>=', $monthStart)),
+            'channels_max' => $this->count('channel_connections', $businessId, fn ($q) => $q->where('status', 'connected')),
+            'api_keys_max' => $this->count('connector_api_tokens', $businessId, fn ($q) => $q->whereNull('revoked_at')
+                ->where(fn ($w) => $w->whereNull('expires_at')->orWhere('expires_at', '>', now()))),
+            'knowledge_bases_max' => $this->count('knowledge_bases', $businessId),
+            'phone_lines_max' => $this->count('phone_lines', $businessId, fn ($q) => $q->where('status', 'connected')),
+            'voice_minutes_per_month' => (int) ceil($this->sumWhere('phone_calls', 'duration_seconds', $businessId, fn ($q) => $q->where('created_at', '>=', $monthStart)) / 60),
             default => 0,
         };
     }
@@ -340,6 +392,60 @@ class EntitlementService
         }
 
         return (int) $q->count();
+    }
+
+    private function sumWhere(string $table, string $column, string $businessId, callable $scope): int
+    {
+        if (! $this->hasTable($table) || ! $this->hasColumn($table, 'business_id') || ! $this->hasColumn($table, $column)) {
+            return 0;
+        }
+        $q = DB::table($table)->where('business_id', $businessId);
+        if ($this->hasColumn($table, 'deleted_at')) {
+            $q->whereNull('deleted_at');
+        }
+        $scope($q);
+
+        return (int) $q->sum($column);
+    }
+
+    // ── Plan changes ─────────────────────────────────────────────────────────
+
+    /**
+     * What a switch to `$tier` would take away: standing counts above its limits (these block a
+     * downgrade), connected channel types it doesn't include (block too) and features it lacks (warning).
+     *
+     * @return array{over_limits: list<array{key: string, label: string, used: int, limit: int}>, lost_features: list<array{key: string, label: string}>}
+     */
+    public function downgradeImpact(string $businessId, string $tier): array
+    {
+        $target = $this->planEntitlements($tier);
+        $current = $this->resolve($businessId);
+        $over = [];
+        foreach (PlanCatalog::STANDING_LIMITS as $key) {
+            $limit = $target['limits'][$key] ?? null;
+            if ($limit === null) {
+                continue;
+            }
+            $used = $this->safe(fn () => $this->usedFor($businessId, $key));
+            if ($used > $limit) {
+                $over[] = ['key' => $key, 'label' => PlanCatalog::label($key), 'used' => $used, 'limit' => (int) $limit];
+            }
+        }
+        if ($this->hasTable('channel_connections')) {
+            $types = DB::table('channel_connections')->where('business_id', $businessId)->where('status', 'connected')
+                ->whereNotIn('type', $target['channel_types'])->selectRaw('type, count(*) as n')->groupBy('type')->pluck('n', 'type');
+            foreach ($types as $type => $n) {
+                $over[] = ['key' => 'channel:'.$type, 'label' => PlanCatalog::label('channel:'.$type).' channels', 'used' => (int) $n, 'limit' => 0];
+            }
+        }
+        $lost = [];
+        foreach (PlanCatalog::FEATURE_KEYS as $key) {
+            if (($current['features'][$key] ?? false) && ! ($target['features'][$key] ?? false)) {
+                $lost[] = ['key' => $key, 'label' => PlanCatalog::label($key)];
+            }
+        }
+
+        return ['over_limits' => $over, 'lost_features' => $lost];
     }
 
     private function sumMonthly(string $table, string $businessId, string $monthKey, string $column): int

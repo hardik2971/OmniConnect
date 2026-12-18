@@ -30,6 +30,8 @@ class OAuthAccountService
             'instagram_basic', 'instagram_manage_messages', 'instagram_content_publish', 'ads_read', 'ads_management',
             // Comment to DM: read and answer comments, like them on Facebook.
             'pages_read_user_content', 'pages_manage_engagement', 'instagram_manage_comments',
+            // Lead ads: read the leads people leave in Instant Forms.
+            'leads_retrieval',
         ]],
         self::GOOGLE_CALENDAR => ['label' => 'Google Calendar', 'config' => 'services.google', 'id' => 'client_id', 'secret' => 'client_secret', 'scopes' => [
             'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.freebusy', 'https://www.googleapis.com/auth/userinfo.email',

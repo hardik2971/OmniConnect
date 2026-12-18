@@ -22,7 +22,7 @@ export function LeadsView() {
   const filtered = !!list.search || !!dates.from || !!dates.to
   return (
     <>
-      <PageHeader title="Ad leads" description="People who messaged you after tapping a Facebook or Instagram ad or post with a WhatsApp button.">
+      <PageHeader title="Ad leads" description="People who messaged you after tapping a Facebook or Instagram ad or post with a WhatsApp button, or filled in the form of a lead ad.">
         <ContactsNav />
       </PageHeader>
       <DataTable<AdLead>
@@ -53,10 +53,14 @@ export function LeadsView() {
             header: "Contact",
             cell: (l) => (
               <span>
-                <Link href={`/contacts/details?id=${l.contact_id}`} className="block font-medium hover:underline">
-                  {l.contact_name ?? "Unknown"}
-                </Link>
-                <span className="block text-xs text-muted">{l.contact_phone}</span>
+                {l.contact_id ? (
+                  <Link href={`/contacts/details?id=${l.contact_id}`} className="block font-medium hover:underline">
+                    {l.contact_name ?? "Unknown"}
+                  </Link>
+                ) : (
+                  <span className="block font-medium">{l.contact_name ?? "Unknown"}</span>
+                )}
+                <span className="block text-xs text-muted">{[l.contact_phone, l.email].filter(Boolean).join(" · ")}</span>
               </span>
             ),
           },
@@ -74,6 +78,14 @@ export function LeadsView() {
                   )}
                 </span>
                 {l.body && <span className="block truncate text-xs text-muted">{l.body}</span>}
+                {!!l.answers?.length && (
+                  <span className="block truncate text-xs text-muted">
+                    {l.answers
+                      .filter((a) => !["full_name", "email", "phone_number"].includes(a.name))
+                      .map((a) => `${a.name.replace(/_/g, " ")}: ${a.values.join(", ")}`)
+                      .join(" · ")}
+                  </span>
+                )}
               </span>
             ),
           },
@@ -83,7 +95,7 @@ export function LeadsView() {
             hideOnMobile: true,
             cell: (l) => (
               <span>
-                <Badge tone={l.source_type === "ad" ? "accent" : "info"}>{l.source_type === "ad" ? "Ad" : "Post"}</Badge>
+                <Badge tone={l.source_type === "ad" ? "accent" : l.source_type === "form" ? "success" : "info"}>{l.source_type === "ad" ? "Ad" : l.source_type === "form" ? "Form" : "Post"}</Badge>
                 {l.source_id && <span className="mt-0.5 block text-xs text-muted tabular-nums">{l.source_id}</span>}
               </span>
             ),

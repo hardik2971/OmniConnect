@@ -8,8 +8,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** A chatbot flow (graph of BotNode + BotEdge) built in the bot builder. */
 class BotFlow extends TenantModel
 {
-    /** What starts a live flow. `manual` = only a rule, an agent or another chatbot. */
-    public const TRIGGERS = ['keyword', 'any_message', 'first_message', 'checkout_abandoned', 'manual'];
+    /**
+     * What starts a live flow. `manual` = only a rule, an agent or another chatbot.
+     * `phone_call` = a voice flow: it answers the phone lines linked to it and never runs on chats.
+     */
+    public const TRIGGERS = ['keyword', 'any_message', 'first_message', 'checkout_abandoned', 'manual', self::PHONE_CALL];
+
+    public const PHONE_CALL = 'phone_call';
 
     protected $attributes = ['trigger_type' => 'keyword'];
 
@@ -21,6 +26,17 @@ class BotFlow extends TenantModel
             'draft_graph' => 'array',
             'draft_updated_at' => 'datetime',
         ];
+    }
+
+    public function isVoice(): bool
+    {
+        return $this->trigger_type === self::PHONE_CALL;
+    }
+
+    /** The phone lines a voice flow answers. */
+    public function phoneLines(): HasMany
+    {
+        return $this->hasMany(PhoneLine::class, 'bot_flow_id');
     }
 
     public function creator(): BelongsTo

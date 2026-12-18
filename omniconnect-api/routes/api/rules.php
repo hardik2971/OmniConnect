@@ -3,8 +3,8 @@
 use App\Http\Controllers\Api\V1\Automation\RuleController;
 use Illuminate\Support\Facades\Route;
 
-// Reference: rule.routes (auth only, no role gate).
-Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('rules')->group(function () {
+// Rules are the Automation module (rbac.ts): automation managers; owner/administrator always pass.
+Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:automation_manager'])->prefix('rules')->group(function () {
     Route::get('/', [RuleController::class, 'index']);
     Route::get('{ruleId}', [RuleController::class, 'show'])->whereUuid('ruleId');
     Route::patch('{ruleId}/toggle', [RuleController::class, 'toggle'])->whereUuid('ruleId');

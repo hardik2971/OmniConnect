@@ -3,19 +3,23 @@
 namespace App\Http\Controllers\Api\V1\Webhooks;
 
 use App\Http\Controllers\Controller;
+use App\Models\BotMedia;
 use App\Models\PhoneCall;
 use App\Models\PhoneLine;
 use App\Services\Channels\SmsDriver;
 use App\Services\Phone\PhoneCallService;
 use App\Services\Phone\PhoneLineService;
+use App\Services\Phone\VoiceFlowRunner;
 use App\Support\Tenant;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** /webhooks/phone — Twilio asks here what to do on every step of a call. */
 class PhoneWebhookController extends Controller
 {
-    public function __construct(private PhoneCallService $calls) {}
+    public function __construct(private PhoneCallService $calls, private VoiceFlowRunner $flows) {}
 
     public function answer(Request $request, string $line): Response
     {
@@ -39,10 +43,17 @@ class PhoneWebhookController extends Controller
     {
         return $this->run($request, $line, "calls/$call/$step", function ($l, $p) use ($call, $step) {
             $c = PhoneCall::with(['bot.aiChatbot', 'campaign', 'contact'])->where('phone_line_id', $l->id)->findOrFail($call);
-            if ($step === 'status' || $step === 'recording') {
-                $step === 'status' ? $this->calls->finished($c, $p) : $this->calls->recorded($c, $p);
+            if ($step === 'status' || $step === 'recording' || $step === 'voicemail') {
+                match ($step) {
+                    'status' => $this->calls->finished($c, $p),
+                    'recording' => $this->calls->recorded($c, $p),
+                    default => $this->flows->voicemail($c, $p),
+                };
 
                 return PhoneCallService::xml('');
+            }
+            if ($step === 'flow') {
+                return $this->flows->resume($l, $c, $p);
             }
 
             return match ($step) {
@@ -51,6 +62,22 @@ class PhoneWebhookController extends Controller
                 default => $this->calls->turn($l, $c, $p),
             };
         });
+    }
+
+    /** An audio file of a voice flow, fetched by Twilio with a short-lived signed address. */
+    public function audio(Request $request, string $line, string $media): Response|StreamedResponse
+    {
+        $l = PhoneLine::withoutGlobalScopes()->where('status', PhoneLine::CONNECTED)->find($line);
+        if (! $l || ! $request->hasValidRelativeSignature()) {
+            return response('Not found.', 404);
+        }
+        $file = Tenant::run($l->business_id, fn () => BotMedia::where('media_type', 'audio')->find($media));
+        $disk = Storage::disk('public');
+        if (! $file || ! $disk->exists(BotMedia::pathFor($file->sys_filename))) {
+            return response('Not found.', 404);
+        }
+
+        return $disk->response(BotMedia::pathFor($file->sys_filename), null, ['Cache-Control' => 'private, max-age=3600', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     private function run(Request $request, string $id, string $path, callable $do): Response

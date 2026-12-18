@@ -3,8 +3,8 @@
 use App\Http\Controllers\Api\V1\Commerce\OrderController;
 use Illuminate\Support\Facades\Route;
 
-// Commerce → Orders (catalog orders received over WhatsApp).
-Route::middleware(['auth:sanctum', 'business', 'business.required'])->prefix('orders')->group(function () {
+// Commerce → Orders (catalog orders received over WhatsApp). Only the Commerce pages use these: automation managers.
+Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:automation_manager'])->prefix('orders')->group(function () {
     Route::get('/', [OrderController::class, 'index']);
     Route::post('/', [OrderController::class, 'store']);
     Route::post('export', [OrderController::class, 'export']);

@@ -35,11 +35,72 @@ class SubscriptionService
 
     public function plans(): array
     {
-        return SubscriptionPlan::query()->where('is_active', true)->orderBy('amount')->get([
-            'plan_name', 'billing_cycle', 'amount', 'display_name', 'total_count', 'razorpay_plan_id',
-            'amount_usd_cents', 'amount_eur_cents', 'creem_product_id_usd', 'creem_product_id_eur',
-            'entitlements', 'feature_highlights',
-        ])->toArray();
+        // Rows of a tier with no price (not on sale yet) are left out.
+        return SubscriptionPlan::query()->where('is_active', true)
+            ->where(fn ($q) => $q->where('amount', '>', 0)->orWhere('amount_usd_cents', '>', 0)->orWhere('amount_eur_cents', '>', 0))
+            ->orderBy('amount')->get([
+                'plan_name', 'billing_cycle', 'amount', 'display_name', 'total_count', 'razorpay_plan_id',
+                'amount_usd_cents', 'amount_eur_cents', 'creem_product_id_usd', 'creem_product_id_eur',
+                'entitlements', 'feature_highlights',
+            ])->toArray();
+    }
+
+    /** Is a plan row on sale in this currency: a price above zero AND the gateway's plan/product id? */
+    public static function rowPurchasable(?SubscriptionPlan $plan, string $currency): bool
+    {
+        if (! $plan || ! $plan->is_active) {
+            return false;
+        }
+
+        return match (strtoupper($currency)) {
+            'INR' => (int) $plan->amount > 0 && (bool) $plan->razorpay_plan_id,
+            'EUR' => (int) $plan->amount_eur_cents > 0 && (bool) $plan->creem_product_id_eur,
+            default => (int) $plan->amount_usd_cents > 0 && (bool) $plan->creem_product_id_usd,
+        };
+    }
+
+    /**
+     * The plans page: every tier (cheapest first) with its limits, features and, per cycle and
+     * currency, the price and whether it can be bought. A tier with no price is "contact us".
+     */
+    public function tiers(?string $businessId = null): array
+    {
+        $rows = SubscriptionPlan::query()->get()->groupBy('plan_name');
+        $entitlements = app(EntitlementService::class);
+        $out = [];
+        foreach (array_keys(PlanCatalog::tiers()) as $rank => $name) {
+            $config = PlanCatalog::tiers()[$name];
+            $prices = [];
+            $anyPrice = false;
+            foreach (PlanCatalog::BILLING_CYCLES as $cycle) {
+                $row = $rows->get($name)?->firstWhere('billing_cycle', $cycle);
+                foreach (['INR' => 'amount', 'USD' => 'amount_usd_cents', 'EUR' => 'amount_eur_cents'] as $currency => $column) {
+                    $amount = $row && (int) $row->{$column} > 0 && $row->is_active ? (int) $row->{$column} : null;
+                    $anyPrice = $anyPrice || $amount !== null;
+                    $prices[$cycle][$currency] = ['amount' => $amount, 'purchasable' => self::rowPurchasable($row, $currency)];
+                }
+            }
+            $e = $entitlements->planEntitlements($name);
+            $out[] = [
+                'plan_name' => $name,
+                'name' => PlanCatalog::tierName($name),
+                'description' => (string) ($config['description'] ?? ''),
+                'rank' => $rank + 1,
+                'contact_only' => ! $anyPrice,
+                'prices' => $prices,
+                'limits' => $e['limits'],
+                'features' => $e['features'],
+                'channel_types' => $e['channel_types'],
+                'highlights' => PlanCatalog::tierHighlights($name),
+            ];
+        }
+
+        return [
+            'tiers' => $out,
+            'current_plan' => $businessId ? $entitlements->currentTier($businessId) : null,
+            'contact_url' => config('plans.contact_url') ?: null,
+            'labels' => ['limits' => PlanCatalog::LIMIT_LABELS, 'features' => PlanCatalog::FEATURE_LABELS, 'channels' => PlanCatalog::CHANNEL_LABELS],
+        ];
     }
 
     // ── Provider resolution ──────────────────────────────────────────────────
@@ -115,6 +176,9 @@ class SubscriptionService
             'shopify_automations_active' => $this->shopifyAutomationsActive($businessId),
             'plan_name' => $named?->plan_name,
             'plan_display_name' => $plan?->display_name,
+            // The tier whose limits apply now (a trial gets Pro's).
+            'tier' => $named ? (PlanCatalog::isTier($named->plan_name) ? $named->plan_name : PlanCatalog::DEFAULT_TIER) : ($withinTrial ? PlanCatalog::DEFAULT_TIER : null),
+            'tier_name' => $named ? PlanCatalog::tierName(PlanCatalog::isTier($named->plan_name) ? $named->plan_name : PlanCatalog::DEFAULT_TIER) : ($withinTrial ? PlanCatalog::tierName(PlanCatalog::DEFAULT_TIER) : null),
         ];
     }
 
@@ -159,9 +223,9 @@ class SubscriptionService
             'created_at' => $pending->created_at?->toIso8601String(),
         ] : null;
         $result['scheduled_change'] = $scheduled
-            ? ['id' => $scheduled->id, 'billing_cycle' => $scheduled->billing_cycle, 'starts_at' => ($scheduled->current_start ?? $current->current_end)?->toIso8601String()]
+            ? ['id' => $scheduled->id, 'plan_name' => $scheduled->plan_name, 'billing_cycle' => $scheduled->billing_cycle, 'starts_at' => ($scheduled->current_start ?? $current->current_end)?->toIso8601String()]
             : ($current->scheduled_billing_cycle
-                ? ['id' => $current->id, 'billing_cycle' => $current->scheduled_billing_cycle, 'starts_at' => $current->current_end?->toIso8601String()]
+                ? ['id' => $current->id, 'plan_name' => $current->scheduled_plan_name ?: $current->plan_name, 'billing_cycle' => $current->scheduled_billing_cycle, 'starts_at' => $current->current_end?->toIso8601String()]
                 : null);
 
         return $result;
@@ -204,6 +268,10 @@ class SubscriptionService
         if (! $plan->razorpay_plan_id) {
             throw new BillingException('This plan is not available for Razorpay checkout yet.', 501);
         }
+        if ((int) $plan->amount <= 0) {
+            // No price set: never sell a tier for nothing.
+            throw new BillingException($this->notOnSaleMessage($planName), 422);
+        }
 
         $payload = [
             'plan_id' => $plan->razorpay_plan_id,
@@ -237,6 +305,11 @@ class SubscriptionService
         $subscription->save();
 
         return ['subscription' => $subscription->fresh(), 'short_url' => $rzp['short_url'] ?? null, 'razorpay_key_id' => $this->razorpay->keyId()];
+    }
+
+    private function notOnSaleMessage(string $planName): string
+    {
+        return 'The '.PlanCatalog::tierName($planName)." plan isn't on sale yet. Contact us to get it.";
     }
 
     public function create(string $businessId, string $planName, string $cycle, int $quantity = 1, ?string $notifyEmail = null, ?string $notifyPhone = null, ?string $currency = null): array
@@ -302,19 +375,91 @@ class SubscriptionService
         if ($currency && strtoupper($currency) !== strtoupper($current->currency)) {
             throw new BillingException("The currency of an active plan can't be changed.");
         }
-        if ($current->provider === 'creem') {
-            $current->update(['scheduled_billing_cycle' => $cycle]);
-
-            return ['subscription' => $current->fresh(), 'short_url' => null];
-        }
         if ($isShopify) {
             throw new BillingException('Change your Shopify-billed plan from the Shopify app in your store admin.');
         }
+        $direction = self::direction($current->plan_name, $planName);
+        $this->assertCanMoveTo($businessId, $planName, $cycle, (string) $current->currency, $direction);
 
+        if ($current->provider === 'creem') {
+            if ($direction === 'upgrade') {
+                // Creem charges the prorated difference now and the higher limits apply at once.
+                $subscription = app(CreemBillingService::class)->upgradeNow($current, $planName, $cycle);
+
+                return ['subscription' => $subscription, 'short_url' => null, 'effective' => 'now', 'starts_at' => now()->toIso8601String()];
+            }
+            $current->update(['scheduled_billing_cycle' => $cycle, 'scheduled_plan_name' => $planName === $current->plan_name ? null : $planName]);
+
+            return ['subscription' => $current->fresh(), 'short_url' => null, 'effective' => 'next_cycle', 'starts_at' => $current->current_end?->toIso8601String()];
+        }
+
+        // Razorpay: a new subscription that starts when the paid period ends (no proration, as before).
         $this->supersedePending($businessId);
         $startsAt = $this->razorpayPaidThrough($current);
 
-        return $this->createRazorpayRecord($businessId, $planName, $cycle, $quantity, $notifyEmail, $notifyPhone, $current->id, $startsAt);
+        return $this->createRazorpayRecord($businessId, $planName, $cycle, $quantity, $notifyEmail, $notifyPhone, $current->id, $startsAt)
+            + ['effective' => 'next_cycle', 'starts_at' => $startsAt->toIso8601String()];
+    }
+
+    /** upgrade | downgrade | same (tier rank only; a cycle switch on the same tier is "same"). */
+    public static function direction(?string $from, string $to): string
+    {
+        $a = PlanCatalog::rank(PlanCatalog::isTier($from) ? $from : PlanCatalog::DEFAULT_TIER);
+        $b = PlanCatalog::rank($to);
+
+        return $b > $a ? 'upgrade' : ($b < $a ? 'downgrade' : 'same');
+    }
+
+    /**
+     * The target must be on sale in the subscription's currency, and a downgrade must fit: counts
+     * above the smaller tier's limits (or channels it doesn't include) are named and refused.
+     */
+    private function assertCanMoveTo(string $businessId, string $planName, string $cycle, string $currency, string $direction): void
+    {
+        // A cycle switch on the same tier keeps its earlier checks (made when the switch is applied).
+        if ($direction !== 'same' && ! self::rowPurchasable(SubscriptionPlan::findFor($planName, $cycle), $currency ?: 'INR')) {
+            throw new BillingException($this->notOnSaleMessage($planName), 422);
+        }
+        if ($direction !== 'downgrade') {
+            return;
+        }
+        $impact = app(EntitlementService::class)->downgradeImpact($businessId, $planName);
+        if ($impact['over_limits']) {
+            $items = implode('; ', array_map(fn ($o) => $o['label'].': '.number_format($o['used']).' in use, '.number_format($o['limit']).' allowed', $impact['over_limits']));
+            throw new BillingException('Your workspace uses more than the '.PlanCatalog::tierName($planName).' plan allows ('.$items.'). Remove the extra ones, then switch.', 422,
+                ['code' => 'DOWNGRADE_OVER_LIMITS', 'over_limits' => $impact['over_limits'], 'lost_features' => $impact['lost_features']]);
+        }
+    }
+
+    /**
+     * What switching to ($planName, $cycle) would do, without doing it: direction, when it takes
+     * effect, what is over the target's limits (blocks a downgrade) and which features would go.
+     */
+    public function changePreview(string $businessId, string $planName, string $cycle): array
+    {
+        ['current' => $current] = $this->findLive($businessId);
+        $from = $current?->plan_name;
+        $direction = $current ? self::direction($from, $planName) : 'new';
+        $impact = app(EntitlementService::class)->downgradeImpact($businessId, $planName);
+        if ($direction !== 'downgrade') {
+            $impact['over_limits'] = $direction === 'new' ? $impact['over_limits'] : [];
+        }
+        $currency = $current?->currency ?: null;
+        $effective = ! $current ? 'now' : ($current->provider === 'creem' && $direction === 'upgrade' ? 'now' : 'next_cycle');
+
+        return [
+            'from_plan' => $from,
+            'to_plan' => $planName,
+            'billing_cycle' => $cycle,
+            'direction' => $direction,
+            'effective' => $effective,
+            'starts_at' => $effective === 'now' ? null : $current?->current_end?->toIso8601String(),
+            'prorated' => $effective === 'now' && $current !== null,
+            'purchasable' => $currency ? self::rowPurchasable(SubscriptionPlan::findFor($planName, $cycle), $currency) : null,
+            'over_limits' => $impact['over_limits'],
+            'lost_features' => $direction === 'upgrade' ? [] : $impact['lost_features'],
+            'blocked' => $direction === 'downgrade' && $impact['over_limits'] !== [],
+        ];
     }
 
     public function cancelPendingChange(string $businessId): void
@@ -383,8 +528,8 @@ class SubscriptionService
         }
         if ($subscription->provider === 'creem') {
             app(CreemBillingService::class)->cancel($subscription, $atCycleEnd);
-            if ($subscription->scheduled_billing_cycle) {
-                $subscription->update(['scheduled_billing_cycle' => null]);
+            if ($subscription->scheduled_billing_cycle || $subscription->scheduled_plan_name) {
+                $subscription->update(['scheduled_billing_cycle' => null, 'scheduled_plan_name' => null]);
             }
 
             return $subscription->refresh();

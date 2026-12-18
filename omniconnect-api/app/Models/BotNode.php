@@ -13,7 +13,17 @@ class BotNode extends TenantModel
         'update_attribute', 'set_tags', 'assign_team', 'assign_user', 'trigger_chatbot', 'update_chat_status',
         'template', 'time_delay', 'catalog', 'product', 'start-ai-agent', 'notify_number', 'collect_payment',
         'collect_payment_creem', 'wait_reply', 'end_session', 'search_product', 'create_deal',
+        ...self::VOICE_TYPES,
     ];
+
+    /** Steps of a voice flow (offered only there). */
+    public const VOICE_TYPES = [
+        'voice_say', 'voice_play', 'voice_menu', 'voice_digits', 'voice_speech', 'voice_bot', 'voice_transfer',
+        'voice_hours', 'voice_record', 'voice_hangup',
+    ];
+
+    /** Chat steps that also work on a phone call. */
+    public const VOICE_SHARED_TYPES = ['condition', 'update_attribute'];
 
     /** Every column the builder may write (also the shape returned to the builder). */
     public const ATTRIBUTES = [
@@ -36,7 +46,7 @@ class BotNode extends TenantModel
         'payment_kind', 'payment_amount_mode', 'payment_amount', 'payment_amount_variable',
         'payment_description', 'payment_expiry_minutes', 'payment_source', 'payment_request_id', 'ai_chatbot_id',
         'wait_minutes', 'search_source', 'search_variable', 'search_limit',
-        'deal_pipeline_id', 'deal_stage_id', 'deal_title', 'deal_value',
+        'deal_pipeline_id', 'deal_stage_id', 'deal_title', 'deal_value', 'voice_settings',
     ];
 
     protected function casts(): array
@@ -74,6 +84,7 @@ class BotNode extends TenantModel
             'payment_expiry_minutes' => 'integer',
             'wait_minutes' => 'integer',
             'search_limit' => 'integer',
+            'voice_settings' => 'array',
         ];
     }
 

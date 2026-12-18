@@ -128,7 +128,7 @@ export function CheckoutView() {
         label: "Chatbot",
         type: "select",
         placeholder: bots.isLoading ? "Loading chatbots…" : "Choose a chatbot…",
-        options: (bots.data?.items ?? []).map((b) => ({ value: b.id, label: b.name })),
+        options: (bots.data?.items ?? []).filter((b) => b.trigger_type !== "phone_call").map((b) => ({ value: b.id, label: b.name })),
         showWhen: (v) => !!v.collect_address && v.address_capture_method === "chatbot",
       },
     ],

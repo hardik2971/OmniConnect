@@ -15,7 +15,7 @@ const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : nul
 
 export function InboxSettingsView() {
   const flows = useQuery({ queryKey: ["bot-flows", "options"], queryFn: () => botApi.list({ per_page: 100 }) })
-  const flowOptions = (flows.data?.items ?? []).map((f) => ({ value: f.id, label: f.is_active === false ? `${f.name} (off)` : f.name }))
+  const flowOptions = (flows.data?.items ?? []).filter((f) => f.trigger_type !== "phone_call").map((f) => ({ value: f.id, label: f.is_active === false ? `${f.name} (off)` : f.name }))
 
   return (
     <>

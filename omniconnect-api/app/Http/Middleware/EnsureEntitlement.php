@@ -36,6 +36,8 @@ class EnsureEntitlement
             return $next($request);
         }
 
+        $result['plan'] ??= $this->entitlements->currentTier($businessId);
+
         return PlanLimitException::fromCheck($result, $feature)->render();
     }
 }

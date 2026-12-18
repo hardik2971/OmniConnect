@@ -5,6 +5,7 @@ namespace App\Services\Inbox;
 use App\Models\Business;
 use App\Models\CannedResponse;
 use App\Models\Conversation;
+use App\Models\MediaUpload;
 use App\Models\Message;
 use App\Services\Rules\AutomationUsageService;
 use App\Services\Rules\RuleFilter;
@@ -32,13 +33,35 @@ class CannedAutoReplyService
         if (! $reply || $this->usage->isLimitReached($message->business_id)) {
             return false;
         }
-        $sent = $this->outbound->sendText($conversation, CannedResponse::render($reply->body, $conversation->contact, Business::query()->whereKey($message->business_id)->value('name')), null, 'bot');
-        if ($sent->status === 'failed') {
+        $text = CannedResponse::render($reply->body, $conversation->contact, Business::query()->whereKey($message->business_id)->value('name'));
+        if (! $this->send($conversation, $reply, $text)) {
             return false;
         }
         $reply->increment('usage_count', 1, ['last_used_at' => now()]);
         $this->usage->record($message->business_id);
 
         return true;
+    }
+
+    /**
+     * The reply's file goes first, with the text as its caption when it fits; otherwise the text follows on its own.
+     * When the file can't be sent the text is still sent, so the customer gets an answer.
+     */
+    private function send(Conversation $conversation, CannedResponse $reply, string $text): bool
+    {
+        $media = $reply->media_id ? MediaUpload::query()->find($reply->media_id) : null;
+        if ($media && in_array($media->media_type, CannedResponse::MEDIA_TYPES, true)) {
+            $caption = $text !== '' && mb_strlen($text) <= CannedResponse::CAPTION_LIMIT ? $text : null;
+            $sent = $this->outbound->sendMedia($conversation, $media->media_type, $media, $caption, null, 'bot');
+            if ($sent->status !== 'failed') {
+                if ($caption === null && $text !== '') {
+                    $this->outbound->sendText($conversation, $text, null, 'bot');
+                }
+
+                return true; // the file reached the customer
+            }
+        }
+
+        return $text !== '' && $this->outbound->sendText($conversation, $text, null, 'bot')->status !== 'failed';
     }
 }

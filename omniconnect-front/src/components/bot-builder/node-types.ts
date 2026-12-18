@@ -1,7 +1,7 @@
 import {
-  BellOff, BellPlus, BellRing, Bot, CircleCheck, CircleStop, ClipboardList, Clock, CreditCard, FileSpreadsheet, FileText, GitBranch, Globe,
-  HelpCircle, Hourglass, IndianRupee, Kanban, MessageSquareText, Package, PackageSearch, PenLine, PlayCircle, ShoppingBag, Tags, UserRoundCheck,
-  Users, Workflow, type LucideIcon,
+  BellOff, BellPlus, BellRing, Bot, CircleCheck, CircleStop, ClipboardList, Clock, CreditCard, FileSpreadsheet, FileText, GitBranch, Globe, Grid3x3, Hash,
+  HelpCircle, Hourglass, IndianRupee, Kanban, MessageSquareText, Mic, Music, Package, PackageSearch, PenLine, PhoneForwarded, PhoneOff, PlayCircle,
+  ShoppingBag, Tags, UserRoundCheck, Users, Voicemail, Volume2, Workflow, type LucideIcon,
 } from "lucide-react"
 import type { BotTrigger } from "@/types/models"
 
@@ -11,7 +11,48 @@ export type EngineNodeType =
   | "update_attribute" | "set_tags" | "assign_team" | "assign_user" | "trigger_chatbot" | "update_chat_status"
   | "template" | "time_delay" | "catalog" | "product" | "start-ai-agent" | "notify_number" | "collect_payment"
   | "collect_payment_creem" | "wait_reply" | "end_session" | "search_product" | "create_deal"
+  | VoiceNodeType
+/** Steps of a voice flow (BotNode::VOICE_TYPES). */
+export type VoiceNodeType =
+  | "voice_say" | "voice_play" | "voice_menu" | "voice_digits" | "voice_speech" | "voice_bot" | "voice_transfer"
+  | "voice_hours" | "voice_record" | "voice_hangup"
 export type BotNodeKind = "start" | EngineNodeType
+
+export const VOICE_KINDS: VoiceNodeType[] = [
+  "voice_say", "voice_play", "voice_menu", "voice_digits", "voice_speech", "voice_bot", "voice_transfer", "voice_hours", "voice_record", "voice_hangup",
+]
+/** Chat steps that also work on a phone call. */
+const VOICE_SHARED: BotNodeKind[] = ["condition", "update_attribute"]
+export const isVoiceKind = (k: string): k is VoiceNodeType => (VOICE_KINDS as string[]).includes(k)
+/** Whether a step can be used in a voice flow (voice) or a chatbot (not voice). */
+export const fitsFlow = (k: BotNodeKind, voice: boolean) => k !== "start" && (voice ? isVoiceKind(k) || VOICE_SHARED.includes(k) : !isVoiceKind(k))
+/** Keys a caller can press in a keypad menu. */
+export const MENU_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "*", "#"]
+export type MenuOption = { key: string; label?: string }
+type VoiceSettings = {
+  voice?: string | null
+  options?: MenuOption[]
+  timeout?: number
+  retries?: number
+  max_digits?: number
+  finish_on_key?: string
+  number?: string
+  caller_id?: "line" | "caller"
+  dial_timeout?: number
+  voice_bot_id?: string | null
+  max_length?: number
+  beep?: boolean
+  invalid_text?: string
+  no_input_text?: string
+}
+export const voiceSettings = (d: Record<string, unknown>): VoiceSettings =>
+  d.voice_settings && typeof d.voice_settings === "object" && !Array.isArray(d.voice_settings) ? (d.voice_settings as VoiceSettings) : {}
+export const menuOptions = (d: Record<string, unknown>): MenuOption[] => {
+  const seen = new Set<string>()
+  return (Array.isArray(voiceSettings(d).options) ? voiceSettings(d).options! : []).filter((o) => o && MENU_KEYS.includes(o.key) && !seen.has(o.key) && !!seen.add(o.key))
+}
+/** A number to transfer to: + and the country code. */
+export const isPhoneNumber = (v: unknown) => typeof v === "string" && /^\+[\d\s()-]{8,24}$/.test(v.trim()) && v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15
 
 /** The Start node is drawn by the builder only; whatever it points at is saved as is_start_node. */
 export const START_ID = "__start__"
@@ -21,7 +62,7 @@ export interface NodeSpec {
   label: string
   description: string
   icon: LucideIcon
-  group: "Send" | "Ask" | "Logic" | "Act" | "Integrations"
+  group: "Send" | "Ask" | "Logic" | "Act" | "Integrations" | "Speak" | "Listen" | "Call"
   tone: "primary" | "accent" | "info" | "warning" | "danger" | "neutral"
   defaults: () => Record<string, unknown>
 }
@@ -104,9 +145,34 @@ export const NODE_SPECS: Record<BotNodeKind, NodeSpec> = {
     kind: "google_sheet", label: "Google Sheet", description: "Append a row to a spreadsheet", icon: FileSpreadsheet, group: "Integrations", tone: "neutral",
     defaults: () => ({ spreadsheet_id: "", spreadsheet_name: "", sheet_name: "Sheet1", data_action: "append", row_values: [{ name: "Phone", value: "{{phone}}" }] }),
   },
+  voice_say: { kind: "voice_say", label: "Say", description: "Read words aloud to the caller", icon: Volume2, group: "Speak", tone: "primary", defaults: () => ({ content_text: "", voice_settings: {} }) },
+  voice_play: { kind: "voice_play", label: "Play audio", description: "Play an MP3 or WAV file", icon: Music, group: "Speak", tone: "primary", defaults: () => ({ media_items: [] }) },
+  voice_menu: {
+    kind: "voice_menu", label: "Keypad menu", description: "Press 1 for…, each key its own path", icon: Grid3x3, group: "Listen", tone: "accent",
+    defaults: () => ({ content_text: "", voice_settings: { options: [{ key: "1", label: "" }, { key: "2", label: "" }], timeout: 6, retries: 2 } }),
+  },
+  voice_digits: {
+    kind: "voice_digits", label: "Collect digits", description: "Save keys typed by the caller", icon: Hash, group: "Listen", tone: "accent",
+    defaults: () => ({ content_text: "", save_variable: "", voice_settings: { max_digits: 6, finish_on_key: "#", timeout: 6, retries: 2 } }),
+  },
+  voice_speech: {
+    kind: "voice_speech", label: "Speech question", description: "Ask and save what the caller says", icon: Mic, group: "Listen", tone: "accent",
+    defaults: () => ({ content_text: "", save_variable: "", voice_settings: { timeout: 6, retries: 1 } }),
+  },
+  voice_hours: { kind: "voice_hours", label: "Business hours", description: "One path when you're open, one when closed", icon: Clock, group: "Logic", tone: "warning", defaults: () => ({}) },
+  voice_transfer: {
+    kind: "voice_transfer", label: "Transfer to number", description: "Connect the caller with a person", icon: PhoneForwarded, group: "Call", tone: "info",
+    defaults: () => ({ voice_settings: { number: "", caller_id: "line", dial_timeout: 25 } }),
+  },
+  voice_record: {
+    kind: "voice_record", label: "Record voicemail", description: "The caller leaves a message", icon: Voicemail, group: "Call", tone: "info",
+    defaults: () => ({ content_text: "Please leave a message after the tone.", voice_settings: { max_length: 120, beep: true } }),
+  },
+  voice_bot: { kind: "voice_bot", label: "Connect to voice bot", description: "A voice bot holds the rest of the call", icon: Bot, group: "Call", tone: "info", defaults: () => ({ voice_settings: { voice_bot_id: "" } }) },
+  voice_hangup: { kind: "voice_hangup", label: "Hang up", description: "Say goodbye and end the call", icon: PhoneOff, group: "Call", tone: "warning", defaults: () => ({ content_text: "" }) },
 }
 
-export const PALETTE_GROUPS: NodeSpec["group"][] = ["Send", "Ask", "Logic", "Act", "Integrations"]
+export const PALETTE_GROUPS: NodeSpec["group"][] = ["Send", "Ask", "Speak", "Listen", "Logic", "Act", "Call", "Integrations"]
 
 export function isNodeKind(v: unknown): v is BotNodeKind {
   return typeof v === "string" && v in NODE_SPECS
@@ -129,6 +195,7 @@ export const TRIGGERS: Record<BotTrigger, { label: string; hint: string }> = {
   any_message: { label: "Any message", hint: "Starts when nobody on your team handles the chat, at most once a day per customer." },
   checkout_abandoned: { label: "An abandoned cart", hint: "Starts when a connected store reports a cart left behind. The first step must be a template; {{recovery_url}}, {{order_total}} and {{customer_name}} are filled in." },
   manual: { label: "Only when started by hand", hint: "Runs from a rule, another chatbot or a teammate." },
+  phone_call: { label: "An incoming phone call", hint: "Answers calls to the phone numbers you choose below." },
 }
 
 type Data = Record<string, unknown>
@@ -172,7 +239,23 @@ export function outputsFor(kind: BotNodeKind, d: Data): { id: string; label?: st
     case "trigger_chatbot":
     case "start-ai-agent":
     case "end_session":
+    case "voice_bot":
+    case "voice_hangup":
       return []
+    case "voice_menu":
+      return [
+        ...menuOptions(d).map((o) => ({ id: o.key, label: `Press ${o.key}${text(o.label) ? `: ${text(o.label)}` : ""}` })),
+        { id: "invalid", label: "Wrong key" },
+        { id: "timeout", label: "No key pressed" },
+      ]
+    case "voice_digits":
+      return [{ id: "next", label: "Keys entered" }, { id: "timeout", label: "Nothing entered" }]
+    case "voice_speech":
+      return [{ id: "next", label: "Answered" }, { id: "timeout", label: "No answer" }]
+    case "voice_hours":
+      return [{ id: "open", label: "Open" }, { id: "closed", label: "Closed" }]
+    case "voice_transfer":
+      return [{ id: "no_answer", label: "Nobody answers" }]
     case "wait_reply":
       return [{ id: "replied", label: "Replied" }, { id: "timeout", label: "No reply in time" }]
     case "search_product":
@@ -258,6 +341,20 @@ export function missingConfig(kind: BotNodeKind, d: Data): string | null {
       if (text(d.payment_source) === "saved") return !has(d.payment_request_id) ? "a saved payment request" : null
       if (text(d.payment_amount_mode) === "variable") return !has(d.payment_amount_variable) ? "an amount variable" : null
       return !(Number(d.payment_amount) > 0) ? "an amount" : null
+    case "voice_say":
+      return !has(d.content_text) ? "the words to say" : null
+    case "voice_play":
+      return !rows<{ media_type?: string }>(d.media_items).some((m) => m.media_type === "audio") ? "an audio file" : null
+    case "voice_menu":
+      return !has(d.content_text) ? "the words to say before the options" : !menuOptions(d).length ? "at least one option" : null
+    case "voice_digits":
+      return !has(d.save_variable) ? "a variable to save the keys in" : null
+    case "voice_speech":
+      return !has(d.content_text) ? "the question" : !has(d.save_variable) ? "a variable to save the answer in" : null
+    case "voice_bot":
+      return !text(voiceSettings(d).voice_bot_id) ? "a voice bot" : null
+    case "voice_transfer":
+      return !isPhoneNumber(voiceSettings(d).number) ? "a phone number with its country code" : null
     default:
       return null
   }
@@ -321,6 +418,24 @@ export function summary(kind: BotNodeKind, d: Data): string {
       return "Opts the contact out of campaigns"
     case "start-ai-agent":
       return "The AI agent takes over the chat"
+    case "voice_say":
+    case "voice_menu":
+    case "voice_speech":
+      return text(d.content_text) || "No words yet"
+    case "voice_digits":
+      return text(d.save_variable) ? `Saves up to ${voiceSettings(d).max_digits ?? 6} keys in ${text(d.save_variable)}` : "Choose a variable"
+    case "voice_play": {
+      const audio = rows<{ filename?: string; media_type?: string }>(d.media_items).find((m) => m.media_type === "audio")
+      return audio ? `Plays ${audio.filename ?? "the audio file"}` : "Upload an audio file"
+    }
+    case "voice_transfer":
+      return isPhoneNumber(voiceSettings(d).number) ? `Calls ${text(voiceSettings(d).number)}` : "Set a phone number"
+    case "voice_record":
+      return text(d.content_text) || "Records a message"
+    case "voice_hangup":
+      return text(d.content_text) || "Ends the call"
+    case "voice_hours":
+      return "Uses your business hours"
     default: {
       const missing = missingConfig(kind, d)
       return missing ? `Needs ${missing}` : NODE_SPECS[kind].description

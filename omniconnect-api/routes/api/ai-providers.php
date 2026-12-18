@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AI\AiProviderController;
+use App\Http\Middleware\EnsureEntitlement;
 use App\Services\AI\AiProviderCatalog;
 use Illuminate\Support\Facades\Route;
 
@@ -12,7 +13,7 @@ Route::middleware(['auth:sanctum', 'business', 'business.required', 'role:admini
         Route::get('/', [AiProviderController::class, 'index']);
         Route::put('settings', [AiProviderController::class, 'updateSettings']);
         Route::get('usage', [AiProviderController::class, 'usage']);
-        Route::put('{provider}', [AiProviderController::class, 'save'])->whereIn('provider', $providers);
+        Route::put('{provider}', [AiProviderController::class, 'save'])->whereIn('provider', $providers)->middleware(EnsureEntitlement::class.':own_ai_keys');
         Route::post('{provider}/test', [AiProviderController::class, 'test'])->whereIn('provider', $providers);
         Route::get('{provider}/models', [AiProviderController::class, 'models'])->whereIn('provider', $providers);
         Route::delete('{provider}', [AiProviderController::class, 'destroy'])->whereIn('provider', $providers);
