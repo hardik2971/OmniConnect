@@ -110,11 +110,13 @@ export default function BookDemoPage() {
                       <Mail className="size-4 text-brand-600" aria-hidden /> {site.salesEmail}
                     </a>
                   </li>
-                  <li>
-                    <a href={`tel:${site.phone.replace(/\s/g, "")}`} className="inline-flex min-h-10 items-center gap-2.5 hover:text-brand-600">
-                      <PhoneCall className="size-4 text-brand-600" aria-hidden /> {site.phone}
-                    </a>
-                  </li>
+                  {site.phone && (
+                    <li>
+                      <a href={`tel:${site.phone.replace(/\s/g, "")}`} className="inline-flex min-h-10 items-center gap-2.5 hover:text-brand-600">
+                        <PhoneCall className="size-4 text-brand-600" aria-hidden /> {site.phone}
+                      </a>
+                    </li>
+                  )}
                 </ul>
               </div>
             </Reveal>

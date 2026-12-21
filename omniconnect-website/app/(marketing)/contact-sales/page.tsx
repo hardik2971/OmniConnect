@@ -40,12 +40,14 @@ export default function ContactSalesPage() {
                   {site.salesEmail}
                 </a>
               </li>
-              <li className="flex items-center gap-3">
-                <Phone className="size-5 text-brand-600" aria-hidden />
-                <a href={`tel:${site.phone.replace(/\s/g, "")}`} className="inline-flex min-h-10 items-center hover:text-brand-600">
-                  {site.phone}
-                </a>
-              </li>
+              {site.phone && (
+                <li className="flex items-center gap-3">
+                  <Phone className="size-5 text-brand-600" aria-hidden />
+                  <a href={`tel:${site.phone.replace(/\s/g, "")}`} className="inline-flex min-h-10 items-center hover:text-brand-600">
+                    {site.phone}
+                  </a>
+                </li>
+              )}
               <li className="flex items-center gap-3">
                 <MapPin className="size-5 text-brand-600" aria-hidden /> {site.address}
               </li>

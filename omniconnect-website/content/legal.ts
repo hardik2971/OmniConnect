@@ -14,7 +14,7 @@ export const legalDocs: LegalDoc[] = [
       {
         heading: "Who we are",
         paragraphs: [
-          "OmniConnect Technologies Pvt. Ltd. (\"OmniConnect\", \"we\") provides a WhatsApp Business messaging platform. This policy covers our website and the personal data we process as a data controller. When our customers use OmniConnect to message their own customers, they are the controller and we act as their processor.",
+          "Infidec, the business behind OmniConnect (\"OmniConnect\", \"we\"), provides a WhatsApp Business messaging platform. This policy covers our website and the personal data we process as a data controller. When our customers use OmniConnect to message their own customers, they are the controller and we act as their processor.",
         ],
       },
       {
@@ -48,7 +48,7 @@ export const legalDocs: LegalDoc[] = [
       {
         heading: "Your rights",
         paragraphs: [
-          "Under the Digital Personal Data Protection Act, 2023 and other applicable laws you may request access, correction or erasure of your personal data, withdraw consent, and nominate someone to act for you. Write to privacy@omniconnect.example and we will respond within 30 days.",
+          "Under the Digital Personal Data Protection Act, 2023 and other applicable laws you may request access, correction or erasure of your personal data, withdraw consent, and nominate someone to act for you. Write to infidec5@gmail.com and we will respond within 30 days.",
         ],
       },
     ],
@@ -93,7 +93,7 @@ export const legalDocs: LegalDoc[] = [
       },
       {
         heading: "Governing law",
-        paragraphs: ["These terms are governed by the laws of India, and the courts of Bengaluru have exclusive jurisdiction."],
+        paragraphs: ["These terms are governed by the laws of India, and the courts of Surat, Gujarat have exclusive jurisdiction."],
       },
     ],
   },
@@ -118,7 +118,7 @@ export const legalDocs: LegalDoc[] = [
       },
       {
         heading: "How to request a refund",
-        paragraphs: ["Email billing@omniconnect.example from your account's billing email. Approved refunds are processed to the original payment method within 7 to 10 working days."],
+        paragraphs: ["Email infidec5@gmail.com from your account's billing email. Approved refunds are processed to the original payment method within 7 to 10 working days."],
       },
     ],
   },

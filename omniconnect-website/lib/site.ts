@@ -7,7 +7,7 @@ const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3001").rep
 
 export const site = {
   name: "OmniConnect",
-  legalName: "OmniConnect Technologies Pvt. Ltd.",
+  legalName: "Infidec",
   tagline: "Every customer conversation, one connected workspace",
   description:
     "OmniConnect is the WhatsApp-first omnichannel platform for growing teams: one inbox for WhatsApp, Instagram, Messenger, Telegram, SMS, email and voice, with campaigns, chatbots, AI agents, Meta ads, commerce and CRM on the official WhatsApp Cloud API.",
@@ -18,10 +18,11 @@ export const site = {
     signup: `${APP_URL}/signup`,
   },
   docs: `${SITE_URL}/integrations/overview#api`,
-  contactEmail: "hello@omniconnect.example",
-  salesEmail: "sales@omniconnect.example",
-  phone: "+91 80 4000 0000",
-  address: "Bengaluru, Karnataka, India",
+  contactEmail: "infidec5@gmail.com",
+  salesEmail: "infidec5@gmail.com",
+  /** Empty hides the phone line on the contact pages. */
+  phone: "+91 8128974378" as string,
+  address: "C1-1207, Pragati Infra IT Park, Uttran, Surat, Gujarat 394105, India",
   social: {
     linkedin: "https://www.linkedin.com/",
     x: "https://x.com/",
