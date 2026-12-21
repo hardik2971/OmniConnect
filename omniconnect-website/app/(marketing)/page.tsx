@@ -14,7 +14,7 @@ import { Section, SectionHeader } from "@/components/ui/section";
 import { Reveal } from "@/components/ui/reveal";
 import { JsonLd } from "@/components/ui/json-ld";
 import { DoubleTick } from "@/components/ui/icons";
-import { HeroChat } from "@/components/visuals/hero-chat";
+import { HeroPlatform } from "@/components/visuals/hero-platform";
 import { FlowBuilder } from "@/components/visuals/flow-builder";
 import { LogoMarquee } from "@/components/visuals/logo-marquee";
 import { ChannelHub } from "@/components/visuals/channel-hub";
@@ -56,14 +56,15 @@ export default function HomePage() {
           <div>
             <p className="animate-page-in mb-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 py-1 pr-4 pl-1.5 text-sm text-white/80">
               <span className="rounded-full bg-volt-500 px-2 py-0.5 text-xs font-semibold text-white">New</span>
-              Instagram, Messenger, email and phone calls now share the inbox
+              Automations now run across chats, calls, ads and payments
             </p>
             <h1 className="animate-page-in text-[2.75rem] leading-[0.98] font-semibold tracking-[-0.035em] text-white [animation-delay:80ms] sm:text-7xl">
               Sell, support and grow in the chat your customers already open.
             </h1>
             <p className="animate-page-in mt-7 max-w-xl text-lg leading-relaxed text-white/75 [animation-delay:160ms] sm:text-xl">
               OmniConnect puts WhatsApp, Instagram, Messenger, Telegram, SMS, email and phone calls in one shared
-              inbox, then adds campaigns, chatbots, AI agents, ads and in-chat payments on top.
+              inbox, then automates the work around it: comment-to-DM replies, chatbots and AI agents, abandoned-cart
+              reminders, lead routing, bookings and in-chat payments.
             </p>
             <div className="animate-page-in mt-9 flex flex-wrap gap-3 [animation-delay:240ms]">
               <ButtonLink href={getSignupUrl({ ref: "home-hero" })} size="lg">
@@ -82,7 +83,7 @@ export default function HomePage() {
             </ul>
           </div>
           <div className="animate-page-in [animation-delay:200ms]">
-            <HeroChat />
+            <HeroPlatform />
           </div>
         </Container>
         <div className="border-t border-white/10 py-10">
