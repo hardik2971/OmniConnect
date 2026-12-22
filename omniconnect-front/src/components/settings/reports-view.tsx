@@ -66,7 +66,7 @@ export function ReportsView() {
           },
           { name: "send_time", label: "At", type: "time", required: true, defaultValue: "09:00" },
           { name: "timezone", label: "Timezone", type: "select", required: true, defaultValue: businessTz, options: timezoneOptions(businessTz) },
-          { name: "recipients", label: "Recipients", type: "chips", required: true, placeholder: "name@company.com then Enter" },
+          { name: "recipients", label: "Recipients", type: "chips", required: true, placeholder: "name@example.com then Enter" },
           { name: "is_active", label: "Active", type: "switch", defaultValue: true },
         ]}
         columns={[

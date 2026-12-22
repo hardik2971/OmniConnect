@@ -48,7 +48,7 @@ function StaffCalendar({ staff, value, onChange, error }: { staff: StaffMember |
       }
     >
       <div className="flex flex-wrap gap-2">
-        <Input id="st-gcal" className="min-w-0 flex-1" value={value} maxLength={255} placeholder={t("primary or name@company.com")} onChange={(e) => onChange(e.target.value)} />
+        <Input id="st-gcal" className="min-w-0 flex-1" value={value} maxLength={255} placeholder={t("primary or name@example.com")} onChange={(e) => onChange(e.target.value)} />
         {staff && (
           <Button variant="outline" disabled={!value.trim() || !google?.connected} loading={verify.isPending} onClick={() => verify.mutate(value.trim())}>
             <CalendarCheck2 /> Verify access

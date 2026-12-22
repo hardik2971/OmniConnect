@@ -102,7 +102,7 @@ class Jwt
         $bitString = "\x03".self::derLength(strlen($rsaPublicKey) + 1)."\x00".$rsaPublicKey;
         $spki = "\x30".self::derLength(strlen($algorithm.$bitString)).$algorithm.$bitString;
 
-        return "-----BEGIN PUBLIC KEY-----\n".chunk_split(base64_encode($spki), 64, "\n")."-----END PUBLIC KEY-----\n";
+        return self::pem('PUBLIC KEY', $spki);
     }
 
     /** Raw uncompressed P-256 public key (65 bytes) → PEM. */
@@ -110,7 +110,7 @@ class Jwt
     {
         $prefix = hex2bin('3059301306072a8648ce3d020106082a8648ce3d030107034200');
 
-        return "-----BEGIN PUBLIC KEY-----\n".chunk_split(base64_encode($prefix.$raw), 64, "\n")."-----END PUBLIC KEY-----\n";
+        return self::pem('PUBLIC KEY', $prefix.$raw);
     }
 
     /** Raw P-256 private scalar (32 bytes) + raw public key (65 bytes) → SEC1 PEM. */
@@ -118,7 +118,13 @@ class Jwt
     {
         $der = hex2bin('30770201010420').$d.hex2bin('a00a06082a8648ce3d030107a144034200').$publicRaw;
 
-        return "-----BEGIN EC PRIVATE KEY-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END EC PRIVATE KEY-----\n";
+        return self::pem('EC PRIVATE KEY', $der);
+    }
+
+    /** DER bytes → PEM text with the given label (e.g. "PUBLIC KEY"). */
+    public static function pem(string $label, string $der): string
+    {
+        return "-----BEGIN {$label}-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END {$label}-----\n";
     }
 
     private static function derLength(int $length): string

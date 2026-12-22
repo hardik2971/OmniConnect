@@ -1,4 +1,4 @@
-/** Envelope every OmniConnect API response is wrapped in (see docs/API_CONTRACT.md). */
+/** Envelope every OmniConnect API response is wrapped in (see the Laravel API, routes/api/). */
 export interface ApiEnvelope<T> {
   success: boolean
   message: string

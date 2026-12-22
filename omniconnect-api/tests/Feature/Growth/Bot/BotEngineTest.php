@@ -129,7 +129,7 @@ class BotEngineTest extends GrowthTestCase
         $this->putJson("/api/v1/bot/flows/{$flowId}/save", [
             'nodes' => [
                 ['client_id' => 'q', 'node_type' => 'question', 'is_start_node' => true, 'content_text' => 'Your email?', 'input_type' => 'email', 'save_variable' => 'email'],
-                ['client_id' => 'c', 'node_type' => 'condition', 'conditions' => [['variable' => '@email', 'operator' => 'contains', 'value' => ['@acme.com']]]],
+                ['client_id' => 'c', 'node_type' => 'condition', 'conditions' => [['variable' => '@email', 'operator' => 'contains', 'value' => ['@example.com']]]],
                 ['client_id' => 'vip', 'node_type' => 'message', 'content_text' => 'Hello Acme!'],
                 ['client_id' => 'other', 'node_type' => 'message', 'content_text' => 'Thanks!'],
             ],
@@ -153,7 +153,7 @@ class BotEngineTest extends GrowthTestCase
         $this->assertStringStartsWith('Please enter a valid email address.', $this->sentOf('out.sendText')[0][2]);
 
         self::$sent = [];
-        $engine->handleInbound($this->makeInbound($contact, 'ceo@acme.com'));
+        $engine->handleInbound($this->makeInbound($contact, 'ceo@example.com'));
         $this->assertSame('Hello Acme!', $this->sentOf('out.sendText')[0][2]);
         $this->assertFalse($engine->hasActiveSession($conversation));
 

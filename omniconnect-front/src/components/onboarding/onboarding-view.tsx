@@ -146,7 +146,7 @@ function InviteStep({ onNext }: { onNext: () => void }) {
             {rows.map((r, i) => (
               <motion.li key={i} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.3fr_1fr_auto]">
                 <Input aria-label="Name" placeholder="Name" value={r.name} onChange={(e) => update(i, { name: e.target.value })} />
-                <Input aria-label="Email" type="email" placeholder="name@company.com" value={r.email} onChange={(e) => update(i, { email: e.target.value })} />
+                <Input aria-label="Email" type="email" placeholder="name@example.com" value={r.email} onChange={(e) => update(i, { email: e.target.value })} />
                 <Select aria-label={t("Role")} value={r.role} onChange={(e) => update(i, { role: e.target.value })}>
                   {ASSIGNABLE_ROLES.map((role) => (
                     <option key={role} value={role}>

@@ -27,7 +27,7 @@ class GoogleSheetsTest extends GrowthTestCase
 
         Http::fake([
             'oauth2.googleapis.com/token' => Http::response(['access_token' => 'ya29', 'refresh_token' => 'r1', 'expires_in' => 3600, 'scope' => 'x']),
-            'www.googleapis.com/oauth2/v2/userinfo' => Http::response(['email' => 'me@gmail.com']),
+            'www.googleapis.com/oauth2/v2/userinfo' => Http::response(['email' => 'me@example.com']),
             'sheets.googleapis.com/v4/spreadsheets/abc123/values/*:append*' => Http::response(['updates' => ['updatedRange' => 'Sheet1!A2:B2', 'updatedRows' => 1, 'updatedCells' => 2]]),
             'sheets.googleapis.com/v4/spreadsheets/abc123/values/*' => Http::response(['range' => 'Sheet1!A1:B2', 'values' => [['a', 'b']]]),
             'sheets.googleapis.com/v4/spreadsheets/abc123*' => Http::response(['spreadsheetId' => 'abc123', 'properties' => ['title' => 'Leads'],
@@ -36,7 +36,7 @@ class GoogleSheetsTest extends GrowthTestCase
         ]);
         $this->get('/api/v1/connectors/google/callback?code=c&state='.urlencode($q['state']))->assertRedirectContains('google=connected');
         $conn = GoogleConnection::withoutGlobalScopes()->firstOrFail();
-        $this->assertSame('me@gmail.com', $conn->google_email);
+        $this->assertSame('me@example.com', $conn->google_email);
         $this->assertSame('r1', $conn->refresh_token_encrypted);
         $this->assertStringNotContainsString('r1', (string) $conn->getRawOriginal('refresh_token_encrypted'));
 
@@ -62,9 +62,9 @@ class GoogleSheetsTest extends GrowthTestCase
     public function test_disconnecting_sheets_keeps_the_calendar_of_the_same_person_signed_in(): void
     {
         $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
-        $sheets = fn () => $this->inTenant(fn () => GoogleConnection::create(['google_email' => 'me@gmail.com', 'access_token_encrypted' => 'a', 'refresh_token_encrypted' => 'r']));
+        $sheets = fn () => $this->inTenant(fn () => GoogleConnection::create(['google_email' => 'me@example.com', 'access_token_encrypted' => 'a', 'refresh_token_encrypted' => 'r']));
         $sheets();
-        $this->inTenant(fn () => ConnectedAccount::create(['provider' => 'google_calendar', 'external_id' => 'me@gmail.com', 'access_token_encrypted' => 'c', 'refresh_token_encrypted' => 'cr']));
+        $this->inTenant(fn () => ConnectedAccount::create(['provider' => 'google_calendar', 'external_id' => 'me@example.com', 'access_token_encrypted' => 'c', 'refresh_token_encrypted' => 'cr']));
         Http::fake(['oauth2.googleapis.com/revoke' => Http::response([], 200)]);
         $this->postJson('/api/v1/connectors/google/disconnect', [], $this->authHeaders())->assertOk();
         Http::assertNothingSent();
@@ -76,7 +76,7 @@ class GoogleSheetsTest extends GrowthTestCase
     public function test_a_refused_sheet_says_why(): void
     {
         $this->createTenant(['owner'], ['trial_ends_at' => now()->addDays(7)]);
-        $this->inTenant(fn () => GoogleConnection::create(['google_email' => 'me@gmail.com', 'access_token_encrypted' => 'a', 'refresh_token_encrypted' => 'r', 'expiry_date' => now()->addHour()]));
+        $this->inTenant(fn () => GoogleConnection::create(['google_email' => 'me@example.com', 'access_token_encrypted' => 'a', 'refresh_token_encrypted' => 'r', 'expiry_date' => now()->addHour()]));
         $details = [];
         Http::fake(function () use (&$details) {
             return Http::response(['error' => ['message' => 'no', 'details' => $details]], 403);

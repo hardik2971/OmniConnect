@@ -76,7 +76,7 @@ export function ContactForm() {
         <Input {...aria("name", errors.name)} autoComplete="name" placeholder="Priya Sharma" />
       </Field>
       <Field id="email" label="Work email" error={errors.email}>
-        <Input {...aria("email", errors.email)} type="email" autoComplete="email" placeholder="priya@company.com" />
+        <Input {...aria("email", errors.email)} type="email" autoComplete="email" placeholder="priya@example.com" />
       </Field>
       <Field id="company" label="Company" error={errors.company}>
         <Input {...aria("company", errors.company)} autoComplete="organization" placeholder="Company name" />

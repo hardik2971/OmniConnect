@@ -2,6 +2,7 @@
 
 namespace App\Services\Landing;
 
+use App\Support\Jwt;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -46,7 +47,7 @@ class WebPushSender
         $details = openssl_pkey_get_details($local);
         $asPublic = "\x04".str_pad($details['ec']['x'], 32, "\0", STR_PAD_LEFT).str_pad($details['ec']['y'], 32, "\0", STR_PAD_LEFT);
 
-        $peer = openssl_pkey_get_public(self::publicKeyPem($uaPublic));
+        $peer = openssl_pkey_get_public(Jwt::ecRawPublicKeyToPem($uaPublic));
         $sharedSecret = openssl_pkey_derive($peer, $local, 32);
         if ($sharedSecret === false) {
             throw new \RuntimeException('Invalid push subscription key.');
@@ -79,7 +80,7 @@ class WebPushSender
 
         $publicRaw = self::b64d((string) config('services.webpush.public_key'));
         $privateRaw = self::b64d((string) config('services.webpush.private_key'));
-        $key = openssl_pkey_get_private(self::privateKeyPem($privateRaw, $publicRaw));
+        $key = openssl_pkey_get_private(Jwt::ecRawPrivateKeyToPem(str_pad($privateRaw, 32, "\0", STR_PAD_LEFT), $publicRaw));
         openssl_sign($input, $der, $key, OPENSSL_ALGO_SHA256);
         $jwt = $input.'.'.self::b64e(self::derToRaw($der));
 
@@ -112,21 +113,6 @@ class WebPushSender
     public static function b64d(string $s): string
     {
         return (string) base64_decode(strtr($s, '-_', '+/').str_repeat('=', (4 - strlen($s) % 4) % 4));
-    }
-
-    private static function publicKeyPem(string $uncompressed): string
-    {
-        $der = hex2bin('3059301306072a8648ce3d020106082a8648ce3d030107034200').$uncompressed;
-
-        return "-----BEGIN PUBLIC KEY-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END PUBLIC KEY-----\n";
-    }
-
-    private static function privateKeyPem(string $d, string $publicUncompressed): string
-    {
-        $der = hex2bin('30770201010420').str_pad($d, 32, "\0", STR_PAD_LEFT)
-            .hex2bin('a00a06082a8648ce3d030107a144034200').$publicUncompressed;
-
-        return "-----BEGIN EC PRIVATE KEY-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END EC PRIVATE KEY-----\n";
     }
 
     /** ASN.1 DER ECDSA signature → 64-byte r||s. */

@@ -14,9 +14,9 @@ use Illuminate\Console\Command;
 class DemoAccount extends Command
 {
     protected $signature = 'omniconnect:demo-account
-        {--email=demo@omniconnect.app : Demo login email}
+        {--email=demo@omniconnect.test : Demo login email}
         {--password=Demo@12345 : Demo login password}
-        {--business=OmniConnect Demo : Workspace name}';
+        {--business=Lumen Living : Workspace name}';
 
     protected $description = 'Create or reset the public demo account';
 

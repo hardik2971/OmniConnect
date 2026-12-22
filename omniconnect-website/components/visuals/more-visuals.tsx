@@ -38,7 +38,7 @@ export function OmnichannelVisual() {
   const rows = [
     { name: "Aditi R.", msg: "Is the blue one back in stock?", channel: "instagram", owner: "Neha" },
     { name: "Karan M.", msg: "Send me the 3BHK floor plan", channel: "whatsapp", owner: "Rahul" },
-    { name: "orders@acme.in", msg: "Re: Invoice for order 2291", channel: "email", owner: "Asha" },
+    { name: "orders@example.com", msg: "Re: Invoice for order 2291", channel: "email", owner: "Asha" },
     { name: "Sana K.", msg: "Do you deliver to Indore?", channel: "messenger", owner: "Bot" },
     { name: "+91 98•••• 4410", msg: "Please call me back after 6", channel: "sms", owner: "Neha" },
   ];

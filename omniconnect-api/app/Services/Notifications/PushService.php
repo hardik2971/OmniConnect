@@ -116,7 +116,7 @@ class PushService
             $jwt = Jwt::signEs256([
                 'aud' => $origin,
                 'exp' => time() + 12 * 3600,
-                'sub' => config('services.vapid.subject') ?: 'mailto:support@omniconnect.local',
+                'sub' => config('services.vapid.subject') ?: 'mailto:support@example.com',
             ], $this->vapidPrivatePem());
 
             $response = Http::withHeaders([

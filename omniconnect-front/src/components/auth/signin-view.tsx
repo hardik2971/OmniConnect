@@ -94,7 +94,7 @@ export function SignInView() {
         {mode === "password" ? (
           <motion.form key="pw" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }} onSubmit={onSubmit} className="space-y-4">
             <Field label="Email" htmlFor="email" error={form.formState.errors.email?.message}>
-              <Input id="email" type="email" autoComplete="email" icon={<Mail />} placeholder="you@company.com" {...form.register("email")} />
+              <Input id="email" type="email" autoComplete="email" icon={<Mail />} placeholder="you@example.com" {...form.register("email")} />
             </Field>
             <Field label="Password" htmlFor="password" error={form.formState.errors.password?.message}>
               <Input
@@ -122,7 +122,7 @@ export function SignInView() {
         ) : (
           <motion.div key="code" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} className="space-y-4">
             <Field label="Email" htmlFor="code-email">
-              <Input id="code-email" type="email" icon={<Mail />} value={codeEmail} onChange={(e) => setCodeEmail(e.target.value)} disabled={codeSent} placeholder="you@company.com" />
+              <Input id="code-email" type="email" icon={<Mail />} value={codeEmail} onChange={(e) => setCodeEmail(e.target.value)} disabled={codeSent} placeholder="you@example.com" />
             </Field>
             {codeSent ? (
               <>

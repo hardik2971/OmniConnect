@@ -135,7 +135,7 @@ export function EmailConnectDialog({ onClose }: { onClose: () => void }) {
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Email address" htmlFor="em-email" required>
-            <Input id="em-email" type="email" autoComplete="off" placeholder="support@yourshop.com" value={v.email ?? ""} onChange={(e) => set("email", e.target.value)} data-autofocus />
+            <Input id="em-email" type="email" autoComplete="off" placeholder="support@example.com" value={v.email ?? ""} onChange={(e) => set("email", e.target.value)} data-autofocus />
           </Field>
           <Field label="Sender name" htmlFor="em-from" hint="Shown to customers. Optional.">
             <Input id="em-from" maxLength={100} value={v.from_name ?? ""} onChange={(e) => set("from_name", e.target.value)} />

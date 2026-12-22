@@ -10,7 +10,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/favicon.ico",
+      icon: "/icon.svg",
       data: { url: data.url || data.link || "/notifications" },
       tag: data.tag,
     }),

@@ -1,7 +1,11 @@
 {
     "$schema": "https://www.schemastore.org/package.json",
+    "version": "1.0.0",
     "private": true,
     "type": "module",
+    "engines": {
+        "node": "22"
+    },
     "scripts": {
         "db:tunnel": "node scripts/db-tunnel.mjs"
     },

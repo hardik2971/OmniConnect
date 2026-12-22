@@ -179,7 +179,7 @@ function scheduleFields(timezone: string): FieldDef[] {
     { name: "report_day", label: "Send every", type: "select", required: true, options: WEEKDAYS.map((d) => ({ value: d, label: humanize(d) })), defaultValue: "monday" },
     { name: "send_time", label: "At", type: "time", required: true, defaultValue: "09:00", hint: "Covers the 7 days before the send date." },
     { name: "timezone", label: "Timezone", type: "select", required: true, options: timezoneOptions(timezone), defaultValue: timezone, full: true },
-    { name: "recipients", label: "Send to", type: "chips", required: true, placeholder: "name@company.com, then Enter" },
+    { name: "recipients", label: "Send to", type: "chips", required: true, placeholder: "name@example.com, then Enter" },
     { name: "is_active", label: "Active", type: "switch", defaultValue: true },
   ]
 }

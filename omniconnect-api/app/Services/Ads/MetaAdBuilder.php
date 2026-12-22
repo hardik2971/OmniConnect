@@ -335,7 +335,7 @@ class MetaAdBuilder
     /**
      * The targeting of each saved audience asked for, by position, after checking it is one of this ad account's.
      *
-     * @param  list<?string>  $ids
+     * @param  list<string|null>  $ids
      * @return array<int, array>
      */
     private function savedAudiences(MetaAdAccount $a, array $ids, string $path): array

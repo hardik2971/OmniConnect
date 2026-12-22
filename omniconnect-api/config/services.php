@@ -100,7 +100,7 @@ return [
     'vapid' => [
         'public_key' => env('VAPID_PUBLIC_KEY'),
         'private_key' => env('VAPID_PRIVATE_KEY'),
-        'subject' => env('VAPID_SUBJECT', 'mailto:support@omniconnect.app'),
+        'subject' => env('VAPID_SUBJECT', 'mailto:support@example.com'),
         'action_secret' => env('PUSH_ACTION_SECRET'),
     ],
     'apple' => ['client_id' => env('APPLE_CLIENT_ID')], // Services ID (comma-separate several audiences)
@@ -137,7 +137,7 @@ return [
     'webpush' => [ // landing-page notifications reuse the core VAPID keys
         'public_key' => env('VAPID_PUBLIC_KEY'),
         'private_key' => env('VAPID_PRIVATE_KEY'),
-        'subject' => env('VAPID_SUBJECT', 'mailto:support@omniconnect.app'),
+        'subject' => env('VAPID_SUBJECT', 'mailto:support@example.com'),
     ],
     'landing' => ['push_admin_secret' => env('LANDING_PUSH_ADMIN_SECRET')],
     'support' => ['email' => env('SUPPORT_EMAIL'), 'desk_secret' => env('SUPPORT_DESK_SECRET'), 'url' => env('SUPPORT_URL'), 'whatsapp' => env('SUPPORT_WHATSAPP'),
