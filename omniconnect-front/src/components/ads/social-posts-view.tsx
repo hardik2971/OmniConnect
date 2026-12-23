@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Camera, Copy, ExternalLink, ImagePlus, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react"
+import { Camera, Copy, ExternalLink, Flag, ImagePlus, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { socialPostsApi, type SocialPost, type SocialPostBody, type SocialTarget } from "@/api/ads.api"
 import { uploadsApi } from "@/api/inbox.api"
@@ -36,7 +36,7 @@ const localTime = (iso: string) => {
 }
 
 function PlaceIcon({ type }: { type: SocialTarget["type"] }) {
-  return type === "instagram" ? <Camera className="size-4 shrink-0 text-muted" aria-label="Instagram" /> : <span className="w-4 shrink-0 text-center font-display font-bold text-muted" role="img" aria-label="Facebook">f</span>
+  return type === "instagram" ? <Camera className="size-4 shrink-0 text-muted" aria-label="Instagram" /> : <Flag className="size-4 shrink-0 text-muted" aria-label="Facebook Page" />
 }
 
 function PostDialog({ post, onClose }: { post: SocialPost | null; onClose: () => void }) {

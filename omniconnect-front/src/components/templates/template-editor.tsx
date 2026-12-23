@@ -405,7 +405,7 @@ function Editor({ initial, editingId, submitted }: { initial: State; editingId: 
           </Card>
 
           {s.carousel ? (
-            <CarouselEditor value={s.carousel} onChange={(carousel) => { set({ carousel }); if (errors.cards) setErrors(({ cards: _, ...rest }) => rest) }} error={errors.cards} />
+            <CarouselEditor value={s.carousel} onChange={(carousel) => { set({ carousel }); if (errors.cards) setErrors((prev) => { const next = { ...prev }; delete next.cards; return next }) }} error={errors.cards} />
           ) : (
           <>
           <Card>

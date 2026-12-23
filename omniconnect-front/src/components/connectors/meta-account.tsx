@@ -1,6 +1,6 @@
 "use client"
 
-import { LogIn, Unplug } from "lucide-react"
+import { KeyRound, LogIn, Unplug } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -17,8 +17,8 @@ export function MetaAccountCard({ why }: { why: string }) {
   if (!a) return null
   return (
     <Card className="mb-6 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info-soft font-display text-lg font-semibold text-info" aria-hidden>
-        f
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info-soft text-info" aria-hidden>
+        <KeyRound className="size-5" />
       </span>
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-medium">{a.connected ? t("Signed in to Facebook as {name}", { name: a.name ?? "" }) : <T>Sign in to Facebook</T>}</p>
