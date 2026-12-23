@@ -22,7 +22,7 @@ return [
         'config_id' => env('META_CONFIG_ID'),
         'webhook_verify_token' => env('WHATSAPP_WEBHOOK_VERIFY_TOKEN'),
         // Flow JSON schema version stamped on WhatsApp Flows built in-app.
-        'flow_json_version' => env('META_FLOW_JSON_VERSION', '7.3'),
+        'flow_json_version' => (env('META_FLOW_JSON_VERSION') ?: '7.3'),
     ],
 
     // Sign-up e-mail verification code: true|false; empty = on only when a real mailer is configured.
@@ -78,22 +78,22 @@ return [
     'salesforce' => [
         'client_id' => env('SALESFORCE_CLIENT_ID'),
         'client_secret' => env('SALESFORCE_CLIENT_SECRET'),
-        'login_url' => env('SALESFORCE_LOGIN_URL', 'https://login.salesforce.com'),
+        'login_url' => (env('SALESFORCE_LOGIN_URL') ?: 'https://login.salesforce.com'),
     ],
     'zoho' => [
         'client_id' => env('ZOHO_CLIENT_ID'),
         'client_secret' => env('ZOHO_CLIENT_SECRET'),
-        'accounts_url' => env('ZOHO_ACCOUNTS_URL', 'https://accounts.zoho.com'),
+        'accounts_url' => (env('ZOHO_ACCOUNTS_URL') ?: 'https://accounts.zoho.com'),
     ],
     'shopify' => [
         'api_key' => env('SHOPIFY_API_KEY'),
         'api_secret' => env('SHOPIFY_API_SECRET'),
-        'api_version' => env('SHOPIFY_API_VERSION', '2025-07'),
+        'api_version' => (env('SHOPIFY_API_VERSION') ?: '2025-07'),
         'scopes' => env('SHOPIFY_SCOPES'),
         'redirect_uri' => env('SHOPIFY_REDIRECT_URI'),
         'webhook_url' => env('SHOPIFY_WEBHOOK_URL'),
         'app_store_url' => env('SHOPIFY_APP_STORE_URL'),
-        'default_country' => env('SHOPIFY_DEFAULT_COUNTRY', 'IN'),
+        'default_country' => (env('SHOPIFY_DEFAULT_COUNTRY') ?: 'IN'),
     ],
     // ── Inbox & messaging (core) ──
     'default_phone_region_code' => env('DEFAULT_PHONE_REGION_CODE', '91'),
@@ -107,15 +107,15 @@ return [
     'facebook' => ['app_id' => env('FACEBOOK_APP_ID'), 'app_secret' => env('FACEBOOK_APP_SECRET')], // falls back to META_APP_ID/SECRET
 
     // ── Growth, automation, commerce & platform ──
-    'campaigns' => ['chunk_size' => (int) env('CAMPAIGN_CHUNK_SIZE', 70)],
-    'automation' => ['customer_unresponsive_delay_seconds' => (int) env('CUSTOMER_UNRESPONSIVE_DELAY_SECONDS', 600)],
+    'campaigns' => ['chunk_size' => (int) (env('CAMPAIGN_CHUNK_SIZE') ?: 70)],
+    'automation' => ['customer_unresponsive_delay_seconds' => (int) (env('CUSTOMER_UNRESPONSIVE_DELAY_SECONDS') ?: 600)],
     'nvidia' => [ // AI image generation provider (Anthropic has none); /ai/generate-image returns 501 when unset
         'api_key' => env('NVIDIA_API_KEY'),
-        'image_api_base' => env('NVIDIA_IMAGE_API_BASE', 'https://ai.api.nvidia.com/v1/genai'),
-        'image_model' => env('NVIDIA_IMAGE_MODEL', 'black-forest-labs/flux.1-schnell'),
+        'image_api_base' => (env('NVIDIA_IMAGE_API_BASE') ?: 'https://ai.api.nvidia.com/v1/genai'),
+        'image_model' => (env('NVIDIA_IMAGE_MODEL') ?: 'black-forest-labs/flux.1-schnell'),
     ],
     'connector_api' => [
-        'default_country_code' => env('CONNECTOR_API_DEFAULT_COUNTRY_CODE', '91'),
+        'default_country_code' => (env('CONNECTOR_API_DEFAULT_COUNTRY_CODE') ?: '91'),
         'defaults' => [],
     ],
     'company' => [ // invoice issuer details (GST)
@@ -125,14 +125,14 @@ return [
         'city' => env('COMPANY_CITY'),
         'state' => env('COMPANY_STATE'),
         'zip' => env('COMPANY_ZIP'),
-        'country' => env('COMPANY_COUNTRY', 'India'),
+        'country' => (env('COMPANY_COUNTRY') ?: 'India'),
         'gstin' => env('COMPANY_GSTIN'),
         'email' => env('COMPANY_EMAIL'),
         'phone' => env('COMPANY_PHONE'),
         'website' => env('COMPANY_WEBSITE'),
-        'gst_rate' => env('GST_RATE', 18),
-        'gst_sac_code' => env('GST_SAC_CODE', '9973'),
-        'gst_inclusive' => env('GST_INCLUSIVE', true),
+        'gst_rate' => (env('GST_RATE') ?: 18),
+        'gst_sac_code' => (env('GST_SAC_CODE') ?: '9973'),
+        'gst_inclusive' => (env('GST_INCLUSIVE') === '' ? true : env('GST_INCLUSIVE', true)),
     ],
     'webpush' => [ // landing-page notifications reuse the core VAPID keys
         'public_key' => env('VAPID_PUBLIC_KEY'),

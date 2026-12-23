@@ -87,7 +87,8 @@ class FeatureFlagsAndLandingTest extends GrowthTestCase
     public function test_landing_send_requires_secret_and_delivers(): void
     {
         $this->postJson('/api/v1/landing-notifications/send', ['title' => 'Hi', 'body' => 'There'])->assertNotFound();
-        config(['services.landing.push_admin_secret' => 's3cret']);
+        // Start unconfigured whatever the local .env holds: no VAPID keys means 501.
+        config(['services.landing.push_admin_secret' => 's3cret', 'services.webpush.public_key' => null, 'services.webpush.private_key' => null]);
         $this->postJson('/api/v1/landing-notifications/send', ['title' => 'Hi', 'body' => 'There'], ['x-landing-push-secret' => 'nope'])->assertStatus(401);
         $this->postJson('/api/v1/landing-notifications/send', ['title' => 'Hi', 'body' => 'There'], ['x-landing-push-secret' => 's3cret'])->assertStatus(501);
 
