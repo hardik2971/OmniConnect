@@ -85,6 +85,11 @@ return [
         'client_secret' => env('ZOHO_CLIENT_SECRET'),
         'accounts_url' => (env('ZOHO_ACCOUNTS_URL') ?: 'https://accounts.zoho.com'),
     ],
+    // Public demo only: refresh the sample data of this owner's workspace every night (omniconnect:demo-data --reset).
+    'demo' => [
+        'reset_email' => env('DEMO_RESET_EMAIL') ?: null,
+    ],
+
     'shopify' => [
         'api_key' => env('SHOPIFY_API_KEY'),
         'api_secret' => env('SHOPIFY_API_SECRET'),

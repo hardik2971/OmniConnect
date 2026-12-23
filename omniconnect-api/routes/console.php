@@ -43,3 +43,9 @@ Schedule::command('subscriptions:apply-shopify-cancels')->everyFiveMinutes()->wi
 Schedule::command('landing:prune-devices')->twiceDaily(3, 15)->withoutOverlapping();
 // Scheduled email reports (inbox, WhatsApp calls, account)
 Schedule::command('analytics:dispatch-due-reports')->everyMinute()->withoutOverlapping();
+
+// ── Public demo ───────────────────────────────────────────────────
+// Off unless DEMO_RESET_EMAIL is set: keeps a live demo's sample data recent (fresh dates, no due campaigns).
+if ($demoEmail = config('services.demo.reset_email')) {
+    Schedule::command('omniconnect:demo-data', ['--reset', '--email' => $demoEmail])->dailyAt('04:00')->withoutOverlapping();
+}

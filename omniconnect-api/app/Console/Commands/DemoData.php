@@ -37,13 +37,23 @@ use Illuminate\Support\Str;
  * contacts, tags, chats on several channels, campaigns, chatbots, a deals pipeline, products, orders and bookings.
  *
  * It only runs on a workspace that has no contacts yet, so it can never mix sample data into a real workspace.
+ * --reset first deletes the sample data (and anything added since: contacts, chats, campaigns, chatbots, deals,
+ * products, orders, bookings, tags) and adds it again with fresh dates. It refuses any workspace that does not
+ * hold the sample teammates, so it only ever clears a workspace this command filled.
  * Phone numbers use the 555-01xx range reserved for fiction and every e-mail address uses example.com.
  * Nothing is sent: no channel is connected and no message goes out.
  */
 class DemoData extends Command
 {
     protected $signature = 'omniconnect:demo-data
-        {--email=demo@omniconnect.test : Owner of the workspace to fill (create it first with omniconnect:demo-account)}';
+        {--email=demo@omniconnect.test : Owner of the workspace to fill (create it first with omniconnect:demo-account)}
+        {--reset : Delete the sample data of a workspace this command filled, then add it again with fresh dates}';
+
+    /** Sample teammates: their membership marks a workspace this command filled. */
+    private const TEAMMATES = ['arjun.demo@example.com', 'sara.demo@example.com'];
+
+    /** Tables cleared by --reset, children first. Messages, campaign recipients, order items and chatbot steps go with their parents. */
+    private const RESET_TABLES = ['campaigns', 'conversations', 'orders', 'appointments', 'staff_members', 'deals', 'products', 'bot_flows', 'contacts', 'tags'];
 
     protected $description = 'Fill an empty workspace with fictitious sample data for demos and screenshots';
 
@@ -67,8 +77,22 @@ class DemoData extends Command
 
             return self::FAILURE;
         }
-        if (Contact::withoutGlobalScopes()->where('business_id', $business->id)->exists()) {
-            $this->error("The workspace \"{$business->name}\" already has contacts. Sample data is only added to an empty workspace.");
+        $hasContacts = Contact::withoutGlobalScopes()->where('business_id', $business->id)->exists();
+        if ($this->option('reset') && $hasContacts) {
+            $isSample = BusinessUser::where('business_id', $business->id)
+                ->whereIn('user_id', User::whereIn('email', self::TEAMMATES)->select('id'))->exists();
+            if (! $isSample) {
+                $this->error("The workspace \"{$business->name}\" was not filled by this command, so --reset leaves it untouched.");
+
+                return self::FAILURE;
+            }
+            DB::transaction(function () use ($business) {
+                foreach (self::RESET_TABLES as $table) {
+                    DB::table($table)->where('business_id', $business->id)->delete();
+                }
+            });
+        } elseif ($hasContacts) {
+            $this->error("The workspace \"{$business->name}\" already has contacts. Sample data is only added to an empty workspace (use --reset to refresh a sample workspace).");
 
             return self::FAILURE;
         }
