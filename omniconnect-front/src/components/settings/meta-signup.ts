@@ -25,7 +25,7 @@ declare global {
 export const metaConfig = {
   appId: process.env.NEXT_PUBLIC_META_APP_ID ?? "",
   configId: process.env.NEXT_PUBLIC_META_CONFIG_ID ?? "",
-  version: process.env.NEXT_PUBLIC_META_GRAPH_VERSION ?? "v21.0",
+  version: process.env.NEXT_PUBLIC_META_GRAPH_VERSION ?? "v23.0",
 }
 
 export const embeddedSignupEnabled = () => Boolean(metaConfig.appId && metaConfig.configId)

@@ -19,3 +19,5 @@ firebase-debug.log
 # Local-only folders
 docs/
 deploy/
+.omniconnect-details/
+omniconnect-details.html

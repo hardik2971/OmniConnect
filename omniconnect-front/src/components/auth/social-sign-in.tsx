@@ -20,7 +20,7 @@ import type { AuthPayload } from "@/types/models"
 export const socialConfig = {
   google: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "",
   facebook: process.env.NEXT_PUBLIC_FACEBOOK_APP_ID ?? "",
-  facebookVersion: process.env.NEXT_PUBLIC_META_GRAPH_VERSION || "v21.0",
+  facebookVersion: process.env.NEXT_PUBLIC_META_GRAPH_VERSION || "v23.0",
   apple: process.env.NEXT_PUBLIC_APPLE_CLIENT_ID ?? "",
   /** Must be a Return URL registered for the Apple Services ID; the API callback also handles the non-popup fallback. */
   appleRedirect: process.env.NEXT_PUBLIC_APPLE_REDIRECT_URI || `${env.apiUrl}/auth/apple/callback`,
